@@ -303,6 +303,19 @@ security delete-identity -c dictate-dev                                 # if you
   the model's own "4MB" -> `4 MB`. Seconds, minutes, hours, bytes and bits
   stay words ("wait 5 minutes", "a 10 gigabit network"), and so does a unit
   with no number ("a few megabytes"). The model writes "3x" itself.
+- `paths` (default true) writes a spoken path as one: "home slash developer
+  slash side slash obsidian dash plugins" -> `~/Developer/side/obsidian-plugins`,
+  "slash etc slash hosts" -> `/etc/hosts`, "dot slash build" -> `./build`,
+  "dot dot slash shared" -> `../shared`, and inside a path "config dot
+  json" -> `config.json`, "dot config" -> `.config`, "dash" and
+  "underscore" -> `-` and `_`. A path from home ("home" or "tilde") or the
+  root is looked up on disk as it is written, so each folder gets the
+  spelling it has: "developer" -> `Developer`, "obsidian plugins" ->
+  `obsidian-plugins`, "my notes" -> `My Notes`, "dot files" -> `dotfiles`.
+  What is not on disk is written as spoken, with the model's capital on a
+  plain word dropped ("Obsidian" -> `obsidian`). "a slash b" between two
+  words is `a/b` ("read/write", "and/or", "50/50"); "the slash command",
+  "a forward slash" and "type slash and then" stay prose.
 - `homophones` (default true) respells two words the model hears right but
   writes as the everyday word: "right" -> `write` where the words around it
   say so ("a dual right problem", "read and right", "right to the file",

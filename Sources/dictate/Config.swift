@@ -102,6 +102,9 @@ struct Config: Codable {
     /// "a dual right problem" -> "a dual write problem", "clear the cash" ->
     /// "clear the cache", from the words around them.
     var homophones: Bool = true
+    /// "home slash developer slash dictate" -> "~/Developer/dictate", with
+    /// each folder spelled as it is on disk.
+    var paths: Bool = true
     /// Your own sound-alike words: `heard` becomes `meant` when a `near`
     /// word is in the sentence, and never when an `unless` word is.
     var homophonePairs: [HomophonePair] = []
@@ -249,6 +252,7 @@ struct Config: Codable {
         layout = try c.decodeIfPresent(Bool.self, forKey: .layout) ?? d.layout
         units = try c.decodeIfPresent(Bool.self, forKey: .units) ?? d.units
         homophones = try c.decodeIfPresent(Bool.self, forKey: .homophones) ?? d.homophones
+        paths = try c.decodeIfPresent(Bool.self, forKey: .paths) ?? d.paths
         homophonePairs = try c.decodeIfPresent([HomophonePair].self, forKey: .homophonePairs) ?? d.homophonePairs
         pasteOrder = try c.decodeIfPresent(ClipboardHistory.Order.self, forKey: .pasteOrder) ?? d.pasteOrder
     }
@@ -292,7 +296,7 @@ struct Config: Codable {
         try (encoder.encode(JSONValue.object(object)) + Data("\n".utf8)).write(to: url, options: .atomic)
     }
 
-    /// Dictionary, replacements, homophones, code notation, units, then layout, in that order.
+    /// Dictionary, replacements, homophones, paths, code notation, units, then layout, in that order.
     /// A spoken "paste" comes out as `ClipboardHistory.placeholder`.
     func postProcess(_ raw: String) -> String {
         let text = ClipboardHistory.mark(casing == .lower ? raw.lowercased() : raw)
@@ -300,6 +304,7 @@ struct Config: Codable {
         var out = Replacements.apply(fixed, rules: replacements)
         out = Homophones.apply(out, pairs: homophonePairs)
         if homophones { out = Homophones.apply(out) }
+        if paths { out = Paths.apply(out) }
         if codeNotation { out = CodeNotation.apply(out, spans: codeSpans) }
         if units { out = Units.apply(out) }
         if layout { out = Layout.apply(out, capitalize: casing != .lower) }
