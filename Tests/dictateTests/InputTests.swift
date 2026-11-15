@@ -312,3 +312,30 @@ struct SecureInputTests {
         #expect(DictateApp.secureInputHolder(["kCGSSessionOnConsoleKey": true]) == nil)
     }
 }
+
+struct HeldModifiersTests {
+    @Test func stopKeysOwnModifierCountsOnlyIfStillHeld() {
+        // control+space stopped it: control at the stop says nothing.
+        #expect(HeldModifiers.forDelivery(stop: .maskControl, now: [], own: .maskControl, nextRecording: false) == [])
+        #expect(HeldModifiers.forDelivery(stop: .maskControl, now: .maskControl, own: .maskControl, nextRecording: false) == .maskControl)
+        // Another recording runs: only the stop's flags, minus its own key's.
+        #expect(HeldModifiers.forDelivery(stop: [.maskControl, .maskAlternate], now: .maskControl, own: .maskControl,
+                                          nextRecording: true) == .maskAlternate)
+        // A modifier that is not part of the stop key still counts from the stop.
+        #expect(HeldModifiers.forDelivery(stop: .maskAlternate, now: [], own: [], nextRecording: false) == .maskAlternate)
+    }
+
+    @Test func waitsOutTheHandLeavingTheStopKey() {
+        #expect(HeldModifiers.wait(own: .maskControl, now: .maskControl, sinceStop: 0.1) == HeldModifiers.ownGraceSeconds - 0.1)
+        #expect(HeldModifiers.wait(own: .maskControl, now: .maskControl, sinceStop: 1) == nil)
+        #expect(HeldModifiers.wait(own: .maskControl, now: [], sinceStop: 0.1) == nil)
+        #expect(HeldModifiers.wait(own: [], now: .maskControl, sinceStop: 0.1) == nil)
+    }
+
+    @Test func controlPicksADelivery() {
+        var c = Config()
+        c.modifiers = ["control": .send]
+        #expect(c.delivery(for: .maskControl) == .send)
+        #expect(c.deliveryModifierFlags == .maskControl)
+    }
+}

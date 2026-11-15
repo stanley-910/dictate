@@ -174,9 +174,13 @@ security delete-identity -c dictate-dev                                 # if you
   After 1 s of holding, a stray key is ignored and the recording goes on.
 - `modifiers` maps a modifier held while the transcript is delivered to an
   action: `paste`, `copy` (clipboard only) or `send` (paste, then Return).
-  Default `{"shift": "copy", "option": "send"}`; `command` is also accepted.
-  Hold the modifier while pressing the stop key, or any time before the text
-  lands; the hotkey still matches with a delivery modifier held.
+  Default `{"shift": "copy", "option": "send"}`; `command` and `control` are
+  also accepted. Hold the modifier while pressing the stop key, or any time
+  before the text lands; the hotkey still matches with a delivery modifier held.
+  A modifier that is part of the hotkey (`control` with `control+space`) is
+  down at every stop, so it counts only if you keep holding it after the stop
+  (toggle press or push-to-talk release) for at least 0.4 s and until the
+  text lands.
   If a different app is frontmost when the text is ready than when the
   recording stopped, it is copied instead of pasted (or sent) and the `copied`
   sound plays; focus is not moved back. Paste it where you meant with Cmd-V.

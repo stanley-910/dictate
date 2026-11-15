@@ -210,7 +210,7 @@ final class HotkeyListener {
             }
 
             guard let key = hotkey.keyCode, code == key,
-                  hotkey.modifiersMatch(event.flags.subtracting(toleratedModifiers())) || (type == .keyUp && keyDown[i])
+                  hotkey.modifiersMatch(event.flags.subtracting(toleratedModifiers().subtracting(hotkey.modifiers))) || (type == .keyUp && keyDown[i])
             else { continue }
             switch type {
             case .keyDown:

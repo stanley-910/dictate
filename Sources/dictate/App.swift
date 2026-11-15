@@ -21,12 +21,17 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Stopped recordings still decoding. A new recording can start meanwhile;
     /// their text is delivered in the order they stopped.
     private var deliveries = DeliveryQueue<Job, Result<String, Error>>()
-    private var state: State { recording ? .recording : deliveries.isEmpty ? .idle : .transcribing }
+    private var state: State { recording ? .recording : deliveries.isEmpty && ready.isEmpty ? .idle : .transcribing }
+    /// Decoded, in order, waiting on `HeldModifiers.wait` to be delivered.
+    private var ready: [(Job, Result<String, Error>)] = []
+    private var readyFlushScheduled = false
 
     private enum Job {
         /// A recording just stopped, with the modifiers held and the app
-        /// frontmost as it stopped.
-        case dictation(stopFlags: CGEventFlags, target: NSRunningApplication?, pastedByHand: Int)
+        /// frontmost as it stopped. `ownFlags`: delivery modifiers that are
+        /// part of the stop key, which count only if held on past the stop.
+        case dictation(stopFlags: CGEventFlags, ownFlags: CGEventFlags, stoppedAt: Date,
+                       target: NSRunningApplication?, pastedByHand: Int)
         /// A saved recording decoded again from the menu; its text is copied.
         case saved(Recovery.Take)
     }
@@ -352,7 +357,8 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let target = NSWorkspace.shared.frontmostApplication
-        let ticket = deliveries.add(.dictation(stopFlags: stopFlags, target: target,
+        let ownFlags = activeHotkey < hotkeys.count ? hotkeys[activeHotkey].modifiers.intersection(deliveryFlags) : []
+        let ticket = deliveries.add(.dictation(stopFlags: stopFlags, ownFlags: ownFlags, stoppedAt: Date(), target: target,
                                                       pastedByHand: ClipboardHistory.shared.takePastedByHand()))
         let ms = { (a: Date, b: Date) in Int(b.timeIntervalSince(a) * 1000) }
         stopTimes[ticket] = (key, "handled +\(ms(key, entered)), mic closed +\(ms(key, micClosed))")
@@ -407,8 +413,34 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func finished(_ ticket: Int, _ result: Result<String, Error>) {
-        for (job, result) in deliveries.finish(ticket, result) { deliver(job, result) }
+        ready += deliveries.finish(ticket, result)
+        flushReady()
         showState()
+    }
+
+    /// Delivers what is ready, in order, holding back while the first is a
+    /// dictation whose stop key's own modifier may just be lifting.
+    private func flushReady() {
+        while let (job, result) = ready.first {
+            if case .dictation(_, let own, let stoppedAt, _, _) = job,
+               let wait = HeldModifiers.wait(own: own, now: currentFlags, sinceStop: Date().timeIntervalSince(stoppedAt)) {
+                guard !readyFlushScheduled else { return }
+                readyFlushScheduled = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                    self?.readyFlushScheduled = false
+                    self?.flushReady()
+                    self?.showState()
+                }
+                return
+            }
+            ready.removeFirst()
+            deliver(job, result)
+        }
+    }
+
+    /// Modifiers held right now, as the session and the tap see them.
+    private var currentFlags: CGEventFlags {
+        CGEventSource.flagsState(.combinedSessionState).union(listener?.lastFlags ?? [])
     }
 
     /// The last text pasted, where, and the listener's input count then.
@@ -417,7 +449,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func deliver(_ job: Job, _ result: Result<String, Error>) {
         heardNothing = false
         switch (job, result) {
-        case (.dictation(let stopFlags, let target, let pastedByHand), .success(var text)):
+        case (.dictation(let stopFlags, let ownFlags, _, let target, let pastedByHand), .success(var text)):
             if text.isEmpty {
                 // Silence, or speech too quiet for the gate: say so rather
                 // than leave the user waiting for text that is not coming.
@@ -427,8 +459,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             // While the next recording runs, the modifiers held are its own
             // (a hold key, a delivery pick for it): only the stop's count.
-            let held = recording ? stopFlags
-                : CGEventSource.flagsState(.combinedSessionState).union(listener?.lastFlags ?? []).union(stopFlags)
+            let held = HeldModifiers.forDelivery(stop: stopFlags, now: currentFlags, own: ownFlags, nextRecording: recording)
             let chosen = config.delivery(for: held)
             let front = NSWorkspace.shared.frontmostApplication
             let delivery = PasteTarget.delivery(chosen, stoppedIn: target?.processIdentifier, frontNow: front?.processIdentifier)

@@ -182,12 +182,14 @@ struct Config: Codable {
         if modifiers["shift"] != nil { f.insert(.maskShift) }
         if modifiers["option"] != nil { f.insert(.maskAlternate) }
         if modifiers["command"] != nil { f.insert(.maskCommand) }
+        if modifiers["control"] != nil { f.insert(.maskControl) }
         return f
     }
 
     /// Delivery chosen by the modifiers currently held; `paste` when none match.
     func delivery(for flags: CGEventFlags) -> Delivery {
-        let held: [(String, CGEventFlags)] = [("shift", .maskShift), ("option", .maskAlternate), ("command", .maskCommand)]
+        let held: [(String, CGEventFlags)] = [("shift", .maskShift), ("option", .maskAlternate), ("command", .maskCommand),
+                                              ("control", .maskControl)]
         for (name, flag) in held where flags.contains(flag) {
             if let d = modifiers[name] { return d }
         }
