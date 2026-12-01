@@ -230,8 +230,10 @@ security delete-identity -c dictate-dev                                 # if you
   ones white and the ones to cut grey, so you can see where you are cutting;
   the part not yet transcribed is transcribed when the pill widens, about a
   second. The model gives no word timings, so each word's place is estimated
-  from where you were speaking. Lift your fingers and the cut is made 0.9 s
-  later (swiping again within that keeps editing), or stopping makes it.
+  from where you were speaking. It holds as long as your fingers stay on the
+  trackpad. Lift them and the cut is made 0.9 s after any coasting ends
+  (touching again within that keeps editing), or stopping makes it. Holding
+  the mouse button on the pill holds it too, and dragging moves the line.
   Swipe back to the end to cut nothing. Pieces already transcribed past the
   cut are dropped, and whatever you say next carries on from the line.
 - Microphone: menu bar > Microphone. The pick is stored in app defaults;

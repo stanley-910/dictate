@@ -6,7 +6,8 @@ import AppKit
 /// Swiping left on it while recording widens it into the whole take so far,
 /// with a cut line that follows the fingers (`Rewind.snap`); what is
 /// right of the line is greyed out. The cut is made `graceSeconds` after the
-/// swipe stops, or at the stop; swiping back to the end makes none.
+/// fingers (or the mouse button) let go and any coasting ends, or at the
+/// stop; swiping back to the end makes none.
 final class Indicator {
     /// `nothing`: the recording held no speech, shown briefly before hiding.
     enum Mode { case recording, armed, ending, transcribing, nothing }
@@ -20,7 +21,7 @@ final class Indicator {
     /// Mid-rewind the pill grows a caption row under the waveform.
     private static let editHeight: CGFloat = 70
     private static let originKey = "indicatorOrigin"
-    /// The fingers may rest this long mid-rewind without the cut being made.
+    /// The cut is made this long after the fingers let go.
     static let graceSeconds = 0.9
 
     /// The take so far, for a rewind. nil: no rewinding.
@@ -69,6 +70,7 @@ final class Indicator {
         p.contentView = blur
         panel = p
         wave.onScroll = { [weak self] dx in self?.scrolled(dx) }
+        wave.onHold = { [weak self] held in self?.held(held) }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
             guard let self, !self.placing, self.panel.alphaValue > 0 else { return }
             Indicator.savedOrigin = self.panel.frame.origin
@@ -146,7 +148,13 @@ final class Indicator {
         }
         wave.edit?.scrub(dx, width: WaveView.editTrack(wave.bounds.width))
         wave.needsDisplay = true
+    }
+
+    /// Fingers or the button down (true) hold the rewind open; let go, the
+    /// cut is made `graceSeconds` later unless they come back.
+    private func held(_ held: Bool) {
         graceTimer?.invalidate()
+        guard rewinding, !held else { return }
         graceTimer = Timer.scheduledTimer(withTimeInterval: Indicator.graceSeconds, repeats: false) { [weak self] _ in
             self?.endRewind(apply: true)
         }
@@ -215,6 +223,9 @@ final class WaveView: NSView {
     var mode: Indicator.Mode = .recording
     /// Fingers moved this many points (left negative) on a swipe over it.
     var onScroll: ((CGFloat) -> Void)?
+    /// Fingers on the trackpad, a swipe coasting or the button down (true),
+    /// or all let go.
+    var onHold: ((Bool) -> Void)?
     /// The rewind in progress.
     var edit: Edit?
 
@@ -266,11 +277,39 @@ final class WaveView: NSView {
 
     override func scrollWheel(with event: NSEvent) {
         // A fling coasts on (momentum events), as any scroll on the Mac does.
-        guard event.scrollingDeltaX != 0 else { return }
         // Natural scrolling flips the delta; the line follows the fingers either way.
         var dx = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaX : event.scrollingDeltaX
         if !event.hasPreciseScrollingDeltas { dx *= 8 }
-        onScroll?(dx)
+        if dx != 0 { onScroll?(dx) }
+        let phase = event.phase, momentum = event.momentumPhase
+        if phase.isEmpty && momentum.isEmpty {
+            // A mouse wheel has no touch: each notch is let go at once.
+            onHold?(false)
+        } else if !phase.isDisjoint(with: [.mayBegin, .began, .changed, .stationary])
+                    || !momentum.isDisjoint(with: [.began, .changed]) {
+            onHold?(true)
+        } else {
+            // Lifted (a coast may still follow and hold again), or the coast ended.
+            onHold?(false)
+        }
+    }
+
+    // Mid-rewind a press holds it and a drag moves the line, instead of moving the pill.
+    override var mouseDownCanMoveWindow: Bool { edit == nil }
+
+    override func mouseDown(with event: NSEvent) {
+        guard edit != nil else { return super.mouseDown(with: event) }
+        onHold?(true)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard edit != nil else { return super.mouseDragged(with: event) }
+        onScroll?(event.deltaX)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard edit != nil else { return super.mouseUp(with: event) }
+        onHold?(false)
     }
     /// Latest level from the recorder; `tick` smooths it into `current`.
     var target: Float = 0
