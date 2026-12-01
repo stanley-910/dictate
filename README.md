@@ -222,6 +222,13 @@ security delete-identity -c dictate-dev                                 # if you
   or a file path; `null` skips that one.
 - A floating pill above the Dock shows a live waveform while recording
   (`indicator: false` hides it).
+- To take back the last thing you said without stopping, swipe left on the
+  pill. It widens to show the whole take, and the red line steps back from
+  pause to pause; the greyed part to its right is what goes. Move the
+  pointer off the pill and the cut is made 0.9 s later (moving back on
+  within that keeps editing), or stopping makes it. Swipe back to the end to
+  cut nothing. Pieces already transcribed past the cut are dropped, and
+  whatever you say next carries on from the line.
 - Microphone: menu bar > Microphone. The pick is stored in app defaults;
   `microphone` in config is the fallback when nothing is picked.
   `preferBuiltInMic: true` records from the built-in mic instead of a

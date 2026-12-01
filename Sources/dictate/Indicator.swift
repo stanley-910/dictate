@@ -2,6 +2,11 @@ import AppKit
 
 /// Floating pill: a status dot and a scrolling waveform of the live input
 /// level. Draggable, on every Space, never takes focus.
+///
+/// Swiping left on it while recording widens it into the whole take so far,
+/// with a cut line that steps back pause by pause (`Rewind.stops`); what is
+/// right of the line is greyed out. The cut is made `graceSeconds` after the
+/// pointer leaves, or at the stop; swiping back to the end makes none.
 final class Indicator {
     /// `nothing`: the recording held no speech, shown briefly before hiding.
     enum Mode { case recording, armed, ending, transcribing, nothing }
@@ -11,7 +16,18 @@ final class Indicator {
     private var timer: Timer?
     private var placing = false
     private static let size = NSSize(width: 220, height: 44)
+    private static let editWidth: CGFloat = 460
     private static let originKey = "indicatorOrigin"
+    /// The pointer may leave the pill this long mid-rewind without the cut being made.
+    static let graceSeconds = 0.9
+
+    /// The take so far, for a rewind. nil: no rewinding.
+    var recorded: (() -> [Float])?
+    /// A rewind was made: drop samples `cut..<end` of the take.
+    var onRewind: ((_ cut: Int, _ end: Int) -> Void)?
+    private var graceTimer: Timer?
+    /// The pill's frame before it widened for a rewind.
+    private var collapsedFrame: NSRect?
 
     /// Anchor used when the pill has not been dragged.
     var position: Config.IndicatorPosition = .bottom {
@@ -46,6 +62,8 @@ final class Indicator {
         blur.addSubview(wave)
         p.contentView = blur
         panel = p
+        wave.onScroll = { [weak self] dx in self?.scrolled(dx) }
+        wave.onHover = { [weak self] inside in self?.hovered(inside) }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
             guard let self, !self.placing, self.panel.alphaValue > 0 else { return }
             Indicator.savedOrigin = self.panel.frame.origin
@@ -69,6 +87,7 @@ final class Indicator {
     }
 
     func show(_ mode: Mode) {
+        endRewind(apply: false)
         self.mode = mode
         wave.reset()
         place()
@@ -88,6 +107,7 @@ final class Indicator {
     }
 
     func hide() {
+        endRewind(apply: false)
         timer?.invalidate()
         timer = nil
         NSAnimationContext.runAnimationGroup({ ctx in
@@ -96,6 +116,60 @@ final class Indicator {
         }, completionHandler: { [panel] in
             if panel.alphaValue == 0 { panel.orderOut(nil) }
         })
+    }
+
+    // MARK: Rewind
+
+    private var rewinding: Bool { wave.edit != nil }
+
+    /// `dx`: points the fingers moved, left negative.
+    private func scrolled(_ dx: CGFloat) {
+        if !rewinding {
+            guard dx < 0, [.recording, .armed, .ending].contains(mode), let recorded else { return }
+            let pcm = recorded()
+            let rate = Int(Recorder.targetRate)
+            guard pcm.count >= rate else { return }
+            wave.edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(Indicator.editWidth))
+            resize(to: Indicator.editWidth)
+        }
+        wave.edit?.scrub(dx, width: WaveView.editTrack(wave.bounds.width))
+        wave.needsDisplay = true
+    }
+
+    private func hovered(_ inside: Bool) {
+        graceTimer?.invalidate()
+        guard rewinding, !inside else { return }
+        graceTimer = Timer.scheduledTimer(withTimeInterval: Indicator.graceSeconds, repeats: false) { [weak self] _ in
+            self?.endRewind(apply: true)
+        }
+    }
+
+    /// Closes a rewind in progress; with `apply`, makes its cut.
+    func endRewind(apply: Bool) {
+        graceTimer?.invalidate()
+        guard let edit = wave.edit else { return }
+        wave.edit = nil
+        wave.needsDisplay = true
+        if let frame = collapsedFrame { resize(to: frame.width) }
+        if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end) }
+    }
+
+    /// Widens or narrows the pill about its middle, kept on its screen.
+    private func resize(to width: CGFloat) {
+        let old = panel.frame
+        if collapsedFrame == nil { collapsedFrame = old }
+        var frame = NSRect(x: old.midX - width / 2, y: old.minY, width: width, height: old.height)
+        if width == collapsedFrame?.width, let c = collapsedFrame {
+            frame = c
+            collapsedFrame = nil
+        } else if let screen = panel.screen?.visibleFrame {
+            frame.origin.x = min(max(frame.minX, screen.minX), screen.maxX - width)
+        }
+        placing = true
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.15
+            panel.animator().setFrame(frame, display: true)
+        }, completionHandler: { [weak self] in self?.placing = false })
     }
 
     /// The dragged spot if it is still on some screen, else the configured
@@ -127,8 +201,69 @@ final class Indicator {
 }
 
 /// Draws the dot and the bars. Levels enter on the right and scroll left.
+/// Mid-rewind it draws the whole take instead, with the cut line.
 final class WaveView: NSView {
     var mode: Indicator.Mode = .recording
+    /// Fingers moved this many points (left negative) on a swipe over it.
+    var onScroll: ((CGFloat) -> Void)?
+    /// The pointer came in (true) or left.
+    var onHover: ((Bool) -> Void)?
+    /// The rewind in progress.
+    var edit: Edit?
+
+    struct Edit {
+        /// Level of each bar of the take, 0...1.
+        let bars: [Float]
+        let stops: [Int]
+        /// Samples in the take when the rewind began.
+        let end: Int
+        /// Where the swipe has taken the line, as a fraction of the take.
+        private(set) var position: CGFloat = 1
+        /// The stop nearest `position`: the cut.
+        private(set) var cut: Int
+
+        init(_ pcm: [Float], stops: [Int], bars count: Int) {
+            end = pcm.count
+            self.stops = stops
+            cut = pcm.count
+            let per = max(1, pcm.count / max(1, count))
+            bars = (0..<count).map { b in
+                let from = min(pcm.count, b * per), to = min(pcm.count, from + per)
+                return WaveView.normalize(Silence.level(pcm[from..<to]))
+            }
+        }
+
+        /// Moves the line by `dx` points on a track `width` points wide.
+        mutating func scrub(_ dx: CGFloat, width: CGFloat) {
+            position = min(1, max(0, position + dx / max(1, width)))
+            cut = Rewind.nearest(stops, to: Int(position * CGFloat(end)))
+        }
+    }
+
+    static let barWidth: CGFloat = 2, barGap: CGFloat = 1.5
+    private static let editInset: CGFloat = 16, labelWidth: CGFloat = 44
+    /// The width of the bars mid-rewind, in a view `width` wide.
+    static func editTrack(_ width: CGFloat) -> CGFloat { width - editInset * 2 - labelWidth }
+    static func editBars(_ width: CGFloat) -> Int { Int((editTrack(width) + barGap) / (barWidth + barGap)) }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
+
+    override func scrollWheel(with event: NSEvent) {
+        // A fling's coasting would carry the line past where the fingers stopped.
+        guard event.momentumPhase.isEmpty, event.scrollingDeltaX != 0 else { return }
+        // Natural scrolling flips the delta; the line follows the fingers either way.
+        var dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+        if !event.hasPreciseScrollingDeltas { dx *= 8 }
+        onScroll?(dx)
+    }
     /// Latest level from the recorder; `tick` smooths it into `current`.
     var target: Float = 0
     private var current: Float = 0
@@ -168,13 +303,14 @@ final class WaveView: NSView {
     }
 
     /// Map RMS to 0...1 on a dB scale so quiet speech still moves.
-    private static func normalize(_ rms: Float) -> Float {
+    static func normalize(_ rms: Float) -> Float {
         guard rms > 0 else { return 0 }
         let db = 20 * log10(rms)
         return min(1, max(0, (db + 50) / 40))
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if let edit { return draw(edit) }
         let h = bounds.height
         let dotColor: NSColor
         let barColor: NSColor
@@ -207,5 +343,31 @@ final class WaveView: NSView {
             NSBezierPath(roundedRect: NSRect(x: x, y: h / 2 - bh / 2, width: w, height: bh),
                          xRadius: w / 2, yRadius: w / 2).fill()
         }
+    }
+
+    /// The whole take, kept part solid and the part to cut dim, the line between.
+    private func draw(_ edit: Edit) {
+        let h = bounds.height, maxH = h - 18
+        let left = WaveView.editInset, track = WaveView.editTrack(bounds.width)
+        let cutX = left + track * CGFloat(edit.cut) / CGFloat(max(1, edit.end))
+        let step = WaveView.barWidth + WaveView.barGap
+        for (i, level) in edit.bars.enumerated() {
+            let x = left + CGFloat(i) * step
+            let bh = max(2, CGFloat(level) * maxH)
+            NSColor.labelColor.withAlphaComponent(x + WaveView.barWidth / 2 < cutX ? 1 : 0.25).setFill()
+            NSBezierPath(roundedRect: NSRect(x: x, y: h / 2 - bh / 2, width: WaveView.barWidth, height: bh),
+                         xRadius: 1, yRadius: 1).fill()
+        }
+        NSColor.systemRed.setFill()
+        NSBezierPath(roundedRect: NSRect(x: cutX - 1, y: 6, width: 2, height: h - 12), xRadius: 1, yRadius: 1).fill()
+
+        guard edit.cut < edit.end else { return }
+        let seconds = Double(edit.end - edit.cut) / Recorder.targetRate
+        let label = NSAttributedString(string: String(format: "−%.1fs", seconds), attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ])
+        let size = label.size()
+        label.draw(at: NSPoint(x: bounds.width - WaveView.editInset - size.width, y: h / 2 - size.height / 2))
     }
 }

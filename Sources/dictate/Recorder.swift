@@ -134,6 +134,13 @@ final class Recorder {
         return Array(samples[index...])
     }
 
+    /// Drops samples `range` of the recording; what came after moves up.
+    func remove(_ range: Range<Int>) {
+        lock.lock(); defer { lock.unlock() }
+        let range = range.clamped(to: 0..<samples.count)
+        samples.removeSubrange(range)
+    }
+
     private func teardown() {
         guard let q = queue else { return }
         queue = nil

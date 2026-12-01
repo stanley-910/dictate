@@ -133,7 +133,8 @@ private struct Pieces {
     static let gap = "[…]"
     let chunker: Chunker
     private var parts: [Part] = []
-    private(set) var fed = 0
+    /// Samples fed to the model, after pauses were shortened.
+    var fed: Int { parts.reduce(0) { $0 + $1.fed } }
     private var skipped = 0
     private var lastError: Error?
     private var probes = 0
@@ -148,6 +149,8 @@ private struct Pieces {
         let threshold: Float
         /// Whether another piece follows, and so a seam to probe.
         let cut: Bool
+        /// Samples the model was fed for it.
+        var fed = 0
         var probed = false
         /// What a decode across the cut heard.
         var probe: String?
@@ -171,7 +174,7 @@ private struct Pieces {
         do {
             let audio = Silence.squeeze(chunk, maxPause: chunker.maxPause, rate: chunker.rate, threshold: threshold)
             part.text = try transcriber.decode(audio)
-            fed += audio.count
+            part.fed = audio.count
         } catch {
             log("piece \(count + 1) of \(seconds(chunk.count)) s failed: \(error)")
             skipped += 1
@@ -207,6 +210,19 @@ private struct Pieces {
             probes += 1
             probeTime += Date().timeIntervalSince(t0)
         }
+    }
+
+    /// Forgets the pieces a cut at `cut` takes back (`Rewind.kept`) and
+    /// returns where decoding picks up. The last kept piece's seam is probed
+    /// again: its probe heard audio that is gone.
+    mutating func rewind(to cut: Int) -> Int {
+        parts.removeSubrange(Rewind.kept(parts.map(\.end), cut: cut)...)
+        if let last = parts.indices.last {
+            parts[last].probed = false
+            parts[last].probe = nil
+        }
+        skipped = parts.filter { $0.text == Self.gap }.count
+        return parts.last?.end ?? 0
     }
 
     /// The text; a failure only when no piece decoded (a missing model, say).
@@ -334,6 +350,15 @@ final class LiveTranscript {
             log("transcribed \(seconds(pcm.count)) s of audio (\(seconds(self.pieces.fed)) s after pauses) in \(ms) ms after stop (\(self.pieces.summary), \(early) while recording)")
             self.transcriber.scheduleUnload()
             completion(self.pieces.result)
+        }
+    }
+
+    /// After the recording was cut back to sample `cut` (`Recorder.remove`):
+    /// drops the pieces past it, so decoding resumes from the last one kept.
+    func rewind(to cut: Int) {
+        transcriber.queue.async {
+            self.decoded = self.pieces.rewind(to: cut)
+            log("rewound to \(seconds(cut)) s; \(self.pieces.count) piece\(self.pieces.count == 1 ? "" : "s") kept")
         }
     }
 

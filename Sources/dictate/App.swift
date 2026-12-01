@@ -62,6 +62,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if config.indicator {
             dictation.recorder.onLevel = { [indicator] level, _ in indicator.push(level: level) }
         }
+        indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -256,6 +257,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             indicator.position = config.indicatorPosition
             indicator.margin = config.indicatorMargin
             indicator.show(.recording)
+            indicator.recorded = { [recorder = dictation.recorder] in recorder.recorded(from: 0) }
         }
         playSound(config.soundPack.start)
         dictation.muteSpeakersIfConfigured()
@@ -317,7 +319,15 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         cancelArmTimer?.invalidate()
     }
 
+    /// The pill's rewind let go: takes back that stretch of the recording.
+    private func rewind(from cut: Int, to end: Int) {
+        guard recording else { return }
+        dictation.rewind(from: cut, to: end)
+        log(String(format: "rewound %.1f s, to %.1f s", Double(end - cut) / Recorder.targetRate, Double(cut) / Recorder.targetRate))
+    }
+
     private func cancel() {
+        indicator.endRewind(apply: false)
         disarmCancel()
         stopTimers()
         _ = dictation.stop()
@@ -330,6 +340,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A hold key that turned out to be part of a shortcut (Right-Command+C):
     /// gone without a sound or a saved recording.
     private func discard() {
+        indicator.endRewind(apply: false)
         disarmCancel()
         stopTimers()
         _ = dictation.stop(discard: true)
@@ -346,6 +357,8 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard recording else { return }
         let key = listener?.lastEventAt ?? Date()
         let entered = Date()
+        // A rewind still open counts: stopping is letting it go.
+        indicator.endRewind(apply: true)
         disarmCancel()
         stopTimers()
         let (pcm, seconds) = dictation.stop()

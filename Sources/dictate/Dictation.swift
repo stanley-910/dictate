@@ -53,6 +53,15 @@ final class Dictation {
         }
     }
 
+    /// Takes back samples `cut..<end` of the recording in progress, audio
+    /// and decoded pieces both. `end` is where the take stood when the
+    /// rewind began: anything said since is kept and follows on from `cut`.
+    func rewind(from cut: Int, to end: Int) {
+        guard recorder.isRecording, cut < end else { return }
+        recorder.remove(cut..<end)
+        live?.rewind(to: cut)
+    }
+
     /// Whether the recording in progress has speech in it yet.
     var heardSpeech: Bool {
         Silence.speechSeconds(recorder.recorded(from: 0), rate: Int(Recorder.targetRate)) >= Silence.minSpeechSeconds
