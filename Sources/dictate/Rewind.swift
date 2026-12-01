@@ -60,6 +60,43 @@ enum Rewind {
         stops.min { abs($0 - sample) < abs($1 - sample) } ?? 0
     }
 
+    struct Word: Equatable {
+        let text: String
+        /// Where it is estimated to start and end in the take, in samples.
+        let start: Int, end: Int
+    }
+
+    /// Each word of `spans` (a piece's place in `pcm` and its text) with an
+    /// estimated place: the model gives no timings, so a piece's words are
+    /// laid along its speech in order, each taking time by its length, and
+    /// the pauses between are skipped.
+    static func place(_ spans: [(range: Range<Int>, text: String)], in pcm: [Float], rate: Int) -> [Word] {
+        let frame = max(1, Int(Silence.frameSeconds * Double(rate)))
+        var out: [Word] = []
+        for (range, text) in spans {
+            let range = range.clamped(to: 0..<pcm.count)
+            let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard !words.isEmpty, !range.isEmpty else { continue }
+            let levels = Silence.levels(pcm[range], frame: frame)
+            let threshold = Silence.threshold(levels[...])
+            var speech = levels.indices.filter { levels[$0] > threshold }
+            if speech.isEmpty { speech = Array(levels.indices) }
+            if speech.isEmpty { speech = [0] }
+            // A frame of speech per share of the letters, a letter's worth for the space.
+            let weights = words.map { Double($0.count + 1) }
+            let total = weights.reduce(0, +)
+            var done = 0.0
+            for (word, weight) in zip(words, weights) {
+                let a = Int(done / total * Double(speech.count))
+                done += weight
+                let b = max(a, Int(done / total * Double(speech.count)) - 1)
+                out.append(Word(text: word, start: range.lowerBound + speech[min(a, speech.count - 1)] * frame,
+                                end: range.lowerBound + (speech[min(b, speech.count - 1)] + 1) * frame))
+            }
+        }
+        return out
+    }
+
     /// How many decoded pieces, ending at `ends`, a cut at `cut` keeps: those
     /// over before it. A piece the cut lands in is decoded again from its start.
     static func kept(_ ends: [Int], cut: Int) -> Int {

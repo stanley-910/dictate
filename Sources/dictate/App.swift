@@ -63,6 +63,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             dictation.recorder.onLevel = { [indicator] level, _ in indicator.push(level: level) }
         }
         indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
+        indicator.transcript = { [dictation] end, completion in dictation.preview(upTo: end, completion: completion) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

@@ -62,6 +62,17 @@ final class Dictation {
         live?.rewind(to: cut)
     }
 
+    /// What was said in the recording in progress up to sample `end`, with
+    /// each word's estimated place (`Rewind.place`). Completion on main.
+    func preview(upTo end: Int, completion: @escaping ([Rewind.Word]) -> Void) {
+        guard let live else { return completion([]) }
+        let recorded = recorder.recorded(from: 0)
+        live.preview(upTo: end) { spans in
+            let words = Rewind.place(spans, in: recorded, rate: Int(Recorder.targetRate))
+            DispatchQueue.main.async { completion(words) }
+        }
+    }
+
     /// Whether the recording in progress has speech in it yet.
     var heardSpeech: Bool {
         Silence.speechSeconds(recorder.recorded(from: 0), rate: Int(Recorder.targetRate)) >= Silence.minSpeechSeconds

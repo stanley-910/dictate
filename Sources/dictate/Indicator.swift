@@ -17,12 +17,18 @@ final class Indicator {
     private var placing = false
     private static let size = NSSize(width: 220, height: 44)
     private static let editWidth: CGFloat = 460
+    /// Mid-rewind the pill grows a caption row under the waveform.
+    private static let editHeight: CGFloat = 70
     private static let originKey = "indicatorOrigin"
     /// The fingers may rest this long mid-rewind without the cut being made.
     static let graceSeconds = 0.9
 
     /// The take so far, for a rewind. nil: no rewinding.
     var recorded: (() -> [Float])?
+    /// What was said up to a sample, word by word, for the rewind's caption.
+    var transcript: ((_ end: Int, _ completion: @escaping ([Rewind.Word]) -> Void) -> Void)?
+    /// Counts rewinds, so a caption that arrives late lands on its own.
+    private var rewindCount = 0
     /// A rewind was made: drop samples `cut..<end` of the take.
     var onRewind: ((_ cut: Int, _ end: Int) -> Void)?
     private var graceTimer: Timer?
@@ -129,7 +135,14 @@ final class Indicator {
             let rate = Int(Recorder.targetRate)
             guard pcm.count >= rate else { return }
             wave.edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(Indicator.editWidth))
-            resize(to: Indicator.editWidth)
+            resize(to: NSSize(width: Indicator.editWidth, height: Indicator.editHeight))
+            rewindCount += 1
+            let count = rewindCount
+            transcript?(pcm.count) { [weak self] words in
+                guard let self, self.rewindCount == count, self.wave.edit != nil else { return }
+                self.wave.edit?.words = words
+                self.wave.needsDisplay = true
+            }
         }
         wave.edit?.scrub(dx, width: WaveView.editTrack(wave.bounds.width))
         wave.needsDisplay = true
@@ -145,20 +158,21 @@ final class Indicator {
         guard let edit = wave.edit else { return }
         wave.edit = nil
         wave.needsDisplay = true
-        if let frame = collapsedFrame { resize(to: frame.width) }
+        if let frame = collapsedFrame { resize(to: frame.size) }
         if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end) }
     }
 
-    /// Widens or narrows the pill about its middle, kept on its screen.
-    private func resize(to width: CGFloat) {
+    /// Grows or shrinks the pill about its middle and its bottom edge, kept on its screen.
+    private func resize(to size: NSSize) {
         let old = panel.frame
         if collapsedFrame == nil { collapsedFrame = old }
-        var frame = NSRect(x: old.midX - width / 2, y: old.minY, width: width, height: old.height)
-        if width == collapsedFrame?.width, let c = collapsedFrame {
+        var frame = NSRect(x: old.midX - size.width / 2, y: old.minY, width: size.width, height: size.height)
+        if size == collapsedFrame?.size, let c = collapsedFrame {
             frame = c
             collapsedFrame = nil
         } else if let screen = panel.screen?.visibleFrame {
-            frame.origin.x = min(max(frame.minX, screen.minX), screen.maxX - width)
+            frame.origin.x = min(max(frame.minX, screen.minX), screen.maxX - size.width)
+            frame.origin.y = min(max(frame.minY, screen.minY), screen.maxY - size.height)
         }
         placing = true
         NSAnimationContext.runAnimationGroup({ ctx in
@@ -216,6 +230,8 @@ final class WaveView: NSView {
         /// Where the swipe has taken the line, as a fraction of the take.
         /// The line is drawn exactly here; only the cut settles (`cut`).
         private(set) var position: CGFloat = 1
+        /// The words said, once transcribed (`Rewind.place`).
+        var words: [Rewind.Word]?
         /// The sample under the line.
         var line: Int { Int(position * CGFloat(end)) }
         /// Where a cut at the line lands (`Rewind.snap`), worked out once it is made.
@@ -337,9 +353,12 @@ final class WaveView: NSView {
         }
     }
 
-    /// The whole take, kept part solid and the part to cut dim, the line between.
+    /// The whole take, kept part solid and the part to cut dim, the line
+    /// between; under it, the words either side of the line.
     private func draw(_ edit: Edit) {
-        let h = bounds.height, maxH = h - 18
+        let h = bounds.height
+        // The waveform keeps the pill's own height at the top; the caption takes the rest.
+        let waveH = min(h, 44), mid = h - waveH / 2, maxH = waveH - 18
         let left = WaveView.editInset, track = WaveView.editTrack(bounds.width)
         // Fractional, so the line glides rather than stepping a pixel or a bar at a time.
         let cutX = left + track * edit.position
@@ -348,7 +367,7 @@ final class WaveView: NSView {
         for (i, level) in edit.bars.enumerated() {
             let x = left + CGFloat(i) * step
             let bh = max(2, CGFloat(level) * maxH)
-            bars.append(NSBezierPath(roundedRect: NSRect(x: x, y: h / 2 - bh / 2, width: WaveView.barWidth, height: bh),
+            bars.append(NSBezierPath(roundedRect: NSRect(x: x, y: mid - bh / 2, width: WaveView.barWidth, height: bh),
                                      xRadius: 1, yRadius: 1))
         }
         // Solid left of the line and dim right of it, splitting a bar the line crosses.
@@ -363,13 +382,49 @@ final class WaveView: NSView {
         NSColor.systemRed.setFill()
         NSBezierPath(roundedRect: NSRect(x: cutX - 1, y: 6, width: 2, height: h - 12), xRadius: 1, yRadius: 1).fill()
 
-        guard edit.line < edit.end else { return }
-        let seconds = Double(edit.end - edit.line) / Recorder.targetRate
-        let label = NSAttributedString(string: String(format: "−%.1fs", seconds), attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ])
-        let size = label.size()
-        label.draw(at: NSPoint(x: bounds.width - WaveView.editInset - size.width, y: h / 2 - size.height / 2))
+        if edit.line < edit.end {
+            let seconds = Double(edit.end - edit.line) / Recorder.targetRate
+            let label = NSAttributedString(string: String(format: "−%.1fs", seconds), attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ])
+            let size = label.size()
+            label.draw(at: NSPoint(x: bounds.width - WaveView.editInset - size.width, y: mid - size.height / 2))
+        }
+        if h > waveH { drawCaption(edit, at: cutX, height: h - waveH) }
+    }
+
+    /// The words kept, ending at the line, and the words to cut, starting
+    /// there, in a row `height` tall at the bottom.
+    private func drawCaption(_ edit: Edit, at x: CGFloat, height: CGFloat) {
+        let font = NSFont.systemFont(ofSize: 12)
+        let y = (height - font.ascender + font.descender) / 2 + 2
+        let gap: CGFloat = 5
+        NSGraphicsContext.saveGraphicsState()
+        NSRect(x: WaveView.editInset, y: 0, width: bounds.width - WaveView.editInset * 2, height: height).clip()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        guard let words = edit.words else {
+            NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
+                .draw(at: NSPoint(x: x + gap, y: y))
+            return
+        }
+        // A word is kept when most of it is left of the line.
+        let split = words.firstIndex { ($0.start + $0.end) / 2 >= edit.line } ?? words.count
+        let kept = NSAttributedString(string: words[max(0, split - 30)..<split].map(\.text).joined(separator: " "),
+                                      attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+        let cut = NSAttributedString(string: words[split..<min(words.count, split + 30)].map(\.text).joined(separator: " "),
+                                     attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
+        guard let cg = NSGraphicsContext.current?.cgContext else { return }
+        cg.beginTransparencyLayer(auxiliaryInfo: nil)
+        kept.draw(at: NSPoint(x: x - gap - kept.size().width, y: y))
+        cut.draw(at: NSPoint(x: x + gap, y: y))
+        // Fade the words out toward the pill's ends rather than clipping them.
+        cg.setBlendMode(.destinationOut)
+        let fade: CGFloat = 28, inset = WaveView.editInset
+        NSGradient(starting: .black, ending: .clear)?
+            .draw(in: NSRect(x: inset, y: 0, width: fade, height: height), angle: 0)
+        NSGradient(starting: .clear, ending: .black)?
+            .draw(in: NSRect(x: bounds.width - inset - fade, y: 0, width: fade, height: height), angle: 0)
+        cg.endTransparencyLayer()
     }
 }

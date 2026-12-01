@@ -84,3 +84,32 @@ extension RewindTests {
         #expect(cuts == cuts.sorted() && Set(cuts).count == cuts.count)
     }
 }
+
+extension RewindTests {
+    @Test func wordsAreLaidAlongTheSpeechSkippingPauses() {
+        let pcm = Self.quiet(0.5) + Self.talk(1) + Self.quiet(1) + Self.talk(1)
+        let words = Rewind.place([(0..<pcm.count, "abcd efgh")], in: pcm, rate: Self.rate)
+        #expect(words.map(\.text) == ["abcd", "efgh"])
+        let second = Double(Self.rate)
+        // The first word fills the first phrase, the second the second; neither sits in a pause.
+        #expect(abs(Double(words[0].start) - 0.5 * second) < 0.05 * second)
+        #expect(abs(Double(words[0].end) - 1.5 * second) < 0.05 * second)
+        #expect(abs(Double(words[1].start) - 2.5 * second) < 0.05 * second)
+        #expect(abs(Double(words[1].end) - 3.5 * second) < 0.05 * second)
+    }
+
+    @Test func longerWordsTakeLonger() {
+        let pcm = Self.talk(2)
+        let words = Rewind.place([(0..<pcm.count, "a extraordinary")], in: pcm, rate: Self.rate)
+        #expect(words[0].end - words[0].start < (words[1].end - words[1].start) / 4)
+        #expect(words[1].end == pcm.count)
+    }
+
+    @Test func piecesKeepTheirPlace() {
+        let pcm = Self.talk(4)
+        let half = pcm.count / 2
+        let words = Rewind.place([(0..<half, "one"), (half..<pcm.count, "two")], in: pcm, rate: Self.rate)
+        #expect(words[0].start == 0 && words[0].end == half)
+        #expect(words[1].start == half && words[1].end == pcm.count)
+    }
+}

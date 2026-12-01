@@ -212,6 +212,16 @@ private struct Pieces {
         }
     }
 
+    /// Each piece with speech: where it sits in the recording and what the
+    /// model heard, its seams not yet mended.
+    var spans: [(range: Range<Int>, text: String)] {
+        var start = 0
+        return parts.compactMap { part in
+            defer { start = part.end }
+            return part.spoken ? (start..<part.end, part.text) : nil
+        }
+    }
+
     /// Forgets the pieces a cut at `cut` takes back (`Rewind.kept`) and
     /// returns where decoding picks up. The last kept piece's seam is probed
     /// again: its probe heard audio that is gone.
@@ -359,6 +369,25 @@ final class LiveTranscript {
         transcriber.queue.async {
             self.decoded = self.pieces.rewind(to: cut)
             log("rewound to \(seconds(cut)) s; \(self.pieces.count) piece\(self.pieces.count == 1 ? "" : "s") kept")
+        }
+    }
+
+    /// What was said up to sample `end`, piece by piece, for a rewind's
+    /// caption: the pieces decoded so far, then the rest decoded now (and
+    /// not kept: the live pieces are cut where they always are). Completion
+    /// runs on the transcriber's queue.
+    func preview(upTo end: Int, completion: @escaping ([(range: Range<Int>, text: String)]) -> Void) {
+        transcriber.queue.async {
+            var spans = self.pieces.spans
+            var at = self.decoded
+            let rest = Array(self.recorded(at).prefix(max(0, end - at)))
+            for chunk in self.chunker.split(rest) where !chunk.isEmpty {
+                defer { at += chunk.count }
+                guard Silence.speechSeconds(chunk, rate: self.chunker.rate) >= Silence.minSpeechSeconds,
+                      let text = try? self.transcriber.decode(self.chunker.squeeze(chunk)), !text.isEmpty else { continue }
+                spans.append((at..<(at + chunk.count), text))
+            }
+            completion(spans)
         }
     }
 

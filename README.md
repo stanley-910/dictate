@@ -226,10 +226,14 @@ security delete-identity -c dictate-dev                                 # if you
   pill. It widens to show the whole take, and the red line follows your
   fingers, gliding and coasting like any Mac scroll; the cut itself settles
   into a pause or quiet moment right by it. The greyed part to its right is
-  what goes. Lift your fingers and the cut is made 0.9 s later (swiping
-  again within that keeps editing), or stopping makes it. Swipe back to the
-  end to cut nothing. Pieces already transcribed past the cut are dropped,
-  and whatever you say next carries on from the line.
+  what goes. Under it, the words you said run either side of the line, kept
+  ones white and the ones to cut grey, so you can see where you are cutting;
+  the part not yet transcribed is transcribed when the pill widens, about a
+  second. The model gives no word timings, so each word's place is estimated
+  from where you were speaking. Lift your fingers and the cut is made 0.9 s
+  later (swiping again within that keeps editing), or stopping makes it.
+  Swipe back to the end to cut nothing. Pieces already transcribed past the
+  cut are dropped, and whatever you say next carries on from the line.
 - Microphone: menu bar > Microphone. The pick is stored in app defaults;
   `microphone` in config is the fallback when nothing is picked.
   `preferBuiltInMic: true` records from the built-in mic instead of a
