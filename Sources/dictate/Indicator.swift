@@ -214,16 +214,21 @@ final class WaveView: NSView {
         /// Samples in the take when the rewind began.
         let end: Int
         /// Where the swipe has taken the line, as a fraction of the take.
+        /// The line is drawn exactly here; only the cut settles (`cut`).
         private(set) var position: CGFloat = 1
-        /// Where a cut at `position` lands (`Rewind.snap`).
-        private(set) var cut: Int
+        /// The sample under the line.
+        var line: Int { Int(position * CGFloat(end)) }
+        /// Where a cut at the line lands (`Rewind.snap`), worked out once it is made.
+        var cut: Int {
+            position >= 1 ? end
+                : Rewind.snap(line, stops: stops, levels: levels, frame: frame, rate: Int(Recorder.targetRate))
+        }
 
         init(_ pcm: [Float], stops: [Int], bars count: Int) {
             end = pcm.count
             self.stops = stops
             frame = Int(Silence.frameSeconds * Recorder.targetRate)
             levels = Silence.levels(pcm[...], frame: frame)
-            cut = pcm.count
             let per = max(1, pcm.count / max(1, count))
             bars = (0..<count).map { b in
                 let from = min(pcm.count, b * per), to = min(pcm.count, from + per)
@@ -234,8 +239,6 @@ final class WaveView: NSView {
         /// Moves the line by `dx` points on a track `width` points wide.
         mutating func scrub(_ dx: CGFloat, width: CGFloat) {
             position = min(1, max(0, position + dx / max(1, width)))
-            cut = position >= 1 ? end
-                : Rewind.snap(Int(position * CGFloat(end)), stops: stops, levels: levels, frame: frame, rate: Int(Recorder.targetRate))
         }
     }
 
@@ -246,8 +249,8 @@ final class WaveView: NSView {
     static func editBars(_ width: CGFloat) -> Int { Int((editTrack(width) + barGap) / (barWidth + barGap)) }
 
     override func scrollWheel(with event: NSEvent) {
-        // A fling's coasting would carry the line past where the fingers stopped.
-        guard event.momentumPhase.isEmpty, event.scrollingDeltaX != 0 else { return }
+        // A fling coasts on (momentum events), as any scroll on the Mac does.
+        guard event.scrollingDeltaX != 0 else { return }
         // Natural scrolling flips the delta; the line follows the fingers either way.
         var dx = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaX : event.scrollingDeltaX
         if !event.hasPreciseScrollingDeltas { dx *= 8 }
@@ -338,20 +341,30 @@ final class WaveView: NSView {
     private func draw(_ edit: Edit) {
         let h = bounds.height, maxH = h - 18
         let left = WaveView.editInset, track = WaveView.editTrack(bounds.width)
-        let cutX = left + track * CGFloat(edit.cut) / CGFloat(max(1, edit.end))
+        // Fractional, so the line glides rather than stepping a pixel or a bar at a time.
+        let cutX = left + track * edit.position
         let step = WaveView.barWidth + WaveView.barGap
+        let bars = NSBezierPath()
         for (i, level) in edit.bars.enumerated() {
             let x = left + CGFloat(i) * step
             let bh = max(2, CGFloat(level) * maxH)
-            NSColor.labelColor.withAlphaComponent(x + WaveView.barWidth / 2 < cutX ? 1 : 0.25).setFill()
-            NSBezierPath(roundedRect: NSRect(x: x, y: h / 2 - bh / 2, width: WaveView.barWidth, height: bh),
-                         xRadius: 1, yRadius: 1).fill()
+            bars.append(NSBezierPath(roundedRect: NSRect(x: x, y: h / 2 - bh / 2, width: WaveView.barWidth, height: bh),
+                                     xRadius: 1, yRadius: 1))
+        }
+        // Solid left of the line and dim right of it, splitting a bar the line crosses.
+        for (rect, alpha) in [(NSRect(x: 0, y: 0, width: cutX, height: h), 1.0),
+                              (NSRect(x: cutX, y: 0, width: bounds.width - cutX, height: h), 0.25)] {
+            NSGraphicsContext.saveGraphicsState()
+            rect.clip()
+            NSColor.labelColor.withAlphaComponent(alpha).setFill()
+            bars.fill()
+            NSGraphicsContext.restoreGraphicsState()
         }
         NSColor.systemRed.setFill()
         NSBezierPath(roundedRect: NSRect(x: cutX - 1, y: 6, width: 2, height: h - 12), xRadius: 1, yRadius: 1).fill()
 
-        guard edit.cut < edit.end else { return }
-        let seconds = Double(edit.end - edit.cut) / Recorder.targetRate
+        guard edit.line < edit.end else { return }
+        let seconds = Double(edit.end - edit.line) / Recorder.targetRate
         let label = NSAttributedString(string: String(format: "−%.1fs", seconds), attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
             .foregroundColor: NSColor.secondaryLabelColor,
