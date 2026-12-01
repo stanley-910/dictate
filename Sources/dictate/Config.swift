@@ -105,6 +105,9 @@ struct Config: Codable {
     /// "home slash developer slash dictate" -> "~/Developer/dictate", with
     /// each folder spelled as it is on disk.
     var paths: Bool = true
+    /// "quote blank slate unquote" -> `"blank slate"`; also "end quote",
+    /// "close quote". A "quote" with no end word stays a word.
+    var quotes: Bool = true
     /// Your own sound-alike words: `heard` becomes `meant` when a `near`
     /// word is in the sentence, and never when an `unless` word is.
     var homophonePairs: [HomophonePair] = []
@@ -255,6 +258,7 @@ struct Config: Codable {
         units = try c.decodeIfPresent(Bool.self, forKey: .units) ?? d.units
         homophones = try c.decodeIfPresent(Bool.self, forKey: .homophones) ?? d.homophones
         paths = try c.decodeIfPresent(Bool.self, forKey: .paths) ?? d.paths
+        quotes = try c.decodeIfPresent(Bool.self, forKey: .quotes) ?? d.quotes
         homophonePairs = try c.decodeIfPresent([HomophonePair].self, forKey: .homophonePairs) ?? d.homophonePairs
         pasteOrder = try c.decodeIfPresent(ClipboardHistory.Order.self, forKey: .pasteOrder) ?? d.pasteOrder
     }
@@ -298,7 +302,7 @@ struct Config: Codable {
         try (encoder.encode(JSONValue.object(object)) + Data("\n".utf8)).write(to: url, options: .atomic)
     }
 
-    /// Dictionary, replacements, homophones, paths, code notation, units, then layout, in that order.
+    /// Dictionary, replacements, homophones, paths, quotes, code notation, units, then layout, in that order.
     /// A spoken "paste" comes out as `ClipboardHistory.placeholder`.
     func postProcess(_ raw: String) -> String {
         let text = ClipboardHistory.mark(casing == .lower ? raw.lowercased() : raw)
@@ -307,6 +311,7 @@ struct Config: Codable {
         out = Homophones.apply(out, pairs: homophonePairs)
         if homophones { out = Homophones.apply(out) }
         if paths { out = Paths.apply(out) }
+        if quotes { out = Quotes.apply(out) }
         if codeNotation { out = CodeNotation.apply(out, spans: codeSpans) }
         if units { out = Units.apply(out) }
         if layout { out = Layout.apply(out, capitalize: casing != .lower) }
@@ -335,6 +340,7 @@ struct Config: Codable {
                   "std double colon vector", "open paren a plus b close paren times c", "wait dot dot dot"]),
         ("Math", ["log base 2 of n", "n choose k", "x sub i", "sum from i equals 1 to n of x sub i",
                   "2.5 times 10 to the minus 3"]),
+        ("Quotes", ["Locke's quote blank slate unquote idea", "she said, quote, I'm done, end quote."]),
         ("Units", ["5 megabytes", "200 milliseconds", "100 megabits per second", "3 gigahertz"]),
     ]
 

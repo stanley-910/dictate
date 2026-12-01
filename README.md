@@ -314,6 +314,11 @@ security delete-identity -c dictate-dev                                 # if you
   the model's own "4MB" -> `4 MB`. Seconds, minutes, hours, bytes and bits
   stay words ("wait 5 minutes", "a 10 gigabit network"), and so does a unit
   with no number ("a few megabytes"). The model writes "3x" itself.
+- `quotes` (default true) puts quote marks where you say them: "Locke's
+  quote blank slate unquote idea" -> `Locke's "blank slate" idea`, "she
+  said, quote, I'm done, end quote" -> `she said, "I'm done"`; "close quote"
+  and "open quote" work too. The quote needs its end word: a lone "quote"
+  stays a word, as do "a quote", "the quote" and "quote unquote".
 - `paths` (default true) writes a spoken path as one: "home slash developer
   slash side slash obsidian dash plugins" -> `~/Developer/side/obsidian-plugins`,
   "slash etc slash hosts" -> `/etc/hosts`, "dot slash build" -> `./build`,
