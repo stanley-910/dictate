@@ -1,0 +1,38 @@
+import Testing
+@testable import dictate
+
+/// Each pair is (as the model writes it, as typed).
+struct PunctuationTests {
+    @Test(arguments: [
+        ("I have three things to say colon first the plan semi colon second the budget.",
+         "I have three things to say: first the plan; second the budget."),
+        ("It works semicolon however it is slow.", "It works; however it is slow."),
+        ("Note colon this is important.", "Note: this is important."),
+        ("Three things to say, colon, first the plan.", "Three things to say: first the plan."),
+        ("The list is as follows colon.", "The list is as follows:"),
+        ("The ratio is 3 colon 1.", "The ratio is 3:1."),
+        ("Meet at 10 colon 30 tomorrow.", "Meet at 10:30 tomorrow."),
+        ("There are 3 colon the plan, the budget and the team.", "There are 3: the plan, the budget and the team."),
+        ("It works semi-colon however it is slow.", "It works; however it is slow."),
+    ])
+    func marked(_ said: String, _ typed: String) {
+        #expect(Punctuation.apply(said) == typed)
+    }
+
+    @Test(arguments: [
+        "Add a semicolon at the end of the line.",
+        "The colon goes after the key.",
+        "Use a double colon to separate them.",
+        "Colon cancer screening starts at 45.",
+        "She checked her colon health.",
+        "Semicolons are rare in prose.",
+        "Colonial history and colonels.",
+    ])
+    func leftAsSaid(_ said: String) {
+        #expect(Punctuation.apply(said) == said)
+    }
+
+    @Test func codeNotationGoesFirst() {
+        #expect(Config().postProcess("Call std double colon vector.") == "Call std::vector.")
+    }
+}

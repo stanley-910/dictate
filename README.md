@@ -319,6 +319,10 @@ security delete-identity -c dictate-dev                                 # if you
   said, quote, I'm done, end quote" -> `she said, "I'm done"`; "close quote"
   and "open quote" work too. The quote needs its end word: a lone "quote"
   stays a word, as do "a quote", "the quote" and "quote unquote".
+- `punctuation` (default true) writes a spoken colon or semicolon as the
+  mark: "three things colon first the plan semicolon second" -> `three
+  things: first the plan; second`, and between numbers "3 colon 1" -> `3:1`.
+  The noun stays a word: "a semicolon", "the colon", "colon cancer".
 - `paths` (default true) writes a spoken path as one: "home slash developer
   slash side slash obsidian dash plugins" -> `~/Developer/side/obsidian-plugins`,
   "slash etc slash hosts" -> `/etc/hosts`, "dot slash build" -> `./build`,
