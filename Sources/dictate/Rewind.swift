@@ -1,8 +1,9 @@
 import Foundation
 
-/// Taking back the end of a recording while it goes on: the places a cut may
-/// land, and what survives it. A cut lands only in a pause, so it never
-/// slices a word, and stepping back goes phrase by phrase.
+/// Taking back the end of a recording while it goes on: where a cut lands,
+/// and what survives it. The line moves freely; the cut is pulled into a
+/// pause close by, or the quietest moment right at the line, so it rarely
+/// slices a word.
 enum Rewind {
     /// A quiet run at least this long is a pause a cut may land in. Shorter
     /// gaps fall between words.
@@ -34,6 +35,24 @@ enum Rewind {
         }
         if pcm.count > 0 { stops.append(pcm.count) }
         return stops
+    }
+
+    /// A pause this close to the line takes the cut.
+    static let snapSeconds = 0.25
+    /// Otherwise the cut goes to the quietest frame this close to the line.
+    static let nudgeSeconds = 0.1
+
+    /// Where a cut at `sample` lands: the nearest of `stops` within
+    /// `snapSeconds`, else the middle of the quietest frame of `levels` (one
+    /// per `frame` samples) within `nudgeSeconds`.
+    static func snap(_ sample: Int, stops: [Int], levels: [Float], frame: Int, rate: Int) -> Int {
+        let stop = nearest(stops, to: sample)
+        if abs(stop - sample) <= Int(snapSeconds * Double(rate)) { return stop }
+        let reach = max(0, Int(nudgeSeconds * Double(rate)) / frame)
+        let at = sample / frame
+        let frames = levels.indices.filter { abs($0 - at) <= reach }
+        guard let quiet = frames.min(by: { levels[$0] < levels[$1] }) else { return sample }
+        return quiet * frame + frame / 2
     }
 
     /// The stop nearest `sample`.

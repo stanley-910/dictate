@@ -4,9 +4,9 @@ import AppKit
 /// level. Draggable, on every Space, never takes focus.
 ///
 /// Swiping left on it while recording widens it into the whole take so far,
-/// with a cut line that steps back pause by pause (`Rewind.stops`); what is
+/// with a cut line that follows the fingers (`Rewind.snap`); what is
 /// right of the line is greyed out. The cut is made `graceSeconds` after the
-/// pointer leaves, or at the stop; swiping back to the end makes none.
+/// swipe stops, or at the stop; swiping back to the end makes none.
 final class Indicator {
     /// `nothing`: the recording held no speech, shown briefly before hiding.
     enum Mode { case recording, armed, ending, transcribing, nothing }
@@ -18,7 +18,7 @@ final class Indicator {
     private static let size = NSSize(width: 220, height: 44)
     private static let editWidth: CGFloat = 460
     private static let originKey = "indicatorOrigin"
-    /// The pointer may leave the pill this long mid-rewind without the cut being made.
+    /// The fingers may rest this long mid-rewind without the cut being made.
     static let graceSeconds = 0.9
 
     /// The take so far, for a rewind. nil: no rewinding.
@@ -63,7 +63,6 @@ final class Indicator {
         p.contentView = blur
         panel = p
         wave.onScroll = { [weak self] dx in self?.scrolled(dx) }
-        wave.onHover = { [weak self] inside in self?.hovered(inside) }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
             guard let self, !self.placing, self.panel.alphaValue > 0 else { return }
             Indicator.savedOrigin = self.panel.frame.origin
@@ -134,11 +133,7 @@ final class Indicator {
         }
         wave.edit?.scrub(dx, width: WaveView.editTrack(wave.bounds.width))
         wave.needsDisplay = true
-    }
-
-    private func hovered(_ inside: Bool) {
         graceTimer?.invalidate()
-        guard rewinding, !inside else { return }
         graceTimer = Timer.scheduledTimer(withTimeInterval: Indicator.graceSeconds, repeats: false) { [weak self] _ in
             self?.endRewind(apply: true)
         }
@@ -206,8 +201,6 @@ final class WaveView: NSView {
     var mode: Indicator.Mode = .recording
     /// Fingers moved this many points (left negative) on a swipe over it.
     var onScroll: ((CGFloat) -> Void)?
-    /// The pointer came in (true) or left.
-    var onHover: ((Bool) -> Void)?
     /// The rewind in progress.
     var edit: Edit?
 
@@ -215,16 +208,21 @@ final class WaveView: NSView {
         /// Level of each bar of the take, 0...1.
         let bars: [Float]
         let stops: [Int]
+        /// Loudness of each `Silence.frameSeconds` frame of the take.
+        let levels: [Float]
+        let frame: Int
         /// Samples in the take when the rewind began.
         let end: Int
         /// Where the swipe has taken the line, as a fraction of the take.
         private(set) var position: CGFloat = 1
-        /// The stop nearest `position`: the cut.
+        /// Where a cut at `position` lands (`Rewind.snap`).
         private(set) var cut: Int
 
         init(_ pcm: [Float], stops: [Int], bars count: Int) {
             end = pcm.count
             self.stops = stops
+            frame = Int(Silence.frameSeconds * Recorder.targetRate)
+            levels = Silence.levels(pcm[...], frame: frame)
             cut = pcm.count
             let per = max(1, pcm.count / max(1, count))
             bars = (0..<count).map { b in
@@ -236,7 +234,8 @@ final class WaveView: NSView {
         /// Moves the line by `dx` points on a track `width` points wide.
         mutating func scrub(_ dx: CGFloat, width: CGFloat) {
             position = min(1, max(0, position + dx / max(1, width)))
-            cut = Rewind.nearest(stops, to: Int(position * CGFloat(end)))
+            cut = position >= 1 ? end
+                : Rewind.snap(Int(position * CGFloat(end)), stops: stops, levels: levels, frame: frame, rate: Int(Recorder.targetRate))
         }
     }
 
@@ -246,21 +245,11 @@ final class WaveView: NSView {
     static func editTrack(_ width: CGFloat) -> CGFloat { width - editInset * 2 - labelWidth }
     static func editBars(_ width: CGFloat) -> Int { Int((editTrack(width) + barGap) / (barWidth + barGap)) }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                                       owner: self, userInfo: nil))
-    }
-
-    override func mouseEntered(with event: NSEvent) { onHover?(true) }
-    override func mouseExited(with event: NSEvent) { onHover?(false) }
-
     override func scrollWheel(with event: NSEvent) {
         // A fling's coasting would carry the line past where the fingers stopped.
         guard event.momentumPhase.isEmpty, event.scrollingDeltaX != 0 else { return }
         // Natural scrolling flips the delta; the line follows the fingers either way.
-        var dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+        var dx = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaX : event.scrollingDeltaX
         if !event.hasPreciseScrollingDeltas { dx *= 8 }
         onScroll?(dx)
     }

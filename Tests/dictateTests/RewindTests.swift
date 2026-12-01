@@ -54,3 +54,33 @@ struct RewindTests {
         #expect(Rewind.kept(ends, cut: 400) == 3)
     }
 }
+
+extension RewindTests {
+    static let frame = 320
+
+    @Test func aNearbyPauseTakesTheCut() {
+        let quarter = Int(0.2 * Double(Self.rate))
+        #expect(Rewind.snap(10_000 + quarter, stops: [0, 10_000, 50_000], levels: [], frame: Self.frame, rate: Self.rate) == 10_000)
+    }
+
+    @Test func farFromAPauseTheCutGoesToTheQuietestFrameNearby() {
+        var levels = [Float](repeating: 0.2, count: 100)
+        levels[52] = 0.01  // 2 frames (40 ms) after the line
+        levels[80] = 0.0   // quieter, but too far
+        let cut = Rewind.snap(50 * Self.frame, stops: [0, 32_000], levels: levels, frame: Self.frame, rate: Self.rate)
+        #expect(cut == 52 * Self.frame + Self.frame / 2)
+    }
+
+    @Test func theLineMovesSmoothlyAwayFromPauses() {
+        // Talk throughout: each step of the line moves the cut, by no more than the nudge.
+        let levels = (0..<500).map { Float(0.1 + 0.05 * sin(Double($0))) }
+        let nudge = Int(Rewind.nudgeSeconds * Double(Self.rate))
+        var cuts: [Int] = []
+        for f in stride(from: 100, to: 400, by: 25) {
+            let cut = Rewind.snap(f * Self.frame, stops: [0, 500 * Self.frame], levels: levels, frame: Self.frame, rate: Self.rate)
+            #expect(abs(cut - f * Self.frame) <= nudge + Self.frame)
+            cuts.append(cut)
+        }
+        #expect(cuts == cuts.sorted() && Set(cuts).count == cuts.count)
+    }
+}
