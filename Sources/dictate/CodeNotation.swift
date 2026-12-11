@@ -247,7 +247,7 @@ enum CodeNotation {
         static let operators = ["plus": "+", "minus": "-", "times": "*", "over": "/", "mod": "%", "modulo": "%",
                                 "arrow": "->", "+": "+", "-": "-", "*": "*", "/": "/", "%": "%"]
         /// "open paren ... close paren", and how the model hears "paren".
-        static let groups = ["paren": "(", "parens": "(", "parent": "(", "parenthesis": "(",
+        static let groups = ["paren": "(", "parens": "(", "parent": "(", "parenthesis": "(", "parentheses": "(",
                              "bracket": "[", "brackets": "["]
         /// Longest first, so "less than or equal to" wins over "less than".
         static let comparisons: [([String], String)] = [
@@ -598,11 +598,15 @@ enum CodeNotation {
     /// "dot dot dot", or ". . ." as the model writes it -> "...";
     /// "std double colon vector" -> std::vector between two names; "open
     /// paren in dollars close paren" -> "(in dollars)" when a matching close
-    /// follows within 16 words. Expressions in parens were already written
+    /// follows within 16 words; the model's pause commas around it go. Expressions in parens were already written
     /// by `arithmetic`.
     static func symbols(_ text: String) -> String {
         var text = text.replacingOccurrences(of: #" ?\.( \.){2,}"#, with: "...", options: .regularExpression)
         text = text.replacingOccurrences(of: #"(?i) ?\bdot dot dot\b"#, with: "...", options: .regularExpression)
+        // As the model sometimes writes them: "open-paren", "close-bracket".
+        text = text.replacingOccurrences(
+            of: #"(?i)\b(open|close)-(parens?|parent|parenthes[ie]s|brackets?|brace)\b"#, with: "$1 $2",
+            options: .regularExpression)
         let words = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         let bare = { (w: String) in w.lowercased().trimmingCharacters(in: .punctuationCharacters) }
         // A name: letters, digits and "_", or code in backticks.
@@ -635,8 +639,16 @@ enum CodeNotation {
                 while j + 1 < words.count, j < i + 18, bare(words[j]) != "open" {
                     let kind = bare(words[j + 1])
                     if bare(words[j]) == "close", (Expression.groups[kind] ?? (kind == "brace" ? "{" : nil)) == open, j > i + 2 {
-                        let inner = words[(i + 2)..<j].joined(separator: " ")
-                        let trail = words[j + 1].drop { $0.isLetter }
+                        var inner = words[(i + 2)..<j].joined(separator: " ")
+                        var trail = String(words[j + 1].drop { $0.isLetter })
+                        // The model's commas for the pauses either side,
+                        // "identical, open paren, monozygotic, close paren,
+                        // twins" -> "identical (monozygotic) twins".
+                        while inner.last == "," { inner.removeLast() }
+                        if let last = out.last, last.count > 1, last.hasSuffix(",") {
+                            out[out.count - 1].removeLast()
+                            if trail.hasPrefix(",") { trail.removeFirst() }
+                        }
                         out.append(open + inner + close + trail)
                         i = j + 2
                         continue scan
