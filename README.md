@@ -332,6 +332,11 @@ security delete-identity -c dictate-dev                                 # if you
   mark: "three things colon first the plan semicolon second" -> `three
   things: first the plan; second`, and between numbers "3 colon 1" -> `3:1`.
   The noun stays a word: "a semicolon", "the colon", "colon cancer".
+- `oxfordComma` (default true) adds the serial comma to a list: "apples,
+  pears and plums" -> `apples, pears, and plums`, "cooked, cleaned or
+  slept" -> `cooked, cleaned, or slept`. The words around "and" must match
+  the word before the comma, so an opening phrase is left alone:
+  "Yesterday, I went home and slept", "If it works, ship it and tell me".
 - `paths` (default true) writes a spoken path as one: "home slash developer
   slash side slash obsidian dash plugins" -> `~/Developer/side/obsidian-plugins`,
   "slash etc slash hosts" -> `/etc/hosts`, "dot slash build" -> `./build`,
