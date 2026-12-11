@@ -46,3 +46,52 @@ struct HistoryTests {
         #expect(mode == 0o600)
     }
 }
+
+struct LatencyTests {
+    @Test func summary() {
+        let three = Latency([300, 100, 200])!
+        #expect(three.count == 3 && three.median == 200 && three.p90 == 300 && three.mean == 200)
+        let ten = Latency(Array(stride(from: 100, through: 1000, by: 100)))!
+        #expect(ten.median == 550)
+        #expect(ten.p90 == 900)
+        #expect(Latency([Int]()) == nil)
+    }
+
+    private func entry(_ ms: Int?, secondsAgo: Double, length: Double, now: Date) -> History.Entry {
+        var e = History.Entry(Transcript(raw: "hi", text: "hi", seconds: length), source: "hotkey", delivery: "paste", config: Config())
+        e.time = ISO8601DateFormatter().string(from: now.addingTimeInterval(-secondsAgo))
+        e.latencyMs = ms
+        return e
+    }
+
+    @Test func reportByPeriodAndLength() {
+        let now = Date()
+        let entries = [
+            entry(400, secondsAgo: 60, length: 5, now: now),
+            entry(600, secondsAgo: 3 * 86400, length: 30, now: now),
+            entry(2000, secondsAgo: 40 * 86400, length: 120, now: now),
+            entry(nil, secondsAgo: 30, length: 5, now: now),
+        ]
+        let (text, ok) = Latency.report(entries, now: now, budgetMs: 1000)
+        #expect(text.contains("last day           1     400"))
+        #expect(text.contains("last 7 days        2     500"))
+        #expect(text.contains("all                3     600"))
+        #expect(text.contains("  over 60 s        1    2000"))
+        #expect(ok)
+        #expect(Latency.report(entries, now: now, budgetMs: 500).1 == false)
+        #expect(Latency.report(entries, now: now, budgetMs: 0).1)
+    }
+
+    @Test func entriesRoundTrip() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("history.jsonl")
+        var e = entry(321, secondsAgo: 0, length: 2, now: Date())
+        e.app = "com.example"
+        History.append(e, to: url)
+        let back = History.read(url)
+        #expect(back.count == 1)
+        #expect(back.first?.latencyMs == 321)
+        #expect(back.first?.app == "com.example")
+    }
+}

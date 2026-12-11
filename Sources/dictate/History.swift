@@ -24,7 +24,7 @@ struct Transcript: Equatable {
 enum History {
     static var url: URL { Recovery.directory.appendingPathComponent("history.jsonl") }
 
-    struct Entry: Encodable {
+    struct Entry: Codable {
         var time = ISO8601DateFormatter().string(from: Date())
         /// "hotkey", "listen" or "retranscribe".
         var source: String
@@ -42,6 +42,8 @@ enum History {
         var final: String?
         var rules: [String]
         var recording: String?
+        /// Stop key to delivery (ms), for the hotkey.
+        var latencyMs: Int?
 
         init(_ t: Transcript, source: String, delivery: String, final: String? = nil, config: Config) {
             self.source = source
@@ -61,6 +63,29 @@ enum History {
 
     static func record(_ entry: Entry) {
         queue.async { append(entry, to: url) }
+    }
+
+    /// Logs once when the median latency of the last `window` dictations
+    /// goes over `budgetMs`, and once when it is back under. On the history queue.
+    static func checkLatency(budgetMs: Int, window: Int = 20) {
+        guard budgetMs > 0 else { return }
+        queue.async {
+            let recent = read(url).compactMap(\.latencyMs).suffix(window)
+            guard recent.count >= window / 2, let median = Latency(Array(recent))?.median else { return }
+            let over = median > budgetMs
+            if over != overBudget {
+                overBudget = over
+                log(over ? "latency: median \(median) ms over the last \(recent.count) dictations, over the \(budgetMs) ms budget"
+                         : "latency: median \(median) ms, back under the \(budgetMs) ms budget")
+            }
+        }
+    }
+    private static var overBudget = false
+
+    static func read(_ url: URL) -> [Entry] {
+        guard let data = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        let decoder = JSONDecoder()
+        return data.split(separator: "\n").compactMap { try? decoder.decode(Entry.self, from: Data($0.utf8)) }
     }
 
     /// Waits for the lines already asked for.
@@ -86,4 +111,52 @@ enum History {
             log("could not write the history: \(error)")
         }
     }
+}
+
+/// Median, 90th percentile and mean of some stop-to-paste times (ms).
+struct Latency: Equatable {
+    let count, median, p90, mean: Int
+
+    init?(_ ms: [Int]) {
+        guard !ms.isEmpty else { return nil }
+        let s = ms.sorted()
+        count = s.count
+        median = s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
+        p90 = s[min(s.count - 1, Int((Double(s.count) * 0.9).rounded(.up)) - 1)]
+        mean = s.reduce(0, +) / s.count
+    }
+
+    /// `dictate stats`: by period, then by recording length, then the
+    /// budget check over the last `window`. Returns the text and whether
+    /// the budget holds.
+    static func report(_ entries: [History.Entry], now: Date = Date(), budgetMs: Int, window: Int = 20) -> (String, Bool) {
+        let iso = ISO8601DateFormatter()
+        let timed = entries.compactMap { e -> (Date, Double, Int)? in
+            guard let ms = e.latencyMs, let t = iso.date(from: e.time) else { return nil }
+            return (t, e.seconds ?? 0, ms)
+        }
+        guard !timed.isEmpty else { return ("no dictations with a latency yet\n", true) }
+        func row(_ label: String, _ ms: [Int]) -> String {
+            guard let l = Latency(ms) else { return "" }
+            return label.padding(toLength: 14, withPad: " ", startingAt: 0)
+                + "\(l.count)".leftPad(6) + "\(l.median)".leftPad(8) + "\(l.p90)".leftPad(8) + "\(l.mean)".leftPad(8) + "\n"
+        }
+        var out = "stop key to paste, ms     n  median     p90    mean\n"
+        for (label, days) in [("last day", 1.0), ("last 7 days", 7), ("last 30 days", 30)] {
+            out += row(label, timed.filter { now.timeIntervalSince($0.0) <= days * 86400 }.map(\.2))
+        }
+        out += row("all", timed.map(\.2))
+        out += "by length\n"
+        for (label, lo, hi) in [("under 10 s", 0.0, 10.0), ("10-60 s", 10, 60), ("over 60 s", 60, .infinity)] {
+            out += row("  " + label, timed.filter { $0.1 >= lo && $0.1 < hi }.map(\.2))
+        }
+        guard budgetMs > 0, let last = Latency(timed.suffix(window).map(\.2)) else { return (out, true) }
+        let ok = last.median <= budgetMs
+        out += "median of the last \(last.count): \(last.median) ms, budget \(budgetMs) ms: \(ok ? "ok" : "OVER")\n"
+        return (out, ok)
+    }
+}
+
+private extension String {
+    func leftPad(_ n: Int) -> String { String(repeating: " ", count: max(0, n - count)) + self }
 }

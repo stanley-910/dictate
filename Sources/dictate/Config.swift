@@ -73,6 +73,10 @@ struct Config: Codable {
     /// Each dictation's model text, text after the rules, and where it went,
     /// one JSON line each in ~/.local/state/dictate/history.jsonl.
     var history: Bool = true
+    /// The median stop-key-to-paste time (ms) over the last 20 dictations
+    /// that is too slow: past it the log says so and `dictate stats` fails.
+    /// 0 = no check.
+    var latencyBudgetMs: Int = 1000
     /// Recordings are transcribed in pieces no longer than this (seconds, after
     /// `maxPauseSeconds` shortens pauses), cut at the quietest moment in the
     /// last part of each piece. The model drifts and repeats itself on longer
@@ -271,6 +275,7 @@ struct Config: Codable {
         punctuation = try c.decodeIfPresent(Bool.self, forKey: .punctuation) ?? d.punctuation
         oxfordComma = try c.decodeIfPresent(Bool.self, forKey: .oxfordComma) ?? d.oxfordComma
         history = try c.decodeIfPresent(Bool.self, forKey: .history) ?? d.history
+        latencyBudgetMs = try c.decodeIfPresent(Int.self, forKey: .latencyBudgetMs) ?? d.latencyBudgetMs
         homophonePairs = try c.decodeIfPresent([HomophonePair].self, forKey: .homophonePairs) ?? d.homophonePairs
         pasteOrder = try c.decodeIfPresent(ClipboardHistory.Order.self, forKey: .pasteOrder) ?? d.pasteOrder
     }

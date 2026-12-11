@@ -31,7 +31,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         /// frontmost as it stopped. `ownFlags`: delivery modifiers that are
         /// part of the stop key, which count only if held on past the stop.
         case dictation(stopFlags: CGEventFlags, ownFlags: CGEventFlags, stoppedAt: Date,
-                       target: NSRunningApplication?, pastedByHand: Int)
+                       target: NSRunningApplication?, pastedByHand: Int, keyAt: Date)
         /// A saved recording decoded again from the menu; its text is copied.
         case saved(Recovery.Take)
     }
@@ -373,7 +373,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let target = NSWorkspace.shared.frontmostApplication
         let ownFlags = activeHotkey < hotkeys.count ? hotkeys[activeHotkey].modifiers.intersection(deliveryFlags) : []
         let ticket = deliveries.add(.dictation(stopFlags: stopFlags, ownFlags: ownFlags, stoppedAt: Date(), target: target,
-                                                      pastedByHand: ClipboardHistory.shared.takePastedByHand()))
+                                                      pastedByHand: ClipboardHistory.shared.takePastedByHand(), keyAt: key))
         let ms = { (a: Date, b: Date) in Int(b.timeIntervalSince(a) * 1000) }
         stopTimes[ticket] = (key, "handled +\(ms(key, entered)), mic closed +\(ms(key, micClosed))")
         let input = dictation.inputName
@@ -436,7 +436,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// dictation whose stop key's own modifier may just be lifting.
     private func flushReady() {
         while let (job, result) = ready.first {
-            if case .dictation(_, let own, let stoppedAt, _, _) = job,
+            if case .dictation(_, let own, let stoppedAt, _, _, _) = job,
                let wait = HeldModifiers.wait(own: own, now: currentFlags, sinceStop: Date().timeIntervalSince(stoppedAt)) {
                 guard !readyFlushScheduled else { return }
                 readyFlushScheduled = true
@@ -463,7 +463,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func deliver(_ job: Job, _ result: Result<Transcript, Error>) {
         heardNothing = false
         switch (job, result) {
-        case (.dictation(let stopFlags, let ownFlags, _, let target, let pastedByHand), .success(let transcript)):
+        case (.dictation(let stopFlags, let ownFlags, _, let target, let pastedByHand, let keyAt), .success(let transcript)):
             var text = transcript.text
             if text.isEmpty {
                 // Silence, or speech too quiet for the gate: say so rather
@@ -483,7 +483,9 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 var entry = History.Entry(transcript, source: "hotkey", delivery: delivery, final: final, config: config)
                 entry.app = target?.bundleIdentifier
                 entry.appName = target?.localizedName
+                entry.latencyMs = Int(Date().timeIntervalSince(keyAt) * 1000)
                 History.record(entry)
+                History.checkLatency(budgetMs: config.latencyBudgetMs)
             }
             if delivery != chosen {
                 record("copied")

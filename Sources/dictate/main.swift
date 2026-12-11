@@ -63,6 +63,13 @@ case "mics":
 case "version":
     print("dictate 0.1.0, transcribe.cpp \(Transcribe.version())")
 
+case "stats":
+    // dictate stats — stop-key-to-paste times from the history, and the budget check.
+    let config = Config.load()
+    let (report, ok) = Latency.report(History.read(History.url), budgetMs: config.latencyBudgetMs)
+    print(report, terminator: "")
+    exit(ok ? 0 : 1)
+
 case "help", "-h", "--help":
     print("""
     dictate                 run the hotkey daemon
@@ -74,6 +81,7 @@ case "help", "-h", "--help":
             "ready" once the mic is live and "stopped" once it is released
     dictate fix TEXT        apply dictionary and replacements to TEXT
     dictate mics            list input devices
+    dictate stats           stop-key-to-paste times; exits 1 over latencyBudgetMs
     dictate version
     """)
 

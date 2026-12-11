@@ -167,6 +167,12 @@ security delete-identity -c dictate-dev                                 # if you
   while it is kept). Clipboard text a spoken "paste" fills in is not
   written. To find what the model or a rule got wrong:
   `jq 'select(.rules | index("oxfordComma"))' ~/.local/state/dictate/history.jsonl`.
+  Hotkey lines also have `latencyMs`, the time from the stop key to the
+  paste. `dictate stats` prints its median, 90th percentile and mean for the
+  last day, 7 days and 30 days and by recording length.
+- `latencyBudgetMs` (default 1000) is the slowest acceptable median latency
+  over the last 20 dictations. Past it the log says so (and again when it is
+  back under), and `dictate stats` exits 1. 0 turns the check off.
 - Pauses longer than `maxPauseSeconds` (default 0.6) are shortened to it before
   decoding, since the model spends as long on silence as on speech. The two
   ends of a shortened pause are blended over 15 ms so the join does not
@@ -435,6 +441,7 @@ dictate transcribe f.wav   # offline check without the mic (--live: play it in a
 dictate listen             # record until you stop talking, print the text
 dictate fix "neo vim"      # apply dictionary + replacements to text
 dictate mics               # list input devices
+dictate stats              # stop-key-to-paste times; exits 1 over latencyBudgetMs
 dictate config             # config path and effective values
 ```
 
