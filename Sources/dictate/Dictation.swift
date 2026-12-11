@@ -109,14 +109,22 @@ final class Dictation {
     /// the pieces decoded while it ran; other audio (a saved file) is decoded
     /// whole, and a cancelled recording's pieces are dropped. Completion runs
     /// on the transcriber's queue.
-    func text(from pcm: [Float], recording: Bool = false, completion: @escaping (Result<String, Error>) -> Void) {
+    func text(from pcm: [Float], recording: Bool = false, completion: @escaping (Result<Transcript, Error>) -> Void) {
         if !recording { live = nil }
         let take = live != nil ? self.take : nil
+        let input = live != nil ? inputName : nil
+        let seconds = Double(pcm.count) / Recorder.targetRate
         let done: (Result<String, Error>) -> Void = { [transcriber] result in
             let t0 = Date()
-            let result = result.map { transcriber.config.postProcess($0) }
+            let result = result.map {
+                var t = transcriber.config.transcript($0)
+                t.recording = take?.id
+                t.seconds = seconds
+                t.input = input
+                return t
+            }
             let t1 = Date()
-            if let take, case .success(let text) = result, !text.isEmpty { take.saveText(text) }
+            if let take, case .success(let t) = result, !t.text.isEmpty { take.saveText(t.text) }
             let rules = Int(t1.timeIntervalSince(t0) * 1000), saved = Int(Date().timeIntervalSince(t1) * 1000)
             if rules + saved >= 50 { log("text rules took \(rules) ms, saving the text \(saved) ms") }
             completion(result)

@@ -20,10 +20,10 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var recording = false
     /// Stopped recordings still decoding. A new recording can start meanwhile;
     /// their text is delivered in the order they stopped.
-    private var deliveries = DeliveryQueue<Job, Result<String, Error>>()
+    private var deliveries = DeliveryQueue<Job, Result<Transcript, Error>>()
     private var state: State { recording ? .recording : deliveries.isEmpty && ready.isEmpty ? .idle : .transcribing }
     /// Decoded, in order, waiting on `HeldModifiers.wait` to be delivered.
-    private var ready: [(Job, Result<String, Error>)] = []
+    private var ready: [(Job, Result<Transcript, Error>)] = []
     private var readyFlushScheduled = false
 
     private enum Job {
@@ -388,7 +388,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         dictation.text(from: pcm, recording: true) { [weak self] result in
             // Off main, and only when needed: a long recording takes a moment.
-            if case .success(let text) = result, text.isEmpty {
+            if case .success(let t) = result, t.text.isEmpty {
                 log("no speech in \(String(format: "%.1f", seconds)) s from \(input); \(Dictation.levels(pcm))")
             }
             let decoded = Date()
@@ -426,7 +426,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func finished(_ ticket: Int, _ result: Result<String, Error>) {
+    private func finished(_ ticket: Int, _ result: Result<Transcript, Error>) {
         ready += deliveries.finish(ticket, result)
         flushReady()
         showState()
@@ -460,10 +460,11 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The last text pasted, where, and the listener's input count then.
     private var lastPaste: (pid: pid_t, text: String, typed: Int)?
 
-    private func deliver(_ job: Job, _ result: Result<String, Error>) {
+    private func deliver(_ job: Job, _ result: Result<Transcript, Error>) {
         heardNothing = false
         switch (job, result) {
-        case (.dictation(let stopFlags, let ownFlags, _, let target, let pastedByHand), .success(var text)):
+        case (.dictation(let stopFlags, let ownFlags, _, let target, let pastedByHand), .success(let transcript)):
+            var text = transcript.text
             if text.isEmpty {
                 // Silence, or speech too quiet for the gate: say so rather
                 // than leave the user waiting for text that is not coming.
@@ -477,7 +478,15 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let chosen = config.delivery(for: held)
             let front = NSWorkspace.shared.frontmostApplication
             let delivery = PasteTarget.delivery(chosen, stoppedIn: target?.processIdentifier, frontNow: front?.processIdentifier)
+            func record(_ delivery: String, final: String? = nil) {
+                guard config.history else { return }
+                var entry = History.Entry(transcript, source: "hotkey", delivery: delivery, final: final, config: config)
+                entry.app = target?.bundleIdentifier
+                entry.appName = target?.localizedName
+                History.record(entry)
+            }
             if delivery != chosen {
+                record("copied")
                 // Focus is not moved back: the user went somewhere on purpose.
                 // The clipboard holds one thing: the text, without any images.
                 text = ClipboardHistory.text(ClipboardHistory.shared.fill(text, order: config.pasteOrder, pastedByHand: pastedByHand))
@@ -501,6 +510,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     ?? lastPaste.flatMap { $0.pid == front?.processIdentifier && $0.typed == typed ? $0.text : nil }
                 text = CursorText.fit(text, after: before, terms: config.dictionary, isWord: CursorText.isKnownWord)
             }
+            record(delivery.rawValue, final: text)
             // After the fit, so a pasted copy keeps its own casing.
             var parts = ClipboardHistory.shared.fill(text, order: config.pasteOrder, pastedByHand: pastedByHand)
             if parts.isEmpty { return }
@@ -525,13 +535,19 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                              thenReturn: true, richKey: richKey)
                 log("sent")
             }
-        case (.saved(let take), .success(let text)):
+        case (.saved(let take), .success(let transcript)):
+            let text = transcript.text
             if text.isEmpty {
                 playSound(config.soundPack.nothing)
                 log("no speech in recording \(take.id)")
                 return
             }
             take.saveText(text)
+            if config.history {
+                var t = transcript
+                t.recording = take.id
+                History.record(History.Entry(t, source: "retranscribe", delivery: "copy", config: config))
+            }
             Paster.copy(text)
             playSound(config.soundPack.stop)
             log("copied recording \(take.id)")

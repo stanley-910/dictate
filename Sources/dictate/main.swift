@@ -32,7 +32,7 @@ case "transcribe":
             Thread.sleep(forTimeInterval: Double(pcm.count) / Recorder.targetRate)
             transcript.finish(pcm) { print($0.map { config.postProcess($0) }) }
         } else {
-            dictation.text(from: pcm, completion: print)
+            dictation.text(from: pcm) { print($0.map(\.text)) }
         }
         sem.wait()
         dictation.shutdown()

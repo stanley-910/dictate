@@ -157,6 +157,16 @@ security delete-identity -c dictate-dev                                 # if you
   Menu bar > Copy Last Transcript copies the text again; Transcribe Last
   Recording decodes the audio again and copies the result; Recent Recordings
   copies an older one's text (hold Option to decode it again). 0 keeps none.
+- `history` (default true) appends a line to
+  `~/.local/state/dictate/history.jsonl` (owner-readable only) for each
+  dictation delivered: `raw` (the model's text), `text` (after the text
+  rules), `final` (what was pasted, when fitting it to the cursor changed
+  it), `rules` (the config keys of the rules that changed it), plus `time`,
+  `source` (`hotkey`, `listen`, `retranscribe`), `delivery`, `app`,
+  `appName`, `seconds`, `input`, `model` and `recording` (the saved audio,
+  while it is kept). Clipboard text a spoken "paste" fills in is not
+  written. To find what the model or a rule got wrong:
+  `jq 'select(.rules | index("oxfordComma"))' ~/.local/state/dictate/history.jsonl`.
 - Pauses longer than `maxPauseSeconds` (default 0.6) are shortened to it before
   decoding, since the model spends as long on silence as on speech. The two
   ends of a shortened pause are blended over 15 ms so the join does not

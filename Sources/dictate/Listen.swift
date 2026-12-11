@@ -262,9 +262,15 @@ enum Listen {
             DispatchQueue.main.async {
                 guard !cancelled else { return }
                 switch result {
-                case .success(let text):
+                case .success(let t):
                     // Unbuffered: the fallback _exit would drop a buffered print.
-                    if !text.isEmpty { FileHandle.standardOutput.write((text + "\n").data(using: .utf8)!) }
+                    if !t.text.isEmpty {
+                        FileHandle.standardOutput.write((t.text + "\n").data(using: .utf8)!)
+                        if d.config.history {
+                            History.record(History.Entry(t, source: "listen", delivery: "stdout", config: d.config))
+                            History.flush()
+                        }
+                    }
                     teardown(code: 0)
                 case .failure(let error):
                     FileHandle.standardError.write("\(error)\n".data(using: .utf8)!)

@@ -70,6 +70,9 @@ struct Config: Codable {
     /// Recordings kept in ~/.local/state/dictate/recordings, with their text,
     /// to transcribe or copy again from the menu. 0 = keep none.
     var keepRecordings: Int = 5
+    /// Each dictation's model text, text after the rules, and where it went,
+    /// one JSON line each in ~/.local/state/dictate/history.jsonl.
+    var history: Bool = true
     /// Recordings are transcribed in pieces no longer than this (seconds, after
     /// `maxPauseSeconds` shortens pauses), cut at the quietest moment in the
     /// last part of each piece. The model drifts and repeats itself on longer
@@ -267,6 +270,7 @@ struct Config: Codable {
         quotes = try c.decodeIfPresent(Bool.self, forKey: .quotes) ?? d.quotes
         punctuation = try c.decodeIfPresent(Bool.self, forKey: .punctuation) ?? d.punctuation
         oxfordComma = try c.decodeIfPresent(Bool.self, forKey: .oxfordComma) ?? d.oxfordComma
+        history = try c.decodeIfPresent(Bool.self, forKey: .history) ?? d.history
         homophonePairs = try c.decodeIfPresent([HomophonePair].self, forKey: .homophonePairs) ?? d.homophonePairs
         pasteOrder = try c.decodeIfPresent(ClipboardHistory.Order.self, forKey: .pasteOrder) ?? d.pasteOrder
     }
@@ -313,28 +317,45 @@ struct Config: Codable {
     /// Dictionary, replacements, homophones, paths, quotes, code notation, punctuation, Oxford comma, units, then layout, in that order.
     /// A spoken "paste" comes out as `ClipboardHistory.placeholder`.
     func postProcess(_ raw: String) -> String {
-        let text = ClipboardHistory.mark(casing == .lower ? raw.lowercased() : raw)
-        let fixed = Dictionary.apply(text, terms: Dictionary.terms(dictionary), threshold: dictionaryThreshold)
-        var out = Replacements.apply(fixed, rules: replacements)
-        out = Homophones.apply(out, pairs: homophonePairs)
-        if homophones { out = Homophones.apply(out) }
-        if paths { out = Paths.apply(out) }
-        if quotes { out = Quotes.apply(out) }
-        if codeNotation { out = CodeNotation.apply(out, spans: codeSpans) }
-        if punctuation { out = Punctuation.apply(out) }
-        if oxfordComma { out = OxfordComma.apply(out) }
-        if units { out = Units.apply(out) }
-        if layout { out = Layout.apply(out, capitalize: casing != .lower) }
-        if casing == .sentence, let first = out.first, first.isLowercase, !CodeNotation.startsWithCode(out) {
-            out = first.uppercased() + out.dropFirst()
+        transcript(raw).text
+    }
+
+    /// `postProcess`, naming the rules that changed the text.
+    func transcript(_ raw: String) -> Transcript {
+        var rules: [String] = []
+        var out = raw
+        func run(_ rule: String, _ on: Bool = true, _ step: (String) -> String) {
+            guard on else { return }
+            let next = step(out)
+            if next != out { rules.append(rule) }
+            out = next
         }
-        if !endPeriod {
-            out = out.trimmingCharacters(in: .whitespaces)
+        run("paste") { ClipboardHistory.mark($0) }
+        run("casing", casing == .lower) { $0.lowercased() }
+        run("dictionary") { Dictionary.apply($0, terms: Dictionary.terms(dictionary), threshold: dictionaryThreshold) }
+        run("replacements") { Replacements.apply($0, rules: replacements) }
+        run("homophonePairs") { Homophones.apply($0, pairs: homophonePairs) }
+        run("homophones", homophones) { Homophones.apply($0) }
+        run("paths", paths) { Paths.apply($0) }
+        run("quotes", quotes) { Quotes.apply($0) }
+        run("codeNotation", codeNotation) { CodeNotation.apply($0, spans: codeSpans) }
+        run("punctuation", punctuation) { Punctuation.apply($0) }
+        run("oxfordComma", oxfordComma) { OxfordComma.apply($0) }
+        run("units", units) { Units.apply($0) }
+        run("layout", layout) { Layout.apply($0, capitalize: casing != .lower) }
+        run("casing", casing == .sentence) { text in
+            guard let first = text.first, first.isLowercase, !CodeNotation.startsWithCode(text) else { return text }
+            return first.uppercased() + text.dropFirst()
+        }
+        run("endPeriod", !endPeriod) { text in
+            var text = text.trimmingCharacters(in: .whitespaces)
             // A single period only; "..." is a deliberate trail-off.
-            if out.hasSuffix("."), !out.hasSuffix("..") { out.removeLast() }
+            if text.hasSuffix("."), !text.hasSuffix("..") { text.removeLast() }
+            return text
         }
         // The daemon fills these from the clipboard history after this.
-        return out.replacingOccurrences(of: ClipboardHistory.marker, with: ClipboardHistory.placeholder)
+        let text = out.replacingOccurrences(of: ClipboardHistory.marker, with: ClipboardHistory.placeholder)
+        return Transcript(raw: raw, text: text, rules: rules)
     }
 
     /// The built-in spoken shorthands by group, for menu bar > Cheat Sheet.
