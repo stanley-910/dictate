@@ -97,7 +97,8 @@ struct Config: Codable {
     /// number 2 ..." -> "1. " items, "new line", "new paragraph".
     var layout: Bool = true
     /// "5 megabytes" -> "5 MB", "200 milliseconds" -> "200 ms", "3
-    /// gigahertz" -> "3 GHz" after a number; minutes and seconds stay words.
+    /// gigahertz" -> "3 GHz", "five percent" -> "5%" after a number; minutes
+    /// and seconds stay words.
     var units: Bool = true
     /// "a dual right problem" -> "a dual write problem", "clear the cash" ->
     /// "clear the cache", from the words around them.
@@ -346,7 +347,7 @@ struct Config: Codable {
                   "2.5 times 10 to the minus 3"]),
         ("Quotes", ["Locke's quote blank slate unquote idea", "she said, quote, I'm done, end quote."]),
         ("Punctuation", ["three things colon first the plan", "it works semicolon however it is slow", "a ratio of 3 colon 1"]),
-        ("Units", ["5 megabytes", "200 milliseconds", "100 megabits per second", "3 gigahertz"]),
+        ("Units", ["5 megabytes", "200 milliseconds", "100 megabits per second", "3 gigahertz", "five percent"]),
     ]
 
     /// Each shorthand with what this config makes of it now; those a turned

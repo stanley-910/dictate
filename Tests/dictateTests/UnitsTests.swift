@@ -20,6 +20,21 @@ struct UnitsTests {
     }
 
     @Test(arguments: [
+        ("Sales grew five percent this year.", "Sales grew 5% this year."),
+        ("It dropped twenty five percent.", "It dropped 25%."),
+        ("It dropped twenty-five percent.", "It dropped 25%."),
+        ("One hundred and fifty percent.", "150%."),
+        ("I am a hundred percent sure.", "I am 100% sure."),
+        ("About 12 percent of users and 3.5 percent of revenue.", "About 12% of users and 3.5% of revenue."),
+        ("A rate of two point five percent.", "A rate of 2.5%."),
+        ("Zero percent interest, 40 per cent off.", "0% interest, 40% off."),
+        ("Up 7percent.", "Up 7%."),
+    ])
+    func percents(_ said: String, _ typed: String) {
+        #expect(Units.apply(said) == typed)
+    }
+
+    @Test(arguments: [
         "Wait 5 minutes then 30 seconds.",
         "I waited 3 hours and 10 seconds.",
         "a few megabytes of memory",
@@ -28,6 +43,10 @@ struct UnitsTests {
         "That is 3x faster.",
         "the MBA program",
         "version 5GBX",
+        "a few percent of users",
+        "What percent of the vote?",
+        "The percentage is high.",
+        "Someone percent.",
     ])
     func leavesProse(_ said: String) {
         #expect(Units.apply(said) == said)

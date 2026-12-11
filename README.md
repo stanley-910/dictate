@@ -318,9 +318,11 @@ security delete-identity -c dictate-dev                                 # if you
   writer would: "5 megabytes" -> `5 MB` (KB to PB, KiB to TiB), "200
   milliseconds" -> `200 ms` (also µs, ns), "3 gigahertz" -> `3 GHz` (Hz to
   GHz), "100 megabits per second" -> `100 Mbps` (kbps, Gbps, MB/s), and
-  the model's own "4MB" -> `4 MB`. Seconds, minutes, hours, bytes and bits
-  stay words ("wait 5 minutes", "a 10 gigabit network"), and so does a unit
-  with no number ("a few megabytes"). The model writes "3x" itself.
+  the model's own "4MB" -> `4 MB`. A percent after a number is the sign,
+  spelled or not: "five percent" -> `5%`, "twenty-five percent" -> `25%`,
+  "two point five percent" -> `2.5%`; "a few percent" stays words.
+  Seconds, minutes, hours, bytes and bits stay words ("wait 5 minutes", "a
+  10 gigabit network"), and so does a unit with no number ("a few megabytes"). The model writes "3x" itself.
 - `quotes` (default true) puts quote marks where you say them: "Locke's
   quote blank slate unquote idea" -> `Locke's "blank slate" idea`, "she
   said, quote, I'm done, end quote" -> `she said, "I'm done"`; "close quote"

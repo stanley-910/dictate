@@ -5,7 +5,9 @@ import Foundation
 /// "100 Mbps", "3 gigahertz" -> "3 GHz". Seconds, minutes, hours, bytes and
 /// bits stay words ("wait 5 minutes"), and so does a unit with no number
 /// before it ("a few megabytes"). What the model abbreviates itself gets a
-/// space: "4MB" -> "4 MB".
+/// space: "4MB" -> "4 MB". A percent after a number, spelled or not, is the
+/// sign: "five percent" -> "5%", "twenty-five percent" -> "25%", "3.5
+/// percent" -> "3.5%"; "a few percent" and "what percent" stay words.
 enum Units {
     /// Spoken prefix + unit, singular; "s" may follow.
     static let spoken: [(String, String)] = [
@@ -22,8 +24,61 @@ enum Units {
 
     private static let number = #"(\d+(?:[.,]\d+)*)"#
 
+    static let ones = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+                       "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+                       "seventeen", "eighteen", "nineteen"]
+    static let tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+
+    /// "twenty five" -> 25, "one hundred and fifty" -> 150; nil if any word is not a number.
+    static func value(_ words: String) -> Int? {
+        var total = 0, current = 0
+        for w in words.lowercased().split(whereSeparator: { $0 == " " || $0 == "-" }) {
+            if let n = ones.firstIndex(of: String(w)) { current += n }
+            else if let n = tens.firstIndex(of: String(w)), n > 1 { current += n * 10 }
+            else if w == "hundred" { current = max(current, 1) * 100 }
+            else if w == "thousand" { total += max(current, 1) * 1000; current = 0 }
+            else if w == "and" || w == "a" { continue }
+            else { return nil }
+        }
+        return total + current
+    }
+
+    private static let percent: NSRegularExpression = {
+        let word = (ones + tens.filter { !$0.isEmpty } + ["hundred", "thousand"]).joined(separator: "|")
+        let spelled = "(?:(?:" + word + ")(?:(?:[ -]|[ ]and[ ])(?:" + word + "))*|a[ ](?:hundred|thousand))"
+        let digits = #"\d+(?:[.,]\d+)*"#
+        return try! NSRegularExpression(
+            pattern: #"\b(?:("# + digits + ")|(" + spelled + #")(?:[ ]point[ ]("# + spelled + "))?)" + #"[ ]?(?:per[ ]?cent)\b"#,
+            options: [.caseInsensitive])
+    }()
+
+    /// "five percent" -> "5%", "12 percent" -> "12%", "two point five percent" -> "2.5%".
+    static func percents(_ text: String) -> String {
+        let ns = text as NSString
+        let out = NSMutableString(string: text)
+        for m in percent.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
+            var number: String
+            if m.range(at: 1).location != NSNotFound {
+                number = ns.substring(with: m.range(at: 1))
+            } else {
+                guard let whole = value(ns.substring(with: m.range(at: 2))) else { continue }
+                number = String(whole)
+                if m.range(at: 3).location != NSNotFound {
+                    // Each digit after "point" is said alone: "two point five" -> 2.5.
+                    let said = ns.substring(with: m.range(at: 3)).lowercased()
+                        .split(whereSeparator: { $0 == " " || $0 == "-" })
+                    let digits = said.compactMap { ones.firstIndex(of: String($0)).flatMap { $0 < 10 ? String($0) : nil } }
+                    guard digits.count == said.count else { continue }
+                    number += "." + digits.joined()
+                }
+            }
+            out.replaceCharacters(in: m.range, with: number + "%")
+        }
+        return out as String
+    }
+
     static func apply(_ text: String) -> String {
-        var out = text
+        var out = percents(text)
         for (word, unit) in rates {
             out = out.replacingOccurrences(of: #"(?i)\b"# + number + #"[ -]"# + word + #"s? per second\b"#,
                                            with: "$1 " + unit, options: .regularExpression)
