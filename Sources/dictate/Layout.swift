@@ -28,7 +28,8 @@ enum Layout {
         "is", "are", "was", "were", "will", "would", "has", "had", "should", "points", "proof", "hole",
         "holes", "wound", "wounds", "train", "journal", "journals", "hit", "hits", "of", "character",
         "characters", "char", "chars", "in", "at", "after", "before", "between", "reason", "priority",
-        "cinema", "handling", "formatting", "style", "styles", "spacing",
+        "cinema", "handling", "formatting", "style", "styles", "spacing", "normalization", "escaping",
+        "escapes", "conversion", "endings", "ending", "separated", "delimited",
     ]
 
     static let numbers = ["one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
@@ -49,7 +50,7 @@ enum Layout {
         }
         var i = 0
         while i < words.count {
-            if !quoted[i], let t = trigger(words, i, lowered: !capitalize) {
+            if !quoted[i], let t = trigger(words, i) {
                 found.append(t)
                 i += t.length
             } else {
@@ -92,7 +93,7 @@ enum Layout {
             case .bullet, .number:
                 // An item is a fragment: no period of its own, unless it
                 // holds more sentences than one ("Buy milk. Go home.").
-                let sentences = body.dropLast().contains { ".?!".contains($0) }
+                let sentences = body.range(of: #"[.?!] \p{Lu}"#, options: .regularExpression) != nil
                 if body.hasSuffix("."), !body.hasSuffix(".."), !sentences { body.removeLast() }
                 if !inList, let last = out.last, last.isLetter || last.isNumber { out += ":" }
                 let mark: String
@@ -138,13 +139,12 @@ enum Layout {
         return found.indices.filter { keep[$0] }.map { found[$0] }
     }
 
-    /// The body without an "and" or "or" at its end, nor the mark before it.
+    /// The body without an "and" or "or" at its end ("Scan. And,"), nor
+    /// the mark before it. A body that is only the word keeps it: "- AND".
     private static func withoutJoiner(_ body: String) -> String {
-        let trimmed = body.trimmingCharacters(in: .whitespaces)
-        for joiner in ["and", "or"] {
-            let lower = trimmed.lowercased()
-            if lower == joiner { return "" }
-            if lower.hasSuffix(" " + joiner) { return trimEnd(String(trimmed.dropLast(joiner.count))) }
+        let trimmed = String(body.reversed().drop { " .,;:!?".contains($0) }.reversed())
+        for joiner in [" and", " or"] where trimmed.lowercased().hasSuffix(joiner) {
+            return trimEnd(String(trimmed.dropLast(joiner.count)))
         }
         return body
     }
@@ -156,7 +156,7 @@ enum Layout {
         return s
     }
 
-    private static func trigger(_ words: Words, _ i: Int, lowered: Bool) -> Trigger? {
+    private static func trigger(_ words: Words, _ i: Int) -> Trigger? {
         // A comma or period before the trigger marks a new clause, so the
         // word before it says nothing.
         if i > 0, words[i - 1].text.last?.isLetter == true, before.contains(words[i - 1].bare) { return nil }
@@ -173,11 +173,8 @@ enum Layout {
             t = Trigger(kind: .bullet, start: i, length: 2)
         } else if at(0) == "new", at(1) == "line", clean(2) {
             t = Trigger(kind: .line, start: i, length: 2)
-        } else if at(0) == "newline",
-                  lowered || words[i].core.first?.isUppercase == true || !words[i].endsWord || i + 1 >= words.count {
-            // The model writes "Dear Sam Newline Thanks" as often as "new line";
-            // "newline handling" in lowercase is the noun (with "casing":
-            // "lower" there is no telling).
+        } else if at(0) == "newline" {
+            // The model writes "Dear Sam Newline Thanks" as often as "new line".
             t = Trigger(kind: .line, start: i, length: 1)
         } else if at(0) == "new", at(1) == "paragraph", clean(2) {
             t = Trigger(kind: .paragraph, start: i, length: 2)
