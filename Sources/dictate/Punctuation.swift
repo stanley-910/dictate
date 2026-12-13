@@ -18,13 +18,30 @@ enum Punctuation {
     private static let ratio = try! NSRegularExpression(
         pattern: #"\b("# + small + #")(,? colon,? )(?=("# + small + #")\b)"#, options: [.caseInsensitive])
 
+    /// The model's own "(colon):" for a spoken colon: "Validity (colon): Factor" -> "Validity: Factor".
+    private static let wrapped = try! NSRegularExpression(
+        pattern: #" ?\((semi[ -]?colon|colon)\) ?[:;]? ?"#, options: [.caseInsensitive])
+    /// Words that mention "colon" rather than say it, when a sentence ends after it: "I said colon."
+    private static let mentions: Set<String> = ["said", "say", "says", "saying", "called", "word"]
+
     static func apply(_ text: String) -> String {
-        let text = ratios(text)
+        var text = ratios(text)
+        for m in wrapped.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            let ns = text as NSString
+            let mark = ns.substring(with: m.range(at: 1)).lowercased().hasPrefix("semi") ? ";" : ":"
+            let space = m.range.location + m.range.length < ns.length ? " " : ""
+            text = ns.replacingCharacters(in: m.range, with: mark + space)
+        }
         let ns = text as NSString
         let out = NSMutableString(string: text)
         for match in pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
             let mark = ns.substring(with: match.range(at: 2)).lowercased().hasPrefix("semi") ? ";" : ":"
             let before = match.range(at: 1), after = match.range(at: 3)
+            let wordEnd = match.range(at: 2).location + match.range(at: 2).length
+            let next = wordEnd < ns.length ? ns.substring(with: NSRange(location: wordEnd, length: 1)) : "."
+            let previous = ns.substring(to: match.range(at: 2).location)
+                .split(separator: " ").last.map { $0.lowercased() } ?? ""
+            if ".?!".contains(next), mentions.contains(previous) { continue }
             var replacement: String
             if mark == ":", before.location != NSNotFound, after.location != NSNotFound {
                 replacement = ns.substring(with: before) + ":"

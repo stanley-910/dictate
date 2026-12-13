@@ -18,6 +18,11 @@ struct PunctuationTests {
         ("The ratio is 1 colon 2 colon 3.", "The ratio is 1:2:3."),
         ("A ratio of one colon two colon three.", "A ratio of 1:2:3."),
         ("Note colon usage is up.", "Note: usage is up."),
+        // From the history: the model's own "(colon):", and "colon" mentioned.
+        ("Validity (colon): Factor analysis fails.", "Validity: Factor analysis fails."),
+        ("Validity (colon) factor analysis fails.", "Validity: factor analysis fails."),
+        ("Also check the one where I said colon. I think it broke.", "Also check the one where I said colon. I think it broke."),
+        ("The steps are as follows colon. First, wash.", "The steps are as follows: First, wash."),
     ])
     func marked(_ said: String, _ typed: String) {
         #expect(Punctuation.apply(said) == typed)
