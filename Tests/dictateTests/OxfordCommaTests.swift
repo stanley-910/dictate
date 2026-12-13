@@ -37,6 +37,9 @@ struct OxfordCommaTests {
         "In Paris, dogs and cats are welcome.",
         "During the war, food and fuel ran short.",
         "Weight stigma, childhood sexual or emotional abuse.",
+        // From the history: a numbered label, not a first item.
+        "Number one, reliability and validity.",
+        "Step two, wash and dry.",
     ])
     func leftAsSaid(_ said: String) {
         #expect(OxfordComma.apply(said) == said)

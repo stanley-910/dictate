@@ -35,6 +35,11 @@ enum OxfordComma {
         "sorry", "thanks", "please", "yes", "no", "okay", "ok", "well", "sure", "right", "hey", "hi",
     ]
 
+    /// A numbered label before the comma: "number one, ...", "step two, ...".
+    private static let labels: Set<String> = [
+        "number", "step", "point", "part", "item", "option", "reason", "rule", "phase", "stage", "tip", "section",
+    ]
+
     static func apply(_ text: String) -> String {
         let tagger = NLTagger(tagSchemes: [.lexicalClass])
         tagger.string = text
@@ -72,6 +77,8 @@ enum OxfordComma {
         let opening = Array(t[start..<comma])
         if let first = opening.first, subordinators.contains(first.word) { return nil }
         if opening.count <= 3, let last = opening.last, openers.contains(last.word) { return nil }
+        // "Number one, reliability and validity": a label, not a first item.
+        if opening.count == 2, labels.contains(opening[0].word) { return nil }
         // A first item has no "and" of its own: in "pair by relationships
         // and functions, cows and grass" the comma ends a clause.
         if opening.contains(where: { $0.word == "and" || $0.word == "or" }) { return nil }
