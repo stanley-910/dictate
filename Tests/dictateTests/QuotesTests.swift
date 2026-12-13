@@ -10,6 +10,12 @@ struct QuotesTests {
         ("She said, quote, I agree, unquote.", "She said, \"I agree.\""),
         ("She said, quote, I agree. Unquote.", "She said, \"I agree.\""),
         ("He called it, quote, fine, unquote, but I disagree.", "He called it \"fine\", but I disagree."),
+        ("His quote unquote friends arrived late.", "His \"friends\" arrived late."),
+        ("He called them quote unquote experts at every meeting.", "He called them \"experts\" at every meeting."),
+        ("It was an emotional quote unquote gut reaction.", "It was an emotional \"gut reaction\"."),
+        ("Call it, in quotes, progress.", "Call it \"progress\"."),
+        ("Call it, scare quotes, progress.", "Call it \"progress\"."),
+        ("He called it scare quotes safe.", "He called it \"safe\"."),
         ("He said quote I'll be there. Unquote.", "He said \"I'll be there.\""),
         ("Open quote hello world close quote is the classic.", "\"hello world\" is the classic."),
         ("the flag quote dry run end quotes skips it", "the flag \"dry run\" skips it"),
@@ -50,6 +56,11 @@ struct QuotesTests {
         // Not the word itself.
         "The misquote was unquoted later.",
         "Get a quote from them, then end quote requests.",
+        "Quote Shakespeare directly.",
+        "Quote John Locke in the introduction.",
+        "Use scare quotes sparingly.",
+        "Put it in quotes.",
+        "Words in quotes, like this one, stand out.",
     ])
     func leftAsSaid(_ said: String) {
         #expect(Quotes.apply(said) == said)

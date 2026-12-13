@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Spoken quote marks: "quote blank slate unquote" -> `"blank slate"`. The
 /// model writes the words, not the marks.
@@ -7,6 +8,8 @@ import Foundation
 ///   quote") quotes what is between.
 /// - "quote unquote X" quotes X: to the end of the sentence when it opens
 ///   one, else to the next punctuation mark.
+/// - Mid-sentence, "quote unquote X", "scare quotes X" and ", in quotes, X"
+///   quote X's noun phrase: `his "friends" arrived late`.
 /// - A lone "quote" counts only when the model set it off as a command: at
 ///   the start of a sentence with a comma or a capital after it ("Quote When
 ///   I want ..."), or with commas on both sides mid-sentence ("like, quote,
@@ -23,6 +26,43 @@ enum Quotes {
     /// A "quote" after these is the noun: "a quote from them", "the end of the quote".
     static let nouns: Set<String> = ["a", "an", "the", "this", "that", "my", "your", "his", "her", "our", "their",
                                      "end", "close", "favorite", "famous"]
+    /// Before "scare quotes", words that make it the noun: "use scare quotes".
+    static let prose: Set<String> = nouns.union(["use", "uses", "used", "in", "with", "put", "add", "without", "like"])
+
+    /// How many of `words` make one noun phrase: "gut reaction" is two,
+    /// "friends arrived late" one, "experts at every meeting" one.
+    static func phrase(_ words: [String]) -> Int {
+        let text = words.joined(separator: " ")
+        var starts: [String.Index] = []
+        var at = text.startIndex
+        for w in words {
+            starts.append(at)
+            at = text.index(at, offsetBy: w.count)
+            if at < text.endIndex { at = text.index(after: at) }
+        }
+        let tagger = NLTagger(tagSchemes: [.lexicalClass])
+        tagger.string = text
+        let nominal: Set<NLTag> = [.noun, .adjective, .number, .otherWord]
+        var stop = words.count
+        tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .lexicalClass,
+                             options: [.omitWhitespace, .omitPunctuation]) { tag, range in
+            let k = (starts.lastIndex { $0 <= range.lowerBound } ?? 0)
+            if k > 0, let tag, !nominal.contains(tag) { stop = k; return false }
+            return true
+        }
+        return max(1, stop)
+    }
+
+    /// Whether the second word of `text` is a person's name: "Quote
+    /// Shakespeare directly". The tagger needs the word before to tell.
+    static func name(_ text: String) -> Bool {
+        guard let space = text.firstIndex(of: " ") else { return false }
+        let tagger = NLTagger(tagSchemes: [.nameType])
+        tagger.string = text
+        let (tag, _) = tagger.tag(at: text.index(after: space), unit: .word, scheme: .nameType)
+        return tag == .personalName
+    }
+
     static func apply(_ text: String) -> String {
         var text = text.replacingOccurrences(of: #"(?i)\bquote-unquote\b"#, with: "quote unquote", options: .regularExpression)
         text = text.replacingOccurrences(of: #"(?i)\b(open|close|end)-(quotes?)\b"#, with: "$1 $2", options: .regularExpression)
@@ -43,6 +83,11 @@ enum Quotes {
         /// The length of an opening "quote" or "open quote" at `i`.
         func start(_ i: Int) -> Int? {
             if let (kind, n) = Delimiters.opener(words, i), kind == .quote { return n }
+            // "scare quotes progress", "call it, in quotes, progress": a prefix
+            // for the words after; "use scare quotes" and "put it in quotes" are prose.
+            if at(i) == "scare", words[i].endsWord, at(i + 1) == "quotes",
+               !(i > 0 && words[i - 1].endsWord && prose.contains(at(i - 1)!)) { return 2 }
+            if at(i) == "in", i > 0, words[i - 1].paused, at(i + 1) == "quotes", words[i + 1].paused { return 2 }
             guard at(i) == "quote" else { return nil }
             // "his quote unquote friends" is the idiom whatever comes before.
             if i > 0, words[i - 1].endsWord, !(at(i + 1) == "unquote" && words[i].endsWord) {
@@ -64,8 +109,9 @@ enum Quotes {
             }
             let mark = words[i + length - 1].text
             var c = i + length
-            let idiom = at(c) == "unquote"
-            if idiom { c += 1 }
+            let prefix = at(i) == "scare" || at(i) == "in"
+            let idiom = at(c) == "unquote" || prefix
+            if at(c) == "unquote" { c += 1 }
             guard c < words.count else { out.append(words.text(i, words.count)); break }
             let sentence = opensSentence(i)
             let paused = i > 0 && words[i - 1].paused
@@ -84,7 +130,9 @@ enum Quotes {
                 // Unclosed: only where the model set it off as a command.
                 let commaAfter = mark.hasSuffix(",") || mark.hasSuffix(":")
                 let capitalAfter = words[c].text.first?.isUppercase == true
-                guard idiom || (sentence && (commaAfter || capitalAfter)) || (paused && commaAfter) else {
+                // "Quote Shakespeare directly": a name after it makes it the verb.
+                let verb = capitalAfter && !commaAfter && Quotes.name(words.text(c - 1, min(words.count, c + 4)))
+                guard idiom || (sentence && (commaAfter || capitalAfter) && !verb) || (paused && commaAfter) else {
                     out.append(words[i].text)
                     i += 1
                     continue
@@ -102,6 +150,12 @@ enum Quotes {
                 if cut, let last = inner.last.map { Word($0).bare }, last == "or" || last == "and", inner.count > 1 {
                     inner.removeLast()
                     j -= 1
+                }
+                // Mid-sentence "his quote unquote friends arrived late": the
+                // quote is the noun phrase, up to a verb or a preposition.
+                if prefix || (idiom && !sentence) {
+                    let keep = Quotes.phrase(inner)
+                    if keep < inner.count { inner = Array(inner.prefix(keep)); j = c + keep }
                 }
                 guard inner.count <= maxWords else { out.append(words[i].text); i += 1; continue }
                 if let last = inner.last, let p = last.last, !p.isLetter, !p.isNumber, !(sentence && ".?!".contains(p)) {
