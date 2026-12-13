@@ -360,6 +360,8 @@ struct Config: Codable {
             var text = text.trimmingCharacters(in: .whitespaces)
             // A single period only; "..." is a deliberate trail-off.
             if text.hasSuffix("."), !text.hasSuffix("..") { text.removeLast() }
+            // Inside a closing quote too: `She said, "I agree"`.
+            else if text.hasSuffix(".\""), !text.hasSuffix("..\"") { text.remove(at: text.index(text.endIndex, offsetBy: -2)) }
             return text
         }
         // The daemon fills these from the clipboard history after this.

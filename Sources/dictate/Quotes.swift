@@ -29,28 +29,29 @@ enum Quotes {
     /// Before "scare quotes", words that make it the noun: "use scare quotes".
     static let prose: Set<String> = nouns.union(["use", "uses", "used", "in", "with", "put", "add", "without", "like"])
 
-    /// How many of `words` make one noun phrase: "gut reaction" is two,
-    /// "friends arrived late" one, "experts at every meeting" one.
-    static func phrase(_ words: [String]) -> Int {
-        let text = words.joined(separator: " ")
+    /// How many of the `n` words from `c` make one noun phrase: "gut
+    /// reaction" is two, "friends arrived late" one, "experts at every
+    /// meeting" one, "are overused" none. Tagged in the whole sentence:
+    /// alone, "safe" reads as a verb.
+    static func phrase(_ words: Words, _ c: Int, _ n: Int) -> Int {
+        let text = words.text(0, words.count)
         var starts: [String.Index] = []
         var at = text.startIndex
-        for w in words {
+        for k in words.indices {
             starts.append(at)
-            at = text.index(at, offsetBy: w.count)
+            at = text.index(at, offsetBy: words[k].text.count)
             if at < text.endIndex { at = text.index(after: at) }
         }
         let tagger = NLTagger(tagSchemes: [.lexicalClass])
         tagger.string = text
         let nominal: Set<NLTag> = [.noun, .adjective, .number, .otherWord]
-        var stop = words.count
-        tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .lexicalClass,
-                             options: [.omitWhitespace, .omitPunctuation]) { tag, range in
-            let k = (starts.lastIndex { $0 <= range.lowerBound } ?? 0)
-            if k > 0, let tag, !nominal.contains(tag) { stop = k; return false }
-            return true
+        for k in 0..<n {
+            let w = words[c + k]
+            guard !w.core.isEmpty else { return k }
+            let (tag, _) = tagger.tag(at: text.index(starts[c + k], offsetBy: w.lead.count), unit: .word, scheme: .lexicalClass)
+            if let tag, !nominal.contains(tag) { return k }
         }
-        return max(1, stop)
+        return n
     }
 
     /// Whether the second word of `text` is a person's name: "Quote
@@ -121,7 +122,8 @@ enum Quotes {
             var next = 0
             if !idiom, let (j, n) = (c..<min(words.count, c + maxWords + 1)).lazy
                 .prefix(while: { $0 == c || start($0) == nil })
-                .compactMap({ j in close(j).map { (j, $0) } }).first, j > c {
+                .compactMap({ j in close(j).map { (j, $0) } }).first, j > c,
+               !(j == c + 1 && Delimiters.notInside.contains(words[c].bare)) {
                 // Paired.
                 inner = words.items[c..<j].map(\.text)
                 trail = String(words[j + n - 1].text.drop { $0.isLetter })
@@ -154,7 +156,9 @@ enum Quotes {
                 // Mid-sentence "his quote unquote friends arrived late": the
                 // quote is the noun phrase, up to a verb or a preposition.
                 if prefix || (idiom && !sentence) {
-                    let keep = Quotes.phrase(inner)
+                    // "Scare quotes are overused": no noun phrase, no quote.
+                    let keep = prefix ? Quotes.phrase(words, c, inner.count) : max(1, Quotes.phrase(words, c, inner.count))
+                    if keep == 0 { out.append(words[i].text); i += 1; continue }
                     if keep < inner.count { inner = Array(inner.prefix(keep)); j = c + keep }
                 }
                 guard inner.count <= maxWords else { out.append(words[i].text); i += 1; continue }
@@ -175,7 +179,7 @@ enum Quotes {
                 body += "."
                 trail = String(trail.drop { $0 == "," || $0 == "." })
             }
-            if paused { Delimiters.settlePauses(&out, trail: &trail, next: words.bare(next)) }
+            if paused { Delimiters.settlePauses(&out, trail: &trail, next: words.bare(next), anyOpening: true) }
             out.append("\"\(body)\"\(trail)")
             i = next
         }

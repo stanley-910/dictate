@@ -61,6 +61,13 @@ struct QuotesTests {
         "Use scare quotes sparingly.",
         "Put it in quotes.",
         "Words in quotes, like this one, stand out.",
+        "Scare quotes are overused.",
+        "I hate scare quotes in essays.",
+        "Avoid scare quotes when you can.",
+        "People overuse scare quotes, honestly.",
+        "She wrote it, in quotes, on the board.",
+        "The title, in quotes, appears first.",
+        "Typographers call them open quotes and close quotes.",
     ])
     func leftAsSaid(_ said: String) {
         #expect(Quotes.apply(said) == said)

@@ -23,10 +23,17 @@ struct PipelineTests {
          "Type \"this message is longer than forty characters\" then \"new line\" here."),
         ("Keep \u{E010}0\u{E011} and \"slash\".", "Keep \u{E010}0\u{E011} and \"slash\"."),
         ("`std` double colon `vector`", "`std`::`vector`"),
+        ("She said, quote, stop, unquote. Also, quote, go, unquote.", "She said, \"stop.\" Also, \"go\"."),
         // A quoted path is still a path.
         ("Open quote home slash developer unquote.", "\"~/Developer\"."),
     ])
     func types(_ said: String, _ typed: String) {
         #expect(Config().transcript(said).text == typed)
+    }
+
+    @Test func noEndPeriodInsideAQuote() {
+        var config = Config()
+        config.endPeriod = false
+        #expect(config.transcript("She said, quote, I agree, unquote.").text == "She said, \"I agree\"")
     }
 }

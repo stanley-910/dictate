@@ -204,6 +204,7 @@ struct SymbolTests {
         ("A map open brace key colon value close brace", "A map {key colon value}"),
         ("Open square bracket draft close square bracket.", "[draft]."),
         ("Also, open paren, helpful, close paren, for me.", "Also, (helpful) for me."),
+        ("Dogs, open paren, mostly, close paren, bark.", "Dogs (mostly) bark."),
         ("It works, open paren, mostly, close paren, but slowly.", "It works (mostly), but slowly."),
         ("Open bracket draft end bracket.", "[draft]."),
         ("Open curly brace x end curly brace", "{x}"),
@@ -243,6 +244,8 @@ struct SymbolTests {
         "dot dot",
         "Use square brackets here.",
         "Open the square bracket file.",
+        "Swap open curly braces with close curly braces.",
+        "Count open parens and close parens.",
     ])
     func leavesProse(_ said: String) {
         #expect(CodeNotation.apply(said) == said)

@@ -680,7 +680,8 @@ enum CodeNotation {
                 var j = i + n
                 // Up to a close of the same kind, stopping at another opener.
                 while j + 1 < words.count, j < i + 16 + n, Delimiters.opener(words, j) == nil {
-                    if j > i + n, let m = Delimiters.closer(words, j, kind) {
+                    if j > i + n, let m = Delimiters.closer(words, j, kind),
+                       !(j == i + n + 1 && Delimiters.notInside.contains(words[i + n].bare)) {
                         var inner = words.text(i + n, j)
                         var trail = String(words[j + m - 1].text.drop { $0.isLetter })
                         // The model's commas for the pauses either side,

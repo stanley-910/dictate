@@ -147,16 +147,31 @@ enum Delimiters {
     /// Before these the comma after a mark starts a clause: `"fine", but I disagree`.
     static let clauseStarts: Set<String> = ["but", "yet", "so", "though", "although", "which", "who", "whereas", "while"]
 
+    /// Words that open a sentence with a comma of their own: "Also, ".
+    static let introductions: Set<String> = [
+        "also", "however", "so", "then", "now", "well", "yes", "no", "okay", "ok", "first", "second", "third",
+        "finally", "anyway", "actually", "basically", "honestly", "again", "instead", "meanwhile", "otherwise",
+        "still", "plus", "and", "but", "or", "today", "yesterday", "tomorrow", "sometimes", "usually", "often",
+        "personally", "ideally", "unfortunately", "fortunately", "sorry", "thanks", "please", "hey", "hi", "like",
+    ]
+    /// The inside of a pair that makes it prose: "open quotes and close quotes".
+    static let notInside: Set<String> = ["and", "or", "with", "to", "versus", "vs", "then", "from", "nor"]
+
     /// Settles the model's pause commas either side of a mark it set off
     /// with them: `out.last` is the word before, `trail` what follows the
     /// close, `next` the word after that. "recognizing, quote, nurse,
     /// unquote, faster" -> `recognizing "nurse" faster`. A comma the sentence
     /// needs stays: after an opening word ("Also, (helpful)"), after a
     /// speech verb ("She said, "), and before a clause (`"fine", but`).
-    static func settlePauses(_ out: inout [String], trail: inout String, next: String?) {
+    /// With `anyOpening`, any one word opening the sentence keeps its comma
+    /// (`Remember, "new line"`); without, only an introduction does.
+    static func settlePauses(_ out: inout [String], trail: inout String, next: String?, anyOpening: Bool = false) {
         guard let before = out.last, before.count > 1, before.hasSuffix(",") else { return }
-        let opening = out.count == 1 || out[out.count - 2].last.map { ".?!\n".contains($0) } == true
-        if !opening, !speech.contains(Word(before).bare) { out[out.count - 1].removeLast() }
+        // "Also," opening a sentence; not "Dogs, (mostly) bark".
+        let opening = out.count == 1 || out[out.count - 2]
+            .reversed().drop { "\"')]".contains($0) }.first.map { ".?!\n".contains($0) } == true
+        let intro = opening && (anyOpening || introductions.contains(Word(before).bare))
+        if !intro, !speech.contains(Word(before).bare) { out[out.count - 1].removeLast() }
         if trail.hasPrefix(","), !(next.map(clauseStarts.contains) ?? false) { trail.removeFirst() }
     }
 
