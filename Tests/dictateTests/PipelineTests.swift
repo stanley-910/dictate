@@ -17,6 +17,12 @@ struct PipelineTests {
         ("The word quote slash unquote means division.", "The word \"slash\" means division."),
         ("Type \"new line\" to break it.", "Type \"new line\" to break it."),
         ("\"bullet\" no longer works.", "\"bullet\" no longer works."),
+        ("She said, quote, new line please, unquote.", "She said, \"new line please.\""),
+        ("He said \"bullet lists\" and \"bullet items\" are the same", "He said \"bullet lists\" and \"bullet items\" are the same"),
+        ("Type \"this message is longer than forty characters\" then \"new line\" here.",
+         "Type \"this message is longer than forty characters\" then \"new line\" here."),
+        ("Keep \u{E010}0\u{E011} and \"slash\".", "Keep \u{E010}0\u{E011} and \"slash\"."),
+        ("`std` double colon `vector`", "`std`::`vector`"),
         // A quoted path is still a path.
         ("Open quote home slash developer unquote.", "\"~/Developer\"."),
     ])

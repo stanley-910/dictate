@@ -39,9 +39,17 @@ enum Layout {
     static func apply(_ text: String, capitalize: Bool = true) -> String {
         let words = Words(text)
         var found: [Trigger] = []
+        // A trigger inside quotes is the word itself: "bullet lists".
+        var quoted = Array(repeating: false, count: words.count)
+        var open = false
+        for k in words.indices {
+            let marks = words[k].text.filter { $0 == "\"" }.count
+            quoted[k] = open || marks > 0
+            if marks % 2 == 1 { open.toggle() }
+        }
         var i = 0
         while i < words.count {
-            if let t = trigger(words, i, lowered: !capitalize) {
+            if !quoted[i], let t = trigger(words, i, lowered: !capitalize) {
                 found.append(t)
                 i += t.length
             } else {

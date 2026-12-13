@@ -57,10 +57,11 @@ struct Words {
 
 /// Spans a rule has settled, hidden from the rules after it. A quoted
 /// command ("bullet", "new line", "slash") is the word being talked about,
-/// and code in backticks is already written, so no later rule may act on
-/// either. Each span becomes one opaque word until `restore`.
+/// so no later rule may act on it. Each span becomes one opaque word until
+/// `restore`.
 enum Literals {
-    static let open: Character = "\u{E000}", close: Character = "\u{E001}"
+    /// Not U+E000, which is the paste marker.
+    static let open: Character = "\u{E010}", close: Character = "\u{E011}"
 
     /// Words that are spoken commands, or parts of one.
     static let commandWords: Set<String> = [
@@ -78,21 +79,22 @@ enum Literals {
         "in", "point", "line", "mark", "back", "next", "new", "end", "open", "close",
     ]
 
-    private static let quoted = try! NSRegularExpression(pattern: #""[^"\n]{1,40}"|`[^`\n]+`"#)
+    /// Quote marks pair up in order: the first with the second, and so on.
+    private static let quoted = try! NSRegularExpression(pattern: #""[^"\n]+""#)
 
     /// The text with each settled span swapped for a placeholder, and the spans.
     static func protect(_ text: String) -> (String, [String]) {
+        // Text that holds a placeholder mark already is left as it is.
+        guard !text.contains(open), !text.contains(close) else { return (text, []) }
         let ns = text as NSString
         var saved: [String] = []
         let out = NSMutableString(string: text)
         for m in quoted.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
             let span = ns.substring(with: m.range)
-            if span.hasPrefix("\"") {
-                // Only a quote that is all command words: "home slash notes" is still a path.
-                let words = Words(String(span.dropFirst().dropLast())).items.map(\.bare)
-                guard words.count <= 3, words.allSatisfy(commandWords.contains),
-                      words.count > 1 || !partial.contains(words[0]) else { continue }
-            }
+            // Only a quote that is all command words: "home slash notes" is still a path.
+            let words = Words(String(span.dropFirst().dropLast())).items.map(\.bare)
+            guard words.count <= 3, words.allSatisfy(commandWords.contains),
+                  words.count > 1 || !partial.contains(words[0]) else { continue }
             out.replaceCharacters(in: m.range, with: "\(open)\(saved.count)\(close)")
             saved.append(span)
         }
