@@ -33,6 +33,10 @@ struct OxfordCommaTests {
         "I like apples and pears.",
         "After the game ended, fans cheered and left.",
         "East Asians tended to pair by relationships and functions, cows and grass.",
+        "Identifying emotional stimuli, both positive and negative, then starting the response.",
+        "In Paris, dogs and cats are welcome.",
+        "During the war, food and fuel ran short.",
+        "Weight stigma, childhood sexual or emotional abuse.",
     ])
     func leftAsSaid(_ said: String) {
         #expect(OxfordComma.apply(said) == said)

@@ -76,6 +76,14 @@ enum OxfordComma {
         // and functions, cows and grass" the comma ends a clause.
         if opening.contains(where: { $0.word == "and" || $0.word == "or" }) { return nil }
 
+        // "In Paris, dogs and cats": an opening phrase, not a first item.
+        if opening.first?.tag == .preposition { return nil }
+        // "both positive and negative" is one pair, not the end of a list.
+        if ["both", "either", "neither", "between"].contains(item[0].word) { return nil }
+        // "sexual or emotional abuse": two words before one noun.
+        if item.last!.tag == .adjective, t[next].tag == .adjective, next + 1 < t.count,
+           t[next + 1].tag == .noun { return nil }
+
         guard let kind = kind(t[comma - 1]), kind == self.kind(item.last!), kind == self.kind(t[next]) else { return nil }
         switch kind {
         case .nominal:
