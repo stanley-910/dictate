@@ -58,13 +58,7 @@ enum Layout {
         // bullet that opens the dictation is an item dictated on its own.
         let bullets = found.filter { $0.kind == .bullet }
         if bullets.count < 2, bullets.first?.start != 0 { found.removeAll { $0.kind == .bullet } }
-        var next = 1
-        found.removeAll {
-            guard case .number(let n) = $0.kind else { return false }
-            if n == next { next += 1; return false }
-            return true
-        }
-        if next < 3 { found.removeAll { if case .number = $0.kind { return true }; return false } }
+        found = numbered(found, words)
         guard !found.isEmpty else { return text }
 
         func piece(_ from: Int, _ to: Int) -> String {
@@ -95,11 +89,45 @@ enum Layout {
                 if !inList, let last = out.last, last.isLetter || last.isNumber { out += ":" }
                 let mark: String
                 if case .number(let n) = t.kind { mark = "\(n). " } else { mark = "- " }
-                out += (out.isEmpty ? "" : "\n") + mark + body
+                out += (out.isEmpty || out.hasSuffix("\n") ? "" : "\n") + mark + body
                 inList = true
             }
         }
         return out
+    }
+
+    /// Keeps the numbered items that count up, from 1 after each new
+    /// paragraph. A list is two items or more, except at the start of the
+    /// dictation: "Number one, cues." is one item dictated on its own, and
+    /// "Number three, ..." goes on with a list from the last dictation.
+    private static func numbered(_ found: [Trigger], _ words: [String]) -> [Trigger] {
+        var keep = Array(repeating: true, count: found.count)
+        var segment: [Int] = []
+        var next = 1
+        func close() {
+            defer { segment = []; next = 1 }
+            guard !segment.isEmpty else { return }
+            let lone = segment.count == 1 && found[segment[0]].start == 0
+            if case .number(let n) = found[segment[0]].kind, lone,
+               n == 1 || words[found[segment[0]].start + 1].last.map({ !$0.isLetter && !$0.isNumber }) == true {
+                // One item at the start: kept.
+            } else if segment.count < 2 {
+                for k in segment { keep[k] = false }
+            }
+        }
+        for (k, t) in found.enumerated() {
+            switch t.kind {
+            case .paragraph:
+                close()
+            case .number(let n):
+                if t.start == 0 { next = n }
+                if n == next { segment.append(k); next += 1 } else { keep[k] = false }
+            default:
+                break
+            }
+        }
+        close()
+        return found.indices.filter { keep[$0] }.map { found[$0] }
     }
 
     /// Strips the spaces and the comma or semicolon before a trigger.

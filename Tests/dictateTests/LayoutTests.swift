@@ -40,6 +40,13 @@ struct LayoutTests {
         ("Bullet point, the amygdala responds to threat.", "- The amygdala responds to threat"),
         ("Next bullet serotonin.", "- Serotonin"),
         ("Bullets: Psychological: Low self-esteem.", "- Psychological: Low self-esteem"),
+        ("Number one, monocular cues.", "1. Monocular cues"),
+        ("Number one: Mastery or Performance.", "1. Mastery or Performance"),
+        ("Number one sensory cortex", "1. Sensory cortex"),
+        ("Number three, similarity. Number four, proximity.", "3. Similarity\n4. Proximity"),
+        ("Number five, continuity.", "5. Continuity"),
+        ("Number one a, number two b, new paragraph, number one c, number two d",
+         "1. A\n2. B\n\n1. C\n2. D"),
     ])
     func converts(_ said: String, _ typed: String) {
         #expect(Layout.apply(said) == typed)
@@ -68,6 +75,9 @@ struct LayoutTests {
         "Bullet proof glass stops it.",
         "I think it has to be onto another line that is like a bullet point.",
         "Bullets are cheap.",
+        "Number seven bus goes downtown.",
+        "Number one reason is speed.",
+        "It was number one on the chart.",
         "Those bullets: lead and steel.",
         "\"bullet\" no longer works.",
         "Type \"new line\" to break it.",
