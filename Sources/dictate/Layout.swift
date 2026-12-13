@@ -5,7 +5,10 @@ import Foundation
 /// paragraph". The model writes these as plain words with commas or periods
 /// around them, so the triggers are words, guarded so prose keeps them.
 enum Layout {
-    private enum Kind: Equatable { case bullet, number(Int), line, paragraph }
+    private enum Kind: Equatable {
+        case bullet, number(Int), line, paragraph
+        var isItem: Bool { if case .bullet = self { true } else if case .number = self { true } else { false } }
+    }
 
     /// A trigger found at `start`, `length` words long.
     private struct Trigger { var kind: Kind; var start: Int; var length: Int }
@@ -25,6 +28,7 @@ enum Layout {
         "is", "are", "was", "were", "will", "would", "has", "had", "should", "points", "proof", "hole",
         "holes", "wound", "wounds", "train", "journal", "journals", "hit", "hits", "of", "character",
         "characters", "char", "chars", "in", "at", "after", "before", "between", "reason", "priority",
+        "cinema", "handling", "formatting", "style", "styles", "spacing",
     ]
 
     static let numbers = ["one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
@@ -37,7 +41,7 @@ enum Layout {
         var found: [Trigger] = []
         var i = 0
         while i < words.count {
-            if let t = trigger(words, i) {
+            if let t = trigger(words, i, lowered: !capitalize) {
                 found.append(t)
                 i += t.length
             } else {
@@ -62,6 +66,11 @@ enum Layout {
             let lastWord = words[t.start + t.length - 1].text
             if let p = lastWord.last, !p.isLetter, !p.isNumber { body = String(p) + body }
             body = String(body.drop { ",.:;".contains($0) || $0 == " " })
+            if t.kind.isItem, k + 1 < found.count, found[k + 1].kind.isItem {
+                // "bullet green and bullet blue", "Scan. And number three":
+                // the "and" joins the items, so it goes with the list.
+                body = withoutJoiner(body)
+            }
             if capitalize, let first = body.first, first.isLowercase, !CodeNotation.startsWithCode(body) {
                 body = first.uppercased() + body.dropFirst()
             }
@@ -73,15 +82,10 @@ enum Layout {
                 out += "\n\n" + body
                 inList = false
             case .bullet, .number:
-                // An item is a fragment: no period of its own.
-                if body.hasSuffix("."), !body.hasSuffix("..") { body.removeLast() }
-                if inList {
-                    // "bullet green and bullet blue": the "and" joins the
-                    // items, so it goes with the list, not the item.
-                    for joiner in [" and", " or"] where out.lowercased().hasSuffix(joiner) {
-                        out = trimEnd(String(out.dropLast(joiner.count)))
-                    }
-                }
+                // An item is a fragment: no period of its own, unless it
+                // holds more sentences than one ("Buy milk. Go home.").
+                let sentences = body.dropLast().contains { ".?!".contains($0) }
+                if body.hasSuffix("."), !body.hasSuffix(".."), !sentences { body.removeLast() }
                 if !inList, let last = out.last, last.isLetter || last.isNumber { out += ":" }
                 let mark: String
                 if case .number(let n) = t.kind { mark = "\(n). " } else { mark = "- " }
@@ -126,6 +130,17 @@ enum Layout {
         return found.indices.filter { keep[$0] }.map { found[$0] }
     }
 
+    /// The body without an "and" or "or" at its end, nor the mark before it.
+    private static func withoutJoiner(_ body: String) -> String {
+        let trimmed = body.trimmingCharacters(in: .whitespaces)
+        for joiner in ["and", "or"] {
+            let lower = trimmed.lowercased()
+            if lower == joiner { return "" }
+            if lower.hasSuffix(" " + joiner) { return trimEnd(String(trimmed.dropLast(joiner.count))) }
+        }
+        return body
+    }
+
     /// Strips the spaces and the comma or semicolon before a trigger.
     private static func trimEnd(_ s: String) -> String {
         var s = s
@@ -133,7 +148,7 @@ enum Layout {
         return s
     }
 
-    private static func trigger(_ words: Words, _ i: Int) -> Trigger? {
+    private static func trigger(_ words: Words, _ i: Int, lowered: Bool) -> Trigger? {
         // A comma or period before the trigger marks a new clause, so the
         // word before it says nothing.
         if i > 0, words[i - 1].text.last?.isLetter == true, before.contains(words[i - 1].bare) { return nil }
@@ -150,8 +165,11 @@ enum Layout {
             t = Trigger(kind: .bullet, start: i, length: 2)
         } else if at(0) == "new", at(1) == "line", clean(2) {
             t = Trigger(kind: .line, start: i, length: 2)
-        } else if at(0) == "newline" {
-            // The model writes "Dear Sam Newline Thanks" as often as "new line".
+        } else if at(0) == "newline",
+                  lowered || words[i].core.first?.isUppercase == true || !words[i].endsWord || i + 1 >= words.count {
+            // The model writes "Dear Sam Newline Thanks" as often as "new line";
+            // "newline handling" in lowercase is the noun (with "casing":
+            // "lower" there is no telling).
             t = Trigger(kind: .line, start: i, length: 1)
         } else if at(0) == "new", at(1) == "paragraph", clean(2) {
             t = Trigger(kind: .paragraph, start: i, length: 2)
