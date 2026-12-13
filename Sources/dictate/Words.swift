@@ -107,3 +107,49 @@ enum Literals {
         return out
     }
 }
+
+/// The spoken names of paired marks, one table for Quotes and CodeNotation:
+/// "open paren", "open square bracket", "open quotes"; "close paren", "end
+/// bracket", and "and paren" as the model often hears "end".
+enum Delimiters {
+    enum Kind { case quote, paren, bracket, brace }
+
+    static let names: [String: Kind] = [
+        "quote": .quote, "quotes": .quote,
+        "paren": .paren, "parens": .paren, "parent": .paren, "parenthesis": .paren, "parentheses": .paren,
+        "bracket": .bracket, "brackets": .bracket, "brace": .brace, "braces": .brace,
+    ]
+    /// The word that may come first: "square bracket", "curly brace".
+    static let qualifiers: [String: Kind] = ["square": .bracket, "curly": .brace, "round": .paren]
+
+    static func marks(_ kind: Kind) -> (String, String) {
+        switch kind {
+        case .quote: ("\"", "\"")
+        case .paren: ("(", ")")
+        case .bracket: ("[", "]")
+        case .brace: ("{", "}")
+        }
+    }
+
+    /// The mark named at `k` and how many words name it: "paren", "square bracket".
+    static func name(_ w: Words, _ k: Int) -> (Kind, Int)? {
+        guard let word = w.bare(k) else { return nil }
+        if let kind = qualifiers[word], w[k].endsWord, let next = w.bare(k + 1), names[next] == kind { return (kind, 2) }
+        return names[word].map { ($0, 1) }
+    }
+
+    /// "open" and a name at `i`: the kind and how many words.
+    static func opener(_ w: Words, _ i: Int) -> (Kind, Int)? {
+        guard w.bare(i) == "open", w[i].endsWord, let (kind, n) = name(w, i + 1) else { return nil }
+        return (kind, n + 1)
+    }
+
+    /// A close of `kind` at `j`, and how many words.
+    static func closer(_ w: Words, _ j: Int, _ kind: Kind) -> Int? {
+        guard let word = w.bare(j), w[j].endsWord || j + 1 >= w.count else { return nil }
+        // "and quote" is too often prose to close a quote.
+        guard word == "close" || word == "end" || (word == "and" && kind != .quote) else { return nil }
+        guard let (named, n) = name(w, j + 1), named == kind else { return nil }
+        return n + 1
+    }
+}

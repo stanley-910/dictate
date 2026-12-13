@@ -202,6 +202,14 @@ struct SymbolTests {
         ("the array b. b open bracket i plus 1 close bracket", "the array `b`. `b[i + 1]`"),
         ("Use open brace and close brace.", "Use open brace and close brace."),
         ("A map open brace key colon value close brace", "A map {key colon value}"),
+        ("Open square bracket draft close square bracket.", "[draft]."),
+        ("Open bracket draft end bracket.", "[draft]."),
+        ("Open curly brace x end curly brace", "{x}"),
+        ("Open paren red open bracket draft close bracket close paren.", "(red [draft])."),
+        ("Call std, double colon, vector.", "Call std::vector."),
+        ("Wait dot dot dot.", "Wait..."),
+        ("Wait, dot, dot, dot.", "Wait..."),
+        ("Wait dot dot dot. Then go.", "Wait... Then go."),
     ])
     func converts(_ said: String, _ typed: String) {
         #expect(CodeNotation.apply(said) == typed)
@@ -231,6 +239,8 @@ struct SymbolTests {
         "Square brackets, curly brackets, parentheses, or quotes.",
         "The fat arrow is short.",
         "dot dot",
+        "Use square brackets here.",
+        "Open the square bracket file.",
     ])
     func leavesProse(_ said: String) {
         #expect(CodeNotation.apply(said) == said)

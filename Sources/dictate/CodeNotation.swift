@@ -602,9 +602,6 @@ enum CodeNotation {
         "braces", "quotes", "matter", "mean", "means", "here", "there", "too", "instead", "versus", "vs",
         "kind", "kinds", "sort", "sorts", "type", "types", "style", "thing", "things", "stuff", "etc",
     ]
-    /// Words that close an "open paren": "close paren", "end paren", and
-    /// "and paren", as the model often hears "end".
-    static let closeWords: Set<String> = ["close", "end", "and"]
     /// Verbs before a bare "parentheses" that make it their object: "I
     /// find parentheses useful", "handle parentheses well".
     static let parenVerbs: Set<String> = [
@@ -622,17 +619,29 @@ enum CodeNotation {
     /// "dot dot dot", or ". . ." as the model writes it -> "...";
     /// "std double colon vector" -> std::vector between two names; "open
     /// paren in dollars close paren" -> "(in dollars)" when a matching close
-    /// follows within 16 words; the model's pause commas around it go. Expressions in parens were already written
-    /// by `arithmetic`.
+    /// follows within 16 words, nested ones too ("open paren red open
+    /// bracket draft close bracket close paren" -> "(red [draft])"); the
+    /// model's pause commas around it go. Expressions in parens were
+    /// already written by `arithmetic`.
     static func symbols(_ text: String) -> String {
         var text = text.replacingOccurrences(of: #" ?\.( \.){2,}"#, with: "...", options: .regularExpression)
-        text = text.replacingOccurrences(of: #"(?i) ?\bdot dot dot\b"#, with: "...", options: .regularExpression)
+        // The model's own full stop after a spoken ellipsis: "Wait dot dot dot." -> "Wait...".
+        text = text.replacingOccurrences(of: #"(?i),? ?\bdot,? dot,? dot\b(?:\.(?!\.))?"#, with: "...", options: .regularExpression)
         // As the model sometimes writes them: "open-paren", "close-bracket".
         text = text.replacingOccurrences(
-            of: #"(?i)\b(open|close)-(parens?|parent|parenthes[ie]s|brackets?|brace)\b"#, with: "$1 $2",
+            of: #"(?i)\b(open|close|end)-(parens?|parent|parenthes[ie]s|brackets?|braces?)\b"#, with: "$1 $2",
             options: .regularExpression)
-        let words = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
-        let bare = { (w: String) in w.lowercased().trimmingCharacters(in: .punctuationCharacters) }
+        // An inner pair is written first, then the one around it.
+        for _ in 0..<4 {
+            let next = pairs(text)
+            if next == text { break }
+            text = next
+        }
+        return text
+    }
+
+    private static func pairs(_ text: String) -> String {
+        let words = Words(text)
         // A name: letters, digits and "_", or code in backticks.
         let isName = { (w: String) -> Bool in
             let core = w.hasPrefix("`") && w.hasSuffix("`") && w.count > 2 ? String(w.dropFirst().dropLast()) : w
@@ -643,35 +652,37 @@ enum CodeNotation {
         var inSpan = false
         var i = 0
         scan: while i < words.count {
-            let w = words[i]
-            if !inSpan, i + 2 < words.count, let left = out.last, bare(w) == "double", w.last?.isLetter == true,
-               bare(words[i + 1]) == "colon", words[i + 1].last?.isLetter == true, isName(left),
-               left == left.uppercased() || !symbolNouns.contains(left) && !identifierStops.contains(left) {
-                let right = words[i + 2]
-                let core = String(right.prefix { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "`" })
-                if isName(core), !identifierStops.contains(core.lowercased()), !symbolEnds.contains(core.lowercased()) {
-                    out[out.count - 1] = left + "::" + right
-                    i += 3
-                    continue
+            let w = words[i].text
+            // "std double colon vector", or "std, double colon, vector" with the model's pauses.
+            if !inSpan, i + 2 < words.count, var left = out.last, words[i].bare == "double", words[i].endsWord,
+               words[i + 1].bare == "colon" {
+                let pausedPair = left.hasSuffix(",") && words[i + 1].paused
+                if pausedPair { left.removeLast() }
+                if pausedPair || words[i + 1].endsWord, isName(left),
+                   left == left.uppercased() || !symbolNouns.contains(left) && !identifierStops.contains(left) {
+                    let right = words[i + 2].text
+                    let core = String(right.prefix { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "`" })
+                    if isName(core), !identifierStops.contains(core.lowercased()), !symbolEnds.contains(core.lowercased()) {
+                        out[out.count - 1] = left + "::" + right
+                        i += 3
+                        continue
+                    }
                 }
             }
             // "open paren", or a bare "paren" when the model drops the "open".
             // Only with the model's pause comma: "medullary, paren, SAM, end paren".
-            let paused = w.hasSuffix(",") || out.last?.hasSuffix(",") == true
-            let opener = bare(w) == "open" && w.last?.isLetter == true ? 2
-                : paused && ["paren", "bracket"].contains(bare(w)) ? 1 : 0
-            if !inSpan, opener > 0, i + opener - 1 < words.count,
-               let open = Expression.groups[bare(words[i + opener - 1])] ?? (bare(words[i + opener - 1]) == "brace" ? "{" : nil),
+            let paused = words[i].paused || out.last?.hasSuffix(",") == true
+            let opening = Delimiters.opener(words, i)
+                ?? (paused && ["paren", "bracket"].contains(words[i].bare) ? Delimiters.name(words, i) : nil)
+            if !inSpan, let (kind, n) = opening, kind != .quote,
                out.last.map({ $0.last?.isLetter != true || !symbolNouns.contains($0.lowercased()) }) ?? true {
-                let close = open == "(" ? ")" : open == "[" ? "]" : "}"
-                var j = i + opener
-                while j + 1 < words.count, j < i + 16 + opener, bare(words[j]) != "open" {
-                    let kind = bare(words[j + 1])
-                    // "close paren", "end paren", or "and paren" as the model hears "end".
-                    if closeWords.contains(bare(words[j])), words[j].last?.isLetter == true,
-                       (Expression.groups[kind] ?? (kind == "brace" ? "{" : nil)) == open, j > i + opener {
-                        var inner = words[(i + opener)..<j].joined(separator: " ")
-                        var trail = String(words[j + 1].drop { $0.isLetter })
+                let (open, close) = Delimiters.marks(kind)
+                var j = i + n
+                // Up to a close of the same kind, stopping at another opener.
+                while j + 1 < words.count, j < i + 16 + n, Delimiters.opener(words, j) == nil {
+                    if j > i + n, let m = Delimiters.closer(words, j, kind) {
+                        var inner = words.text(i + n, j)
+                        var trail = String(words[j + m - 1].text.drop { $0.isLetter })
                         // The model's commas for the pauses either side,
                         // "identical, open paren, monozygotic, close paren,
                         // twins" -> "identical (monozygotic) twins".
@@ -681,7 +692,7 @@ enum CodeNotation {
                             if trail.hasPrefix(",") { trail.removeFirst() }
                         }
                         out.append(open + inner + close + trail)
-                        i = j + 2
+                        i = j + m
                         continue scan
                     }
                     j += 1
@@ -690,22 +701,21 @@ enum CodeNotation {
             // "satisfied parentheses met" -> "satisfied (met)": a bare
             // "parentheses" between two words wraps the next word.
             // "Short, parentheses, blue ones": a pause comma after it goes with it.
-            let parenComma = w.hasSuffix(",")
-            if !inSpan, parenWords.contains(String(w.lowercased().dropLast(parenComma ? 1 : 0))),
+            if !inSpan, parenWords.contains(words[i].bare), words[i].lead.isEmpty, words[i].trail.isEmpty || words[i].trail == ",",
                i + 1 < words.count, let left = out.last,
                left.last?.isLetter == true || left.hasSuffix(","), left.count > 1,
-               !symbolNouns.contains(bare(left)), !parenNouns.contains(bare(left)),
-               !parenVerbs.contains(bare(left)),
+               !symbolNouns.contains(Word(left).bare), !parenNouns.contains(Word(left).bare),
+               !parenVerbs.contains(Word(left).bare),
                // "Removing parentheses changes it": the object of a verb.
-               !(bare(left).hasSuffix("ing") && left.last?.isLetter == true) {
-                let next = words[i + 1]
+               !(Word(left).bare.hasSuffix("ing") && left.last?.isLetter == true) {
+                let next = words[i + 1].text
                 let core = String(next.prefix { $0.isLetter || $0.isNumber || $0 == "'" || $0 == "-" })
                 if let first = core.first, first.isLetter, !identifierStops.contains(core.lowercased()),
-                   !parenNouns.contains(core.lowercased()), bare(next) != "close", bare(next) != "open",
+                   !parenNouns.contains(core.lowercased()), words[i + 1].bare != "close", words[i + 1].bare != "open",
                    // "handle parentheses correctly".
                    !(core.lowercased().hasSuffix("ly") && core.count > 4),
                    // "parentheses kind of thing", "parentheses style of".
-                   i + 2 >= words.count || bare(words[i + 2]) != "of" || next.last?.isLetter != true {
+                   words.bare(i + 2) != "of" || !words[i + 1].endsWord {
                     var trail = String(next.dropFirst(core.count))
                     // The model's pause commas either side.
                     if left.hasSuffix(",") {

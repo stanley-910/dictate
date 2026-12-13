@@ -38,7 +38,7 @@ enum Quotes {
         func close(_ j: Int) -> Int? {
             if at(j) == "unquote", !(at(j - 1) == "quote" && words[j - 1].endsWord) { return 1 }
             guard words[j].endsWord || j + 1 >= words.count else { return nil }
-            if at(j) == "end" || at(j) == "close", let q = at(j + 1), q == "quote" || q == "quotes" { return 2 }
+            if let n = Delimiters.closer(words, j, .quote) { return n }
             if at(j) == "end", at(j + 1) == "of", words[j + 1].endsWord {
                 if at(j + 2) == "quote" { return 3 }
                 if at(j + 2) == "the", words[j + 2].endsWord, at(j + 3) == "quote" { return 4 }
@@ -47,7 +47,7 @@ enum Quotes {
         }
         /// The length of an opening "quote" or "open quote" at `i`.
         func start(_ i: Int) -> Int? {
-            if at(i) == "open", words[i].endsWord, at(i + 1) == "quote" { return 2 }
+            if let (kind, n) = Delimiters.opener(words, i), kind == .quote { return n }
             guard at(i) == "quote" else { return nil }
             // "his quote unquote friends" is the idiom whatever comes before.
             if i > 0, words[i - 1].endsWord, !(at(i + 1) == "unquote" && words[i].endsWord) {

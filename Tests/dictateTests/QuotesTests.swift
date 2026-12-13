@@ -27,6 +27,8 @@ struct QuotesTests {
         ("his quote unquote friends", "his \"friends\""),
         ("his quote-unquote friends, who left", "his \"friends\", who left"),
         ("Quote, I'm done.", "\"I'm done.\""),
+        ("She said, open quotes, hello, close quotes.", "She said, \"hello\"."),
+        ("The flag open quotes dry run end quote skips it", "The flag \"dry run\" skips it"),
     ])
     func quoted(_ said: String, _ typed: String) {
         #expect(Quotes.apply(said) == typed)
