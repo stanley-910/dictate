@@ -18,6 +18,8 @@ struct UnitsTests {
         ("It takes a hundred milliseconds.", "It takes 100 ms."),
         ("Two hundred and fifty megabytes per second.", "250 MB/s."),
         ("a twenty-five megabyte file", "a 25 MB file"),
+        ("two thousand five hundred milliseconds", "2500 ms"),
+        ("fifteen hundred megabytes", "1500 MB"),
     ])
     func converts(_ said: String, _ typed: String) {
         #expect(Units.apply(said) == typed)
@@ -47,6 +49,11 @@ struct UnitsTests {
         "Wait 5 minutes then 30 seconds.",
         "I waited 3 hours and 10 seconds.",
         "a few megabytes of memory",
+        "I bought two five megabyte files.",
+        "two five six megabytes",
+        "I called two Hertz offices about the rental.",
+        "hundred hundred hundred hundred hundred hundred hundred hundred hundred hundred milliseconds.",
+        "Nine nine percent.",
         "It is 8 bytes and 64 bits.",
         "A 10 gigabit network.",
         "That is 3x faster.",

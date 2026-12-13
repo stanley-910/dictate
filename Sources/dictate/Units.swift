@@ -29,17 +29,48 @@ enum Units {
                        "seventeen", "eighteen", "nineteen"]
     static let tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
 
-    /// "twenty five" -> 25, "one hundred and fifty" -> 150; nil if any word is not a number.
+    /// "twenty five" -> 25, "one hundred and fifty" -> 150; nil unless the
+    /// words make one number as it is said: "five six" and "hundred
+    /// hundred" are two numbers, or none.
     static func value(_ words: String) -> Int? {
+        enum Last { case start, a, digit, teen, tens, hundred, thousand, and }
         var total = 0, current = 0
-        for w in words.lowercased().split(whereSeparator: { $0 == " " || $0 == "-" }) {
-            if let n = ones.firstIndex(of: String(w)) { current += n }
-            else if let n = tens.firstIndex(of: String(w)), n > 1 { current += n * 10 }
-            else if w == "hundred" { current = max(current, 1) * 100 }
-            else if w == "thousand" { total += max(current, 1) * 1000; current = 0 }
-            else if w == "and" || w == "a" { continue }
-            else { return nil }
+        var last = Last.start
+        var sawThousand = false
+        for w in words.lowercased().split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init) {
+            if let n = ones.firstIndex(of: w) {
+                switch (n, last) {
+                case (0, .start): last = .digit
+                case (1...9, .start), (1...9, .tens), (1...9, .hundred), (1...9, .thousand), (1...9, .and): last = .digit
+                case (10...19, .start), (10...19, .hundred), (10...19, .thousand), (10...19, .and): last = .teen
+                default: return nil
+                }
+                current += n
+            } else if let n = tens.firstIndex(of: w), n > 1 {
+                guard [.start, .hundred, .thousand, .and].contains(last) else { return nil }
+                current += n * 10
+                last = .tens
+            } else if w == "hundred" {
+                guard [.start, .a, .digit, .teen].contains(last), current < 100 else { return nil }
+                current = max(current, 1) * 100
+                last = .hundred
+            } else if w == "thousand" {
+                guard !sawThousand, last != .and else { return nil }
+                total = max(current, 1) * 1000
+                current = 0
+                sawThousand = true
+                last = .thousand
+            } else if w == "and" {
+                guard last == .hundred || last == .thousand else { return nil }
+                last = .and
+            } else if w == "a" {
+                guard last == .start else { return nil }
+                last = .a
+            } else {
+                return nil
+            }
         }
+        guard last != .and, last != .a, last != .start else { return nil }
         return total + current
     }
 
@@ -111,7 +142,9 @@ enum Units {
         let ns = text as NSString
         let out = NSMutableString(string: text)
         for m in spelledUnit.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
-            guard let n = value(ns.substring(with: m.range(at: 1))) else { continue }
+            // "two Hertz offices": a capital makes it a name.
+            let unit = ns.substring(from: m.range.location + m.range.length + 1)
+            guard unit.first?.isLowercase == true, let n = value(ns.substring(with: m.range(at: 1))) else { continue }
             out.replaceCharacters(in: m.range(at: 1), with: String(n))
         }
         return out as String
