@@ -28,7 +28,7 @@ enum Paths {
     private static let notAfter: Set<String> = [
         "command", "commands", "and", "or", "is", "in", "at", "key", "character", "symbol", "to", "after", "before",
         "here", "there", "then", "but", "the", "a", "an", "it", "them", "that", "this", "for", "on", "of", "as",
-        "prices", "costs", "through", "sign", "mark",
+        "prices", "costs", "through", "sign", "mark", "with", "backslash",
     ]
     private static let joiners = ["dash": "-", "hyphen": "-", "underscore": "_", "dot": "."]
 
@@ -89,8 +89,11 @@ enum Paths {
         // between two words; "a forward slash" stays the noun.
         var k = 1
         while k + 2 < t.count {
+            // Only where a path follows: not "put forward slash before", "moved forward slash backward".
             if t[k].word == "forward", t[k].lead.isEmpty, t[k].trail.isEmpty, t[k + 1].word == "slash",
-               t[k - 1].trail.isEmpty, t[k - 1].plain, !notBefore.contains(t[k - 1].word) {
+               t[k + 1].trail.isEmpty, t[k + 2].lead.isEmpty, t[k + 2].plain, !notAfter.contains(t[k + 2].word),
+               t[k - 1].trail.isEmpty, t[k - 1].plain, !notBefore.contains(t[k - 1].word),
+               !t[k - 1].word.hasSuffix("ed") {
                 t.remove(at: k)
             }
             k += 1
