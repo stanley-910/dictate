@@ -138,6 +138,26 @@ enum Delimiters {
         return names[word].map { ($0, 1) }
     }
 
+    /// After these the comma before a mark is the sentence's own: "She said, quote, ...".
+    static let speech: Set<String> = ["said", "says", "say", "asked", "asks", "ask", "wrote", "writes", "write",
+                                      "replied", "replies", "answered", "answers", "told", "tells", "goes", "went",
+                                      "thought", "thinks", "judge", "judged", "judges", "yelled", "shouted"]
+    /// Before these the comma after a mark starts a clause: `"fine", but I disagree`.
+    static let clauseStarts: Set<String> = ["but", "yet", "so", "though", "although", "which", "who", "whereas", "while"]
+
+    /// Settles the model's pause commas either side of a mark it set off
+    /// with them: `out.last` is the word before, `trail` what follows the
+    /// close, `next` the word after that. "recognizing, quote, nurse,
+    /// unquote, faster" -> `recognizing "nurse" faster`. A comma the sentence
+    /// needs stays: after an opening word ("Also, (helpful)"), after a
+    /// speech verb ("She said, "), and before a clause (`"fine", but`).
+    static func settlePauses(_ out: inout [String], trail: inout String, next: String?) {
+        guard let before = out.last, before.count > 1, before.hasSuffix(",") else { return }
+        let opening = out.count == 1 || out[out.count - 2].last.map { ".?!\n".contains($0) } == true
+        if !opening, !speech.contains(Word(before).bare) { out[out.count - 1].removeLast() }
+        if trail.hasPrefix(","), !(next.map(clauseStarts.contains) ?? false) { trail.removeFirst() }
+    }
+
     /// "open" and a name at `i`: the kind and how many words.
     static func opener(_ w: Words, _ i: Int) -> (Kind, Int)? {
         guard w.bare(i) == "open", w[i].endsWord, let (kind, n) = name(w, i + 1) else { return nil }

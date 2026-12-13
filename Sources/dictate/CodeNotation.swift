@@ -687,10 +687,7 @@ enum CodeNotation {
                         // "identical, open paren, monozygotic, close paren,
                         // twins" -> "identical (monozygotic) twins".
                         while inner.last == "," { inner.removeLast() }
-                        if let last = out.last, last.count > 1, last.hasSuffix(",") {
-                            out[out.count - 1].removeLast()
-                            if trail.hasPrefix(",") { trail.removeFirst() }
-                        }
+                        Delimiters.settlePauses(&out, trail: &trail, next: words.bare(j + m))
                         out.append(open + inner + close + trail)
                         i = j + m
                         continue scan

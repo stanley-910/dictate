@@ -23,11 +23,6 @@ enum Quotes {
     /// A "quote" after these is the noun: "a quote from them", "the end of the quote".
     static let nouns: Set<String> = ["a", "an", "the", "this", "that", "my", "your", "his", "her", "our", "their",
                                      "end", "close", "favorite", "famous"]
-    /// After these the comma before a quote is the sentence's own: "She said, quote, ...".
-    static let speech: Set<String> = ["said", "says", "say", "asked", "asks", "ask", "wrote", "writes", "write",
-                                      "replied", "replies", "answered", "answers", "told", "tells", "goes", "went",
-                                      "thought", "thinks", "judge", "judged", "judges", "yelled", "shouted"]
-
     static func apply(_ text: String) -> String {
         var text = text.replacingOccurrences(of: #"(?i)\bquote-unquote\b"#, with: "quote unquote", options: .regularExpression)
         text = text.replacingOccurrences(of: #"(?i)\b(open|close|end)-(quotes?)\b"#, with: "$1 $2", options: .regularExpression)
@@ -120,12 +115,13 @@ enum Quotes {
             guard !body.isEmpty else { out.append(words.text(i, next)); i = next; continue }
             // "quote I'm done. Unquote." keeps one full stop, inside.
             if trail == ".", let last = body.last, ".?!".contains(last) { trail = "" }
-            // The model's pause commas either side.
-            if paused {
-                let before = words[i - 1].bare
-                if !speech.contains(before), !opensSentence(i - 1) { out[out.count - 1].removeLast() }
-                if trail.hasPrefix(",") { trail.removeFirst() }
+            // Direct speech ends inside the quote: `She said, "I agree."`
+            if trail.hasPrefix(".") || trail == ",.", paused, Delimiters.speech.contains(words[i - 1].bare),
+               let last = body.last, !".?!".contains(last) {
+                body += "."
+                trail = String(trail.drop { $0 == "," || $0 == "." })
             }
+            if paused { Delimiters.settlePauses(&out, trail: &trail, next: words.bare(next)) }
             out.append("\"\(body)\"\(trail)")
             i = next
         }

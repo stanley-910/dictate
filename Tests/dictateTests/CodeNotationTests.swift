@@ -203,6 +203,8 @@ struct SymbolTests {
         ("Use open brace and close brace.", "Use open brace and close brace."),
         ("A map open brace key colon value close brace", "A map {key colon value}"),
         ("Open square bracket draft close square bracket.", "[draft]."),
+        ("Also, open paren, helpful, close paren, for me.", "Also, (helpful) for me."),
+        ("It works, open paren, mostly, close paren, but slowly.", "It works (mostly), but slowly."),
         ("Open bracket draft end bracket.", "[draft]."),
         ("Open curly brace x end curly brace", "{x}"),
         ("Open paren red open bracket draft close bracket close paren.", "(red [draft])."),

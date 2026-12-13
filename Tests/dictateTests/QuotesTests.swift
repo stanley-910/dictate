@@ -6,7 +6,10 @@ struct QuotesTests {
     @Test(arguments: [
         ("How did John B. Watson borrow John Locke's quote blank slate unquote idea?",
          "How did John B. Watson borrow John Locke's \"blank slate\" idea?"),
-        ("She said, quote, I'm done, end quote.", "She said, \"I'm done\"."),
+        ("She said, quote, I'm done, end quote.", "She said, \"I'm done.\""),
+        ("She said, quote, I agree, unquote.", "She said, \"I agree.\""),
+        ("She said, quote, I agree. Unquote.", "She said, \"I agree.\""),
+        ("He called it, quote, fine, unquote, but I disagree.", "He called it \"fine\", but I disagree."),
         ("He said quote I'll be there. Unquote.", "He said \"I'll be there.\""),
         ("Open quote hello world close quote is the classic.", "\"hello world\" is the classic."),
         ("the flag quote dry run end quotes skips it", "the flag \"dry run\" skips it"),
@@ -27,7 +30,7 @@ struct QuotesTests {
         ("his quote unquote friends", "his \"friends\""),
         ("his quote-unquote friends, who left", "his \"friends\", who left"),
         ("Quote, I'm done.", "\"I'm done.\""),
-        ("She said, open quotes, hello, close quotes.", "She said, \"hello\"."),
+        ("She said, open quotes, hello, close quotes.", "She said, \"hello.\""),
         ("The flag open quotes dry run end quote skips it", "The flag \"dry run\" skips it"),
     ])
     func quoted(_ said: String, _ typed: String) {
