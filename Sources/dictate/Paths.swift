@@ -19,6 +19,9 @@ enum Paths {
         "a", "an", "the", "forward", "back", "backward", "trailing", "leading", "this", "that", "one", "each",
         "every", "no", "with", "use", "uses", "type", "add", "press", "of", "extra", "single", "double", "missing",
         "another", "final", "first", "last", "to", "is", "in",
+        // The verb: "we should slash spending", "they slash prices".
+        "should", "would", "could", "can", "will", "must", "might", "may", "shall", "did", "didn't",
+        "don't", "won't", "can't", "i", "we", "you", "they", "he", "she",
     ]
     /// After "slash", these mean the same.
     private static let notAfter: Set<String> = [

@@ -50,6 +50,9 @@ struct PathsTests {
     @Test(arguments: [
         "Use the slash command.",
         "Add a forward slash at the end.",
+        "We should slash spending.",
+        "They slash prices every winter.",
+        "You can slash costs by half.",
         "Type slash and then the name.",
         "It needs a trailing slash.",
         "I went home, slash that, I stayed.",
