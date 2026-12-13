@@ -69,6 +69,8 @@ struct LayoutTests {
         "I think it has to be onto another line that is like a bullet point.",
         "Bullets are cheap.",
         "Those bullets: lead and steel.",
+        "\"bullet\" no longer works.",
+        "Type \"new line\" to break it.",
     ])
     func leavesProse(_ said: String) {
         #expect(Layout.apply(said) == said)

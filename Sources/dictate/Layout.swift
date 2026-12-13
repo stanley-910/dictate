@@ -36,9 +36,17 @@ enum Layout {
         let words = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         let bare = { (w: String) in w.lowercased().trimmingCharacters(in: .punctuationCharacters) }
         var found: [Trigger] = []
+        // A trigger inside quotes is the word itself: "bullet" no longer works.
+        var quoted = Array(repeating: false, count: words.count)
+        var open = false
+        for (k, w) in words.enumerated() {
+            let marks = w.filter { $0 == "\"" }.count
+            quoted[k] = open || marks > 0
+            if marks % 2 == 1 { open.toggle() }
+        }
         var i = 0
         while i < words.count {
-            if let t = trigger(words, i, bare) {
+            if !quoted[i], let t = trigger(words, i, bare) {
                 found.append(t)
                 i += t.length
             } else {
