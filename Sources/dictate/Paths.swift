@@ -59,6 +59,11 @@ enum Paths {
 
     static func apply(_ text: String, home: String = NSHomeDirectory(), list: Lister = disk) -> String {
         guard text.range(of: "slash", options: .caseInsensitive) != nil else { return text }
+        // The model sometimes writes the mark and the word: "creative/slash
+        // productive", "creative slash/ productive" -> "creative/productive".
+        let text = text.replacingOccurrences(
+            of: #"(?i)(?<=[\p{L}\p{N}])(?: ?/ ?slash\b ?| slash ?/ ?)(?=[\p{L}\p{N}.~])"#, with: "/",
+            options: .regularExpression)
         // Lines are kept apart; words within one are joined by single spaces.
         return text.split(separator: "\n", omittingEmptySubsequences: false)
             .map { line(String($0), home: home, list: list) }.joined(separator: "\n")

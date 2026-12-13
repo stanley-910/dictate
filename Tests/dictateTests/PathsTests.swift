@@ -28,6 +28,10 @@ struct PathsTests {
          "Look in ~/Developer/side/My Notes/today."),
         ("It is at tilde slash dot files, I think.", "It is at ~/dotfiles, I think."),
         ("Edit slash etc slash hosts first.", "Edit /etc/hosts first."),
+        // The mark and the word both, from the history.
+        ("Language is creative/slash productive.", "Language is creative/productive."),
+        ("Language is creative / slash productive.", "Language is creative/productive."),
+        ("Language is creative slash/ productive.", "Language is creative/productive."),
         ("Install to slash usr slash local slash bin.", "Install to /usr/local/bin."),
         ("Make home slash developer slash New dash thing slash Src.", "Make ~/Developer/new-thing/src."),
         ("Run dot slash build slash debug slash dictate now.", "Run ./build/debug/dictate now."),
