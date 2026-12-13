@@ -46,8 +46,10 @@ enum Layout {
             }
         }
         // A list is two items or more, so "the bullet hit" or "number 1
-        // priority" alone is prose; numbered items count up from 1.
-        if found.filter({ $0.kind == .bullet }).count < 2 { found.removeAll { $0.kind == .bullet } }
+        // priority" alone is prose; numbered items count up from 1. One
+        // bullet that opens the dictation is an item dictated on its own.
+        let bullets = found.filter { $0.kind == .bullet }
+        if bullets.count < 2, bullets.first?.start != 0 { found.removeAll { $0.kind == .bullet } }
         var next = 1
         found.removeAll {
             guard case .number(let n) = $0.kind else { return false }

@@ -35,6 +35,10 @@ struct LayoutTests {
          "Here is my code\nPaste\nAnd the error\nPaste."),
         ("Done. New line.", "Done.\n"),
         ("Done, new paragraph", "Done\n\n"),
+        // One item at a time.
+        ("Bullet dopamine.", "- Dopamine"),
+        ("Bullet point, the amygdala responds to threat.", "- The amygdala responds to threat"),
+        ("Next bullet serotonin.", "- Serotonin"),
     ])
     func converts(_ said: String, _ typed: String) {
         #expect(Layout.apply(said) == typed)
@@ -59,6 +63,9 @@ struct LayoutTests {
         "We need a blank new line here.",
         "Add a new line.",
         "A new, line of code.",
+        "Bullet points are useful.",
+        "Bullet proof glass stops it.",
+        "I think it has to be onto another line that is like a bullet point.",
     ])
     func leavesProse(_ said: String) {
         #expect(Layout.apply(said) == said)
