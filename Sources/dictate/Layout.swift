@@ -86,6 +86,13 @@ enum Layout {
             case .bullet, .number:
                 // An item is a fragment: no period of its own.
                 if body.hasSuffix("."), !body.hasSuffix("..") { body.removeLast() }
+                if inList {
+                    // "bullet green and bullet blue": the "and" joins the
+                    // items, so it goes with the list, not the item.
+                    for joiner in [" and", " or"] where out.lowercased().hasSuffix(joiner) {
+                        out = trimEnd(String(out.dropLast(joiner.count)))
+                    }
+                }
                 if !inList, let last = out.last, last.isLetter || last.isNumber { out += ":" }
                 let mark: String
                 if case .number(let n) = t.kind { mark = "\(n). " } else { mark = "- " }

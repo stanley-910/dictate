@@ -45,6 +45,10 @@ struct LayoutTests {
         ("Number one sensory cortex", "1. Sensory cortex"),
         ("Number three, similarity. Number four, proximity.", "3. Similarity\n4. Proximity"),
         ("Number five, continuity.", "5. Continuity"),
+        ("Bullet red, bullet green and bullet blue.", "- Red\n- Green\n- Blue"),
+        ("Bullet red, bullet green, and bullet blue.", "- Red\n- Green\n- Blue"),
+        ("Number one tea or number two coffee", "1. Tea\n2. Coffee"),
+        ("Bullet salt and pepper, bullet oil.", "- Salt and pepper\n- Oil"),
         ("Number one a, number two b, new paragraph, number one c, number two d",
          "1. A\n2. B\n\n1. C\n2. D"),
     ])
