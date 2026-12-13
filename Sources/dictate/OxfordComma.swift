@@ -72,6 +72,9 @@ enum OxfordComma {
         let opening = Array(t[start..<comma])
         if let first = opening.first, subordinators.contains(first.word) { return nil }
         if opening.count <= 3, let last = opening.last, openers.contains(last.word) { return nil }
+        // A first item has no "and" of its own: in "pair by relationships
+        // and functions, cows and grass" the comma ends a clause.
+        if opening.contains(where: { $0.word == "and" || $0.word == "or" }) { return nil }
 
         guard let kind = kind(t[comma - 1]), kind == self.kind(item.last!), kind == self.kind(t[next]) else { return nil }
         switch kind {

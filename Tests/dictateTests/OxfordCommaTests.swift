@@ -32,6 +32,7 @@ struct OxfordCommaTests {
         "So, coffee and cake?",
         "I like apples and pears.",
         "After the game ended, fans cheered and left.",
+        "East Asians tended to pair by relationships and functions, cows and grass.",
     ])
     func leftAsSaid(_ said: String) {
         #expect(OxfordComma.apply(said) == said)
