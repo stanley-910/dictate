@@ -13,6 +13,20 @@ struct QuotesTests {
         ("Quote, blank slate, unquote.", "\"blank slate\"."),
         ("set it to quote one unquote or quote two unquote", "set it to \"one\" or \"two\""),
         ("It ends the end of the quote with quote done end of quote.", "It ends the end of the quote with \"done\"."),
+        // From the history: pause commas go, a lone quote set off by commas
+        // runs to the next mark, and "quote unquote X" quotes X.
+        ("Where an earlier stimulus changes the response you have to a later one, like recognizing, quote, nurse, unquote, faster after, quote, doctor.",
+         "Where an earlier stimulus changes the response you have to a later one, like recognizing \"nurse\" faster after \"doctor\"."),
+        ("Group of things humans treat as the same kind, like, quote, dog or quote unquote, fruit.",
+         "Group of things humans treat as the same kind, like \"dog\" or \"fruit\"."),
+        ("Changing how you think about a situation to change how you feel. Quote When I want to feel less negative emotion, I change the way I'm thinking about the situation.",
+         "Changing how you think about a situation to change how you feel. \"When I want to feel less negative emotion, I change the way I'm thinking about the situation.\""),
+        ("Controlling your emotions by not expressing them. Quote unquote I keep my emotions to myself.",
+         "Controlling your emotions by not expressing them. \"I keep my emotions to myself.\""),
+        ("Also, quote, bullet, unquote, no longer works.", "Also, \"bullet\" no longer works."),
+        ("his quote unquote friends", "his \"friends\""),
+        ("his quote-unquote friends, who left", "his \"friends\", who left"),
+        ("Quote, I'm done.", "\"I'm done.\""),
     ])
     func quoted(_ said: String, _ typed: String) {
         #expect(Quotes.apply(said) == typed)
@@ -22,9 +36,12 @@ struct QuotesTests {
         // No end word: no telling where it stops.
         "How did Watson borrow Locke's quote blank slate idea?",
         "And also answer why this time when I used quote",
-        // The idiom, with nothing between.
-        "his quote unquote friends",
-        "his quote-unquote friends",
+        "Can I quote you on that?",
+        "Here's my favorite quote, it's from Locke.",
+        "I liked it, quote the price to them.",
+        "The quote, which I love, is short.",
+        // The idiom, with nothing after.
+        "his quote unquote",
         // Not the word itself.
         "The misquote was unquoted later.",
         "Get a quote from them, then end quote requests.",
