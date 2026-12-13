@@ -10,6 +10,15 @@ struct PipelineTests {
         ("Bullet red, bullet green and bullet blue.", "- Red\n- Green\n- Blue"),
         ("Needs: number one competence, number two autonomy and number three relatedness.",
          "Needs:\n1. Competence\n2. Autonomy\n3. Relatedness"),
+        // A quoted command is the word being talked about, in every rule.
+        ("The phrase quote new line unquote means a break.", "The phrase \"new line\" means a break."),
+        ("Remember, quote, new line, unquote, is the command.", "Remember, \"new line\" is the command."),
+        ("The word quote colon unquote is confusing.", "The word \"colon\" is confusing."),
+        ("The word quote slash unquote means division.", "The word \"slash\" means division."),
+        ("Type \"new line\" to break it.", "Type \"new line\" to break it."),
+        ("\"bullet\" no longer works.", "\"bullet\" no longer works."),
+        // A quoted path is still a path.
+        ("Open quote home slash developer unquote.", "\"~/Developer\"."),
     ])
     func types(_ said: String, _ typed: String) {
         #expect(Config().transcript(said).text == typed)

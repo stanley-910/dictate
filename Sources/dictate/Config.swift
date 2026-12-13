@@ -319,7 +319,7 @@ struct Config: Codable {
         try (encoder.encode(JSONValue.object(object)) + Data("\n".utf8)).write(to: url, options: .atomic)
     }
 
-    /// Dictionary, replacements, homophones, paths, quotes, code notation, punctuation, Oxford comma, units, then layout, in that order.
+    /// Dictionary, replacements, homophones, quotes, paths, code notation, punctuation, Oxford comma, units, then layout, in that order.
     /// A spoken "paste" comes out as `ClipboardHistory.placeholder`.
     func postProcess(_ raw: String) -> String {
         transcript(raw).text
@@ -341,13 +341,17 @@ struct Config: Codable {
         run("replacements") { Replacements.apply($0, rules: replacements) }
         run("homophonePairs") { Homophones.apply($0, pairs: homophonePairs) }
         run("homophones", homophones) { Homophones.apply($0) }
-        run("paths", paths) { Paths.apply($0) }
         run("quotes", quotes) { Quotes.apply($0) }
+        // A quoted command is the word itself: no rule after this may act on it.
+        let (masked, literals) = Literals.protect(out)
+        out = masked
+        run("paths", paths) { Paths.apply($0) }
         run("codeNotation", codeNotation) { CodeNotation.apply($0, spans: codeSpans) }
         run("punctuation", punctuation) { Punctuation.apply($0) }
         run("oxfordComma", oxfordComma) { OxfordComma.apply($0) }
         run("units", units) { Units.apply($0) }
         run("layout", layout) { Layout.apply($0, capitalize: casing != .lower) }
+        out = Literals.restore(out, literals)
         run("casing", casing == .sentence) { text in
             guard let first = text.first, first.isLowercase, !CodeNotation.startsWithCode(text) else { return text }
             return first.uppercased() + text.dropFirst()

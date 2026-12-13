@@ -1,0 +1,109 @@
+import Foundation
+
+/// One word of a transcript as the command rules read it: the text between
+/// two spaces, split into the punctuation before it, its core and the
+/// punctuation after. "parentheses," and "parentheses" are the same word,
+/// one with a pause after it.
+struct Word {
+    let text: String
+    let lead: String
+    let core: String
+    let trail: String
+
+    init(_ text: String) {
+        self.text = text
+        var s = text[...]
+        var lead = "", trail = ""
+        while let c = s.first, c.isPunctuation || c.isSymbol { lead.append(c); s = s.dropFirst() }
+        while let c = s.last, c.isPunctuation || c.isSymbol { trail.insert(c, at: trail.startIndex); s = s.dropLast() }
+        self.lead = lead
+        self.core = String(s)
+        self.trail = trail
+    }
+
+    /// The core in lowercase: what a command is matched against.
+    var bare: String { core.lowercased() }
+    /// Nothing after the word: "new line" is a command, "new, line" is not.
+    var endsWord: Bool { text.last.map { $0.isLetter || $0.isNumber } ?? false }
+    /// The model's comma for a pause after the word.
+    var paused: Bool { trail.hasSuffix(",") }
+    /// A full stop, question or exclamation mark after the word.
+    var endsSentence: Bool { trail.contains { ".?!".contains($0) } }
+}
+
+/// A transcript split on spaces, the one way every command rule reads it.
+struct Words {
+    let items: [Word]
+
+    init(_ text: String) {
+        items = text.split(separator: " ", omittingEmptySubsequences: false).map { Word(String($0)) }
+    }
+
+    var count: Int { items.count }
+    var indices: Range<Int> { items.indices }
+    subscript(_ k: Int) -> Word { items[k] }
+
+    /// The bare word at `k`, nil past either end.
+    func bare(_ k: Int) -> String? { k >= 0 && k < items.count ? items[k].bare : nil }
+
+    /// Whether the word at `k` opens a sentence.
+    func opensSentence(_ k: Int) -> Bool { k == 0 || items[k - 1].endsSentence }
+
+    /// The words from `from` up to `to`, as written.
+    func text(_ from: Int, _ to: Int) -> String {
+        from < to ? items[from..<to].map(\.text).joined(separator: " ") : ""
+    }
+}
+
+/// Spans a rule has settled, hidden from the rules after it. A quoted
+/// command ("bullet", "new line", "slash") is the word being talked about,
+/// and code in backticks is already written, so no later rule may act on
+/// either. Each span becomes one opaque word until `restore`.
+enum Literals {
+    static let open: Character = "\u{E000}", close: Character = "\u{E001}"
+
+    /// Words that are spoken commands, or parts of one.
+    static let commandWords: Set<String> = [
+        "bullet", "bullets", "point", "next", "new", "line", "newline", "paragraph", "number",
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "slash", "forward", "back", "backslash", "colon", "semicolon", "semi", "double", "dot", "dash", "hyphen",
+        "underscore", "comma", "period", "question", "mark", "percent",
+        "paren", "parens", "parent", "parenthesis", "parentheses", "bracket", "brackets", "square",
+        "brace", "braces", "curly", "quote", "quotes", "unquote", "open", "close", "end", "scare", "in",
+    ]
+
+    /// Words that are a command only with another: a quoted "one" or "end" is just the word.
+    private static let partial: Set<String> = [
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "in", "point", "line", "mark", "back", "next", "new", "end", "open", "close",
+    ]
+
+    private static let quoted = try! NSRegularExpression(pattern: #""[^"\n]{1,40}"|`[^`\n]+`"#)
+
+    /// The text with each settled span swapped for a placeholder, and the spans.
+    static func protect(_ text: String) -> (String, [String]) {
+        let ns = text as NSString
+        var saved: [String] = []
+        let out = NSMutableString(string: text)
+        for m in quoted.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
+            let span = ns.substring(with: m.range)
+            if span.hasPrefix("\"") {
+                // Only a quote that is all command words: "home slash notes" is still a path.
+                let words = Words(String(span.dropFirst().dropLast())).items.map(\.bare)
+                guard words.count <= 3, words.allSatisfy(commandWords.contains),
+                      words.count > 1 || !partial.contains(words[0]) else { continue }
+            }
+            out.replaceCharacters(in: m.range, with: "\(open)\(saved.count)\(close)")
+            saved.append(span)
+        }
+        return (out as String, saved)
+    }
+
+    /// The text with every placeholder swapped back for its span.
+    static func restore(_ text: String, _ saved: [String]) -> String {
+        guard !saved.isEmpty else { return text }
+        var out = text
+        for (k, span) in saved.enumerated() { out = out.replacingOccurrences(of: "\(open)\(k)\(close)", with: span) }
+        return out
+    }
+}
