@@ -28,6 +28,8 @@ struct PathsTests {
          "Look in ~/Developer/side/My Notes/today."),
         ("It is at tilde slash dot files, I think.", "It is at ~/dotfiles, I think."),
         ("Edit slash etc slash hosts first.", "Edit /etc/hosts first."),
+        ("We need read forward slash write access.", "We need read/write access."),
+        ("Home forward slash developer forward slash dictate.", "~/Developer/dictate."),
         // The mark and the word both, from the history.
         ("Language is creative/slash productive.", "Language is creative/productive."),
         ("Language is creative / slash productive.", "Language is creative/productive."),
@@ -50,6 +52,7 @@ struct PathsTests {
     @Test(arguments: [
         "Use the slash command.",
         "Add a forward slash at the end.",
+        "Press forward slash to search.",
         "We should slash spending.",
         "They slash prices every winter.",
         "You can slash costs by half.",

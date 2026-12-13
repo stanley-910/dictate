@@ -6,7 +6,8 @@ import Foundation
 /// json" inside a path -> "config.json". A path from home or the root is
 /// looked up on disk, so each folder gets the spelling it really has
 /// ("developer" -> "Developer", "obsidian plugins" -> "obsidian-plugins");
-/// what is not there is written as spoken, in lowercase. "the slash
+/// what is not there is written as spoken, in lowercase. "forward slash"
+/// is "slash" between two words: "read forward slash write" -> "read/write". "the slash
 /// command" and "a forward slash" stay prose; "and slash or" is "and/or".
 enum Paths {
     /// The names in a folder, or nil when it cannot be read.
@@ -83,7 +84,17 @@ enum Paths {
     }
 
     private static func line(_ line: String, home: String, list: Lister) -> String {
-        let t = tokens(line)
+        var t = tokens(line)
+        // "read forward slash write": "forward slash" is the separator,
+        // between two words; "a forward slash" stays the noun.
+        var k = 1
+        while k + 2 < t.count {
+            if t[k].word == "forward", t[k].lead.isEmpty, t[k].trail.isEmpty, t[k + 1].word == "slash",
+               t[k - 1].trail.isEmpty, t[k - 1].plain, !notBefore.contains(t[k - 1].word) {
+                t.remove(at: k)
+            }
+            k += 1
+        }
         guard t.contains(where: { $0.word == "slash" }) else { return line }
         var out: [String] = []
         var i = 0
