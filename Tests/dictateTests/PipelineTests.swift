@@ -24,6 +24,8 @@ struct PipelineTests {
         ("Keep \u{E010}0\u{E011} and \"slash\".", "Keep \u{E010}0\u{E011} and \"slash\"."),
         ("`std` double colon `vector`", "`std`::`vector`"),
         ("She said, quote, stop, unquote. Also, quote, go, unquote.", "She said, \"stop.\" Also, \"go\"."),
+        ("Step two colon three eggs.", "Step two: three eggs."),
+        ("The ratio is twenty-one colon three.", "The ratio is twenty-one colon three."),
         // A quoted path is still a path.
         ("Open quote home slash developer unquote.", "\"~/Developer\"."),
     ])

@@ -8,7 +8,7 @@ import Foundation
 enum Punctuation {
     private static let determiners = "a|an|the|this|that|my|your|his|her|our|their|one|each|every|no|double|any"
     /// After "colon", words that make it the noun: "colon cancer", "colon notation".
-    private static let nounsAfter = "cancer|cleanse|polyps?|health|surgery|anatomy|notation|syntax|usage|character|characters|key|symbol|sign|separator|operator|delimited|separated"
+    private static let nounsAfter = "cancer|cleanse|polyps?|health|surgery|anatomy|notation|syntax|separator|operator|delimited|separated"
     private static let pattern = try! NSRegularExpression(
         // A digit after is only looked at, so "1 colon 2 colon 3" chains.
         pattern: #"(\d)?[ ]?[,.]?[ ]?(?<!\b(?:"# + determiners + #") )(?<![\w-])(?<!\bsemi[ -])\b(semi[ -]?colon|colon)\b(?!s\b)(?![ ](?:"# + nounsAfter + #")\b)[,.]?(?:[ ](?=(\d)))?"#,
@@ -44,6 +44,14 @@ enum Punctuation {
         let ns = text as NSString
         var marks: [(NSRange, String)] = []
         for m in ratio.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            // Only after "ratio", or on along a chain: "Step two colon three eggs" is a label.
+            let before = ns.substring(to: m.range.location).lowercased().split(separator: " ").suffix(4)
+            guard before.contains(where: { $0.hasPrefix("ratio") }) || before.last?.hasPrefix("colon") == true else { continue }
+            // Not part of a bigger number: "twenty-one colon three", "three colon one hundred".
+            let end = m.range(at: 3).location + m.range(at: 3).length
+            let after = ns.substring(from: end).lowercased()
+            if ns.substring(to: m.range.location).hasSuffix("-") || after.hasPrefix("-")
+                || after.hasPrefix(" hundred") || after.hasPrefix(" thousand") { continue }
             for g in [1, 3] {
                 let r = m.range(at: g)
                 if let n = Units.value(ns.substring(with: r)), !marks.contains(where: { $0.0 == r }) {
