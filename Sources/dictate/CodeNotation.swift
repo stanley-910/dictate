@@ -602,6 +602,9 @@ enum CodeNotation {
         "braces", "quotes", "matter", "mean", "means", "here", "there", "too", "instead", "versus", "vs",
         "kind", "kinds", "sort", "sorts", "type", "types", "style", "thing", "things", "stuff", "etc",
     ]
+    /// Words that close an "open paren": "close paren", "end paren", and
+    /// "and paren", as the model often hears "end".
+    static let closeWords: Set<String> = ["close", "end", "and"]
     /// Verbs before a bare "parentheses" that make it their object: "I
     /// find parentheses useful", "handle parentheses well".
     static let parenVerbs: Set<String> = [
@@ -652,15 +655,22 @@ enum CodeNotation {
                     continue
                 }
             }
-            if !inSpan, bare(w) == "open", w.last?.isLetter == true, i + 1 < words.count,
-               let open = Expression.groups[bare(words[i + 1])] ?? (bare(words[i + 1]) == "brace" ? "{" : nil),
+            // "open paren", or a bare "paren" when the model drops the "open".
+            // Only with the model's pause comma: "medullary, paren, SAM, end paren".
+            let paused = w.hasSuffix(",") || out.last?.hasSuffix(",") == true
+            let opener = bare(w) == "open" && w.last?.isLetter == true ? 2
+                : paused && ["paren", "bracket"].contains(bare(w)) ? 1 : 0
+            if !inSpan, opener > 0, i + opener - 1 < words.count,
+               let open = Expression.groups[bare(words[i + opener - 1])] ?? (bare(words[i + opener - 1]) == "brace" ? "{" : nil),
                out.last.map({ $0.last?.isLetter != true || !symbolNouns.contains($0.lowercased()) }) ?? true {
                 let close = open == "(" ? ")" : open == "[" ? "]" : "}"
-                var j = i + 2
-                while j + 1 < words.count, j < i + 18, bare(words[j]) != "open" {
+                var j = i + opener
+                while j + 1 < words.count, j < i + 16 + opener, bare(words[j]) != "open" {
                     let kind = bare(words[j + 1])
-                    if bare(words[j]) == "close", (Expression.groups[kind] ?? (kind == "brace" ? "{" : nil)) == open, j > i + 2 {
-                        var inner = words[(i + 2)..<j].joined(separator: " ")
+                    // "close paren", "end paren", or "and paren" as the model hears "end".
+                    if closeWords.contains(bare(words[j])), words[j].last?.isLetter == true,
+                       (Expression.groups[kind] ?? (kind == "brace" ? "{" : nil)) == open, j > i + opener {
+                        var inner = words[(i + opener)..<j].joined(separator: " ")
                         var trail = String(words[j + 1].drop { $0.isLetter })
                         // The model's commas for the pauses either side,
                         // "identical, open paren, monozygotic, close paren,
