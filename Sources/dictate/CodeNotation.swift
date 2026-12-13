@@ -602,6 +602,17 @@ enum CodeNotation {
         "braces", "quotes", "matter", "mean", "means", "here", "there", "too", "instead", "versus", "vs",
         "kind", "kinds", "sort", "sorts", "type", "types", "style", "thing", "things", "stuff", "etc",
     ]
+    /// Verbs before a bare "parentheses" that make it their object: "I
+    /// find parentheses useful", "handle parentheses well".
+    static let parenVerbs: Set<String> = [
+        "find", "finds", "found", "handle", "handles", "handled", "remove", "removes", "removed", "delete",
+        "deletes", "deleted", "drop", "drops", "need", "needs", "want", "wants", "like", "likes", "love",
+        "loves", "hate", "hates", "avoid", "avoids", "prefer", "prefers", "keep", "keeps", "see", "sees",
+        "saw", "check", "checks", "count", "counts", "close", "closes", "open", "opens", "skip", "skips",
+        "ignore", "ignores", "strip", "strips", "escape", "escapes", "parse", "parses", "support", "supports",
+        "allow", "allows", "get", "gets", "got", "has", "have", "had", "add", "adds", "added", "about",
+        "for", "to", "from", "in", "on", "by", "into", "between",
+    ]
     /// Words after "double colon" that are not a name: "double colon syntax".
     static let symbolEnds: Set<String> = ["syntax", "notation", "operator", "operators", "separator", "here", "there", "instead"]
 
@@ -668,13 +679,21 @@ enum CodeNotation {
             }
             // "satisfied parentheses met" -> "satisfied (met)": a bare
             // "parentheses" between two words wraps the next word.
-            if !inSpan, parenWords.contains(w.lowercased()), i + 1 < words.count, let left = out.last,
+            // "Short, parentheses, blue ones": a pause comma after it goes with it.
+            let parenComma = w.hasSuffix(",")
+            if !inSpan, parenWords.contains(String(w.lowercased().dropLast(parenComma ? 1 : 0))),
+               i + 1 < words.count, let left = out.last,
                left.last?.isLetter == true || left.hasSuffix(","), left.count > 1,
-               !symbolNouns.contains(bare(left)), !parenNouns.contains(bare(left)) {
+               !symbolNouns.contains(bare(left)), !parenNouns.contains(bare(left)),
+               !parenVerbs.contains(bare(left)),
+               // "Removing parentheses changes it": the object of a verb.
+               !(bare(left).hasSuffix("ing") && left.last?.isLetter == true) {
                 let next = words[i + 1]
                 let core = String(next.prefix { $0.isLetter || $0.isNumber || $0 == "'" || $0 == "-" })
                 if let first = core.first, first.isLetter, !identifierStops.contains(core.lowercased()),
                    !parenNouns.contains(core.lowercased()), bare(next) != "close", bare(next) != "open",
+                   // "handle parentheses correctly".
+                   !(core.lowercased().hasSuffix("ly") && core.count > 4),
                    // "parentheses kind of thing", "parentheses style of".
                    i + 2 >= words.count || bare(words[i + 2]) != "of" || next.last?.isLetter != true {
                     var trail = String(next.dropFirst(core.count))
