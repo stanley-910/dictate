@@ -39,6 +39,7 @@ struct LayoutTests {
         ("Bullet dopamine.", "- Dopamine"),
         ("Bullet point, the amygdala responds to threat.", "- The amygdala responds to threat"),
         ("Next bullet serotonin.", "- Serotonin"),
+        ("Bullets: Psychological: Low self-esteem.", "- Psychological: Low self-esteem"),
     ])
     func converts(_ said: String, _ typed: String) {
         #expect(Layout.apply(said) == typed)
@@ -66,6 +67,8 @@ struct LayoutTests {
         "Bullet points are useful.",
         "Bullet proof glass stops it.",
         "I think it has to be onto another line that is like a bullet point.",
+        "Bullets are cheap.",
+        "Those bullets: lead and steel.",
     ])
     func leavesProse(_ said: String) {
         #expect(Layout.apply(said) == said)

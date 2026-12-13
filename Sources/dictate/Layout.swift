@@ -111,6 +111,9 @@ enum Layout {
         var t: Trigger?
         if at(0) == "bullet" {
             t = Trigger(kind: .bullet, start: i, length: 1)
+        } else if i == 0, at(0) == "bullets", let p = words[0].last, ",:.".contains(p) {
+            // The model hears a lone "bullet" as "Bullets:" when it opens the dictation.
+            t = Trigger(kind: .bullet, start: i, length: 1)
         } else if at(0) == "new" || at(0) == "next", at(1) == "bullet", clean(2) {
             t = Trigger(kind: .bullet, start: i, length: 2)
         } else if at(0) == "new", at(1) == "line", clean(2) {
