@@ -29,6 +29,11 @@ struct UnitsTests {
         ("A rate of two point five percent.", "A rate of 2.5%."),
         ("Zero percent interest, 40 per cent off.", "0% interest, 40% off."),
         ("Up 7percent.", "Up 7%."),
+        ("Between five and ten percent.", "Between 5 and 10%."),
+        ("From twenty to thirty percent.", "From 20 to 30%."),
+        ("One or two percent.", "1 or 2%."),
+        ("Two hundred and five percent.", "205%."),
+        ("Ten and five percent of the rest.", "10 and 5% of the rest."),
     ])
     func percents(_ said: String, _ typed: String) {
         #expect(Units.apply(said) == typed)

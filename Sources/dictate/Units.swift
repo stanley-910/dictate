@@ -45,7 +45,8 @@ enum Units {
 
     private static let percent: NSRegularExpression = {
         let word = (ones + tens.filter { !$0.isEmpty } + ["hundred", "thousand"]).joined(separator: "|")
-        let spelled = "(?:(?:" + word + ")(?:(?:[ -]|[ ]and[ ])(?:" + word + "))*|a[ ](?:hundred|thousand))"
+        // "and" only after hundred or thousand: "five and ten percent" is a range, not 15.
+        let spelled = "(?:(?:" + word + ")(?:(?:[ -]|(?<=hundred|thousand)[ ]and[ ])(?:" + word + "))*|a[ ](?:hundred|thousand))"
         let digits = #"\d+(?:[.,]\d+)*"#
         return try! NSRegularExpression(
             pattern: #"\b(?:("# + digits + ")|(" + spelled + #")(?:[ ]point[ ]("# + spelled + "))?)" + #"[ ]?(?:per[ ]?cent)\b"#,
@@ -73,6 +74,24 @@ enum Units {
                 }
             }
             out.replaceCharacters(in: m.range, with: number + "%")
+        }
+        return ranges(out as String)
+    }
+
+    private static let range: NSRegularExpression = {
+        let word = (ones + tens.filter { !$0.isEmpty } + ["hundred"]).joined(separator: "|")
+        return try! NSRegularExpression(
+            pattern: #"\b((?:"# + word + ")(?:[ -](?:" + word + #"))*)( (?:and|to|or) \d+(?:\.\d+)?%)"#,
+            options: [.caseInsensitive])
+    }()
+
+    /// The first number of a percent range: "five and 10%" -> "5 and 10%".
+    private static func ranges(_ text: String) -> String {
+        let ns = text as NSString
+        let out = NSMutableString(string: text)
+        for m in range.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
+            guard let n = value(ns.substring(with: m.range(at: 1))) else { continue }
+            out.replaceCharacters(in: m.range(at: 1), with: String(n))
         }
         return out as String
     }
