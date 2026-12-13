@@ -14,6 +14,9 @@ struct PunctuationTests {
         ("Meet at 10 colon 30 tomorrow.", "Meet at 10:30 tomorrow."),
         ("There are 3 colon the plan, the budget and the team.", "There are 3: the plan, the budget and the team."),
         ("It works semi-colon however it is slow.", "It works; however it is slow."),
+        ("The ratio is three colon one.", "The ratio is 3:1."),
+        ("The ratio is 1 colon 2 colon 3.", "The ratio is 1:2:3."),
+        ("Mix one colon two colon three.", "Mix 1:2:3."),
     ])
     func marked(_ said: String, _ typed: String) {
         #expect(Punctuation.apply(said) == typed)
@@ -27,6 +30,10 @@ struct PunctuationTests {
         "She checked her colon health.",
         "Semicolons are rare in prose.",
         "Colonial history and colonels.",
+        "Add a semi colon at the end.",
+        "Use colon notation.",
+        "Explain semicolon usage.",
+        "We discussed colon anatomy.",
     ])
     func leftAsSaid(_ said: String) {
         #expect(Punctuation.apply(said) == said)
