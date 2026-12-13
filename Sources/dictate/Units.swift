@@ -2,7 +2,7 @@ import Foundation
 
 /// Units a technical writer abbreviates, after a number: "5 megabytes" ->
 /// "5 MB", "200 milliseconds" -> "200 ms", "100 megabits per second" ->
-/// "100 Mbps", "3 gigahertz" -> "3 GHz". Seconds, minutes, hours, bytes and
+/// "100 Mbps", "3 gigahertz" -> "3 GHz", spelled too: "five milliseconds" -> "5 ms". Seconds, minutes, hours, bytes and
 /// bits stay words ("wait 5 minutes"), and so does a unit with no number
 /// before it ("a few megabytes"). What the model abbreviates itself gets a
 /// space: "4MB" -> "4 MB". A percent after a number, spelled or not, is the
@@ -43,10 +43,14 @@ enum Units {
         return total + current
     }
 
-    private static let percent: NSRegularExpression = {
+    /// A number in words: "twenty five", "one hundred and fifty", "a hundred".
+    /// "and" only after hundred or thousand: "five and ten" is a range, not 15.
+    private static let spelled: String = {
         let word = (ones + tens.filter { !$0.isEmpty } + ["hundred", "thousand"]).joined(separator: "|")
-        // "and" only after hundred or thousand: "five and ten percent" is a range, not 15.
-        let spelled = "(?:(?:" + word + ")(?:(?:[ -]|(?<=hundred|thousand)[ ]and[ ])(?:" + word + "))*|a[ ](?:hundred|thousand))"
+        return "(?:(?:" + word + ")(?:(?:[ -]|(?<=hundred|thousand)[ ]and[ ])(?:" + word + "))*|a[ ](?:hundred|thousand))"
+    }()
+
+    private static let percent: NSRegularExpression = {
         let digits = #"\d+(?:[.,]\d+)*"#
         return try! NSRegularExpression(
             pattern: #"\b(?:("# + digits + ")|(" + spelled + #")(?:[ ]point[ ]("# + spelled + "))?)" + #"[ ]?(?:per[ ]?cent)\b"#,
@@ -96,8 +100,25 @@ enum Units {
         return out as String
     }
 
+    /// A spelled number before a unit word, in digits: "five milliseconds" -> "5 milliseconds".
+    private static let spelledUnit: NSRegularExpression = {
+        let words = Set((spoken + rates).map(\.0)).sorted { $0.count > $1.count }.joined(separator: "|")
+        return try! NSRegularExpression(pattern: #"\b("# + spelled + #")(?=[ -](?:"# + words + #")s?\b)"#,
+                                        options: [.caseInsensitive])
+    }()
+
+    private static func spelledNumbers(_ text: String) -> String {
+        let ns = text as NSString
+        let out = NSMutableString(string: text)
+        for m in spelledUnit.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
+            guard let n = value(ns.substring(with: m.range(at: 1))) else { continue }
+            out.replaceCharacters(in: m.range(at: 1), with: String(n))
+        }
+        return out as String
+    }
+
     static func apply(_ text: String) -> String {
-        var out = percents(text)
+        var out = spelledNumbers(percents(text))
         for (word, unit) in rates {
             out = out.replacingOccurrences(of: #"(?i)\b"# + number + #"[ -]"# + word + #"s? per second\b"#,
                                            with: "$1 " + unit, options: .regularExpression)

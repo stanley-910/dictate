@@ -14,6 +14,10 @@ struct UnitsTests {
         ("a 5-megabyte file", "a 5 MB file"),
         ("1,500 milliseconds", "1,500 ms"),
         ("5KB/s", "5 KB/s"),
+        ("Latency is five milliseconds.", "Latency is 5 ms."),
+        ("It takes a hundred milliseconds.", "It takes 100 ms."),
+        ("Two hundred and fifty megabytes per second.", "250 MB/s."),
+        ("a twenty-five megabyte file", "a 25 MB file"),
     ])
     func converts(_ said: String, _ typed: String) {
         #expect(Units.apply(said) == typed)
