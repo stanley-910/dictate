@@ -689,6 +689,15 @@ enum CodeNotation {
                         // twins" -> "identical (monozygotic) twins".
                         while inner.last == "," { inner.removeLast() }
                         Delimiters.settlePauses(&out, trail: &trail, next: words.bare(j + m))
+                        // The model ends the sentence before "Open paren": a
+                        // lowercase aside belongs to it, "differences. (in
+                        // kind)." -> "differences (in kind)."
+                        if let last = out.last, last.count > 2, last.hasSuffix("."), !last.dropLast().contains("."),
+                           last.dropLast().last?.isLetter == true, inner.first?.isLowercase == true,
+                           trail.isEmpty || trail.first.map({ ".?!".contains($0) }) == true {
+                            out[out.count - 1].removeLast()
+                            if trail.isEmpty { trail = "." }
+                        }
                         out.append(open + inner + close + trail)
                         i = j + m
                         continue scan

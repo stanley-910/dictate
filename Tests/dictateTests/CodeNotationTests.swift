@@ -205,6 +205,12 @@ struct SymbolTests {
         ("Open square bracket draft close square bracket.", "[draft]."),
         ("Also, open paren, helpful, close paren, for me.", "Also, (helpful) for me."),
         ("Dogs, open paren, mostly, close paren, bark.", "Dogs (mostly) bark."),
+        // From the history: the model's period before "Open paren".
+        ("Types stress qualitative differences. Open paren, differences in kind, close paren.",
+         "Types stress qualitative differences (differences in kind)."),
+        ("Types differ. Open paren, in kind, close paren. Traits differ.", "Types differ (in kind). Traits differ."),
+        ("It works. Open paren, See below, close paren.", "It works. (See below)."),
+        ("Ask the U.S. open paren, mostly, close paren.", "Ask the U.S. (mostly)."),
         ("It works, open paren, mostly, close paren, but slowly.", "It works (mostly), but slowly."),
         ("Open bracket draft end bracket.", "[draft]."),
         ("Open curly brace x end curly brace", "{x}"),
