@@ -592,6 +592,16 @@ enum CodeNotation {
         "extra", "single", "triple", "use", "uses", "write", "writes", "type", "types", "add", "put",
         "with", "without", "like", "say", "says", "of", "or", "and", "is", "are",
     ]
+    /// "parentheses" as the model writes it, with nothing attached.
+    static let parenWords: Set<String> = ["parentheses", "parenthesis"]
+    /// Words either side of a bare "parentheses" that make it the noun:
+    /// "insert parentheses or brackets", "balanced parentheses matter".
+    static let parenNouns: Set<String> = [
+        "insert", "inserting", "inserts", "balanced", "matching", "nested", "empty", "round", "square",
+        "curly", "surround", "surrounding", "wrap", "wrapping", "around", "inside", "within", "brackets",
+        "braces", "quotes", "matter", "mean", "means", "here", "there", "too", "instead", "versus", "vs",
+        "kind", "kinds", "sort", "sorts", "type", "types", "style", "thing", "things", "stuff", "etc",
+    ]
     /// Words after "double colon" that are not a name: "double colon syntax".
     static let symbolEnds: Set<String> = ["syntax", "notation", "operator", "operators", "separator", "here", "there", "instead"]
 
@@ -654,6 +664,28 @@ enum CodeNotation {
                         continue scan
                     }
                     j += 1
+                }
+            }
+            // "satisfied parentheses met" -> "satisfied (met)": a bare
+            // "parentheses" between two words wraps the next word.
+            if !inSpan, parenWords.contains(w.lowercased()), i + 1 < words.count, let left = out.last,
+               left.last?.isLetter == true || left.hasSuffix(","), left.count > 1,
+               !symbolNouns.contains(bare(left)), !parenNouns.contains(bare(left)) {
+                let next = words[i + 1]
+                let core = String(next.prefix { $0.isLetter || $0.isNumber || $0 == "'" || $0 == "-" })
+                if let first = core.first, first.isLetter, !identifierStops.contains(core.lowercased()),
+                   !parenNouns.contains(core.lowercased()), bare(next) != "close", bare(next) != "open",
+                   // "parentheses kind of thing", "parentheses style of".
+                   i + 2 >= words.count || bare(words[i + 2]) != "of" || next.last?.isLetter != true {
+                    var trail = String(next.dropFirst(core.count))
+                    // The model's pause commas either side.
+                    if left.hasSuffix(",") {
+                        out[out.count - 1].removeLast()
+                        if trail.hasPrefix(",") { trail.removeFirst() }
+                    }
+                    out.append("(" + core + ")" + trail)
+                    i += 2
+                    continue
                 }
             }
             if w.filter({ $0 == "`" }).count % 2 == 1 { inSpan.toggle() }
