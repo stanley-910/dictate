@@ -805,6 +805,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Paster.copy(text)
             playSound(config.soundPack.stop)
             log("copied recording \(take.id)")
+            recordingsWindow?.reload()
         case (_, .failure(let error)):
             log("transcribe failed: \(error)")
             beep()
@@ -854,6 +855,9 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recentMenu.delegate = self
         recentItem.submenu = recentMenu
         menu.addItem(recentItem)
+        let inspector = NSMenuItem(title: "Recordings…", action: #selector(showRecordingsWindow), keyEquivalent: "r")
+        inspector.target = self
+        menu.addItem(inspector)
         menu.addItem(NSMenuItem.separator())
         let copyPath = NSMenuItem(title: "Copy Config Path", action: #selector(copyConfigPath), keyEquivalent: "")
         copyPath.target = self
@@ -966,6 +970,24 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showDictionary() {
         dictionaryWindow.show()
+    }
+
+    /// Recent recordings with their text, playback and Teach Dictate.
+    private var recordingsWindow: RecordingsWindow?
+
+    @objc private func showRecordingsWindow() {
+        if recordingsWindow == nil {
+            recordingsWindow = RecordingsWindow(
+                config: { [weak self] in self?.config ?? Config() },
+                retry: { [weak self] take in self?.retranscribe(take) },
+                paste: { [weak self] text in
+                    // Paste only: never a Return, whatever is held.
+                    guard let self else { return }
+                    Paster.paste([.text(text)], restoreClipboard: self.config.restoreClipboard,
+                                 restoreAfter: self.config.restoreClipboardAfterSeconds)
+                })
+        }
+        recordingsWindow?.show()
     }
 
     private func setIcon(_ glyph: String, color: NSColor = .labelColor) {

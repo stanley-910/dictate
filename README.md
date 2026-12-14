@@ -170,6 +170,22 @@ security delete-identity -c dictate-dev                                 # if you
   Menu bar > Copy Last Transcript copies the text again; Transcribe Last
   Recording decodes the audio again and copies the result; Recent Recordings
   copies an older one's text (hold Option to decode it again). 0 keeps none.
+- Menu bar > Recordings… (Cmd-R while the menu is open) opens a window
+  with the kept recordings. For the one picked it shows Original (the
+  model's own words, from the history; "History off" or "Not in history"
+  when there is none) and Formatted (after the rules), which you can edit
+  and Save to its `.txt`. It plays the audio, and Copy, Paste (back into
+  the app you came from; it never sends), Retry (decode again; the text is
+  also copied) and Teach act on it.
+- Teach: select the words that came out wrong in Formatted, then type how
+  they should be spelled. Nothing is learned on its own: Teach shows the
+  one edit it would make, a `dictionary` term when fuzzy matching would
+  catch the selection, otherwise a `replacements` entry, and how many of
+  your last 200 dictations in the history it would change, with a few
+  before and after. Save writes only that key of the config file (other
+  keys and a symlink are kept; a file that does not parse is refused). With
+  `history` off the preview covers only that recording. The words checked
+  never go to the log.
 - `history` (default true) appends a line to
   `~/.local/state/dictate/history.jsonl` (owner-readable only) for each
   dictation delivered: `raw` (the model's text), `text` (after the text
