@@ -86,6 +86,22 @@ enum Silence {
         return max(minimumRMS, room * overFloor)
     }
 
+    /// Seconds of quiet at the end of `pcm`: from the last three frames in a
+    /// row above the clip's threshold to its end. The whole clip when it
+    /// holds no such run. For the stop timing line: how long the speaker had
+    /// already been silent when the stop key came.
+    static func quietAtEnd(_ pcm: [Float], rate: Int) -> Double {
+        let frame = max(1, Int(frameSeconds * Double(rate)))
+        let levels = levels(pcm[...], frame: frame)
+        let threshold = threshold(levels[...])
+        var run = 0
+        for i in levels.indices.reversed() {
+            run = levels[i] > threshold ? run + 1 : 0
+            if run == 3 { return Double(pcm.count - (i + 3) * frame) / Double(rate) }
+        }
+        return Double(pcm.count) / Double(rate)
+    }
+
     /// How many frames `squeeze` keeps of audio heard so far, one frame at a
     /// time. A quiet run still open counts as `squeeze` would count it if
     /// the audio ended there, so the count never depends on what comes next.

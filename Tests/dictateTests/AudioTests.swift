@@ -19,6 +19,17 @@ struct AudioTests {
         return (0..<Int(seconds * Double(rate))).map { _ in Float.random(in: -amplitude...amplitude, using: &g) }
     }
 
+    /// The quiet at the end runs from the last speech to the end of the clip.
+    @Test func quietAtEndMeasuresFromTheLastSpeech() {
+        let room = Self.noise(1, amplitude: 0.001)
+        let speech = Self.tone(1, amplitude: 0.2)
+        #expect(abs(Silence.quietAtEnd(room + speech + Self.noise(0.6, amplitude: 0.001), rate: Self.rate) - 0.6) <= 0.04)
+        #expect(Silence.quietAtEnd(room + speech, rate: Self.rate) <= 0.02)
+        // Nothing above the room: all of it is quiet.
+        #expect(Silence.quietAtEnd([Float](repeating: 0, count: 2 * Self.rate), rate: Self.rate) == 2)
+        #expect(Silence.quietAtEnd([], rate: Self.rate) == 0)
+    }
+
     @Test func silenceHasNoSpeech() {
         #expect(Silence.speechSeconds([Float](repeating: 0, count: 3 * Self.rate), rate: Self.rate) == 0)
     }

@@ -49,6 +49,8 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var decoded: Date?
         var onMain: Date?
         var micReadyMs: Int?
+        /// How long the take had been quiet when the stop key came.
+        var quietMs: Int?
         var cold: Bool?
         init(key: Date) { self.key = key }
 
@@ -66,6 +68,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             var tail: [String] = []
             if let cold { tail.append(cold ? "model cold" : "model warm") }
             if let micReadyMs { tail.append("mic ready \(micReadyMs) ms after the start key") }
+            if let quietMs { tail.append("quiet \(quietMs) ms before the stop key") }
             return "stop key to \(what), ms: " + parts.filter { !$0.isEmpty }.joined(separator: ", ")
                 + (tail.isEmpty ? "" : "; " + tail.joined(separator: ", "))
         }
@@ -568,6 +571,8 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             timing.decoded = Date()
             if case .success(let t) = result { timing.cold = t.cold }
+            // After the decode, so measuring it never holds the text up.
+            timing.quietMs = Int(Silence.quietAtEnd(pcm, rate: Int(Recorder.targetRate)) * 1000)
             DispatchQueue.main.async {
                 // The delivery logs the timings once the text has actually landed.
                 timing.onMain = Date()
