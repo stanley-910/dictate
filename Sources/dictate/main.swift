@@ -45,6 +45,14 @@ case "fix":
     let config = Config.load()
     let input = args.count > 1 ? args[1...].joined(separator: " ") : String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) ?? ""
     print(config.postProcess(input.trimmingCharacters(in: .newlines)))
+case "config" where args.dropFirst().first == "set":
+    // dictate config set KEY VALUE: one key, checked before it is written.
+    guard args.count >= 4 else { fail("usage: dictate config set KEY VALUE") }
+    do {
+        try Setup.set(args[2], to: Setup.value(args[3...].joined(separator: " ")))
+        print("\(args[2]) set in \(Config.path.path)")
+    } catch { fail("\(error)") }
+
 case "config":
     print(Config.path.path)
     if let data = try? JSONEncoder().encode(Config.load()), let s = String(data: data, encoding: .utf8) { print(s) }
@@ -58,6 +66,19 @@ case "mics":
         if d.uid == picked { marks.append("selected") }
         print("\(d.name)\(marks.isEmpty ? "" : "  [\(marks.joined(separator: ", "))]")\n    uid: \(d.uid)")
     }
+
+case "model":
+    Setup.model(args.dropFirst().first)
+
+case "doctor":
+    Setup.doctor()
+
+case "setup":
+    // Runs the guided installer again from the checkout it was installed from.
+    Setup.runScript("setup.sh", Array(args.dropFirst()))
+
+case "uninstall":
+    Setup.runScript("uninstall.sh", Array(args.dropFirst()))
 
 case "version":
     print("dictate 0.1.0, transcribe.cpp \(Transcribe.version())")
@@ -73,7 +94,13 @@ case "help", "-h", "--help":
     print("""
     dictate                 run the hotkey daemon
     dictate transcribe FILE transcribe a WAV file (any rate; converted to 16 kHz mono)
+    dictate setup           run the guided installer again (model, hotkey, update)
+    dictate uninstall       remove dictate, asking about models, settings and recordings
+    dictate doctor          check model, permissions, daemon and microphone
+    dictate model [PATH]    load a GGUF (default: the configured one) and say what it is
     dictate config          print config path and effective config
+    dictate config set KEY VALUE
+                            set one config key (VALUE is JSON or plain text)
     dictate listen          record until speech ends, print the transcript
             [--silence-ms 2000] [--nothing-ms 8000] [--limit-ms 60000] [--levels]
             SIGUSR1 stops it and transcribes what was said; stderr says

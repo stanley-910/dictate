@@ -613,7 +613,7 @@ enum DictateError: Error, CustomStringConvertible {
 
     var description: String {
         switch self {
-        case .modelMissing(let p): return "model not found at \(p); run scripts/fetch-model.sh"
+        case .modelMissing(let p): return "model not found at \(p); run: dictate setup"
         case .notLoaded: return "model not loaded"
         case .audio(let m): return "audio: \(m)"
         }

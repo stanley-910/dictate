@@ -241,6 +241,9 @@ struct Config: Codable {
 
     init() {}
 
+    /// Whether `name` is a key of the config file.
+    static func isKey(_ name: String) -> Bool { CodingKeys(stringValue: name) != nil }
+
     /// Missing keys fall back to defaults so old configs survive new fields.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)

@@ -12,36 +12,70 @@ account, no settings UI. Configuration lives in `~/.config/dictate/config.json`
 
 ## Quick start
 
-### Requirements
-
-- macOS 14 (Sonoma) or later.
-- An Apple Silicon Mac. Inference runs on Metal; the prebuilt library is
-  universal, but only Apple Silicon has been tried.
-- Swift 6.0 or later: Xcode 16+ or the matching Command Line Tools.
-- About 2.5 GB of disk for the default Q8_0 model (1.6 GB for Q4_K_M).
-- Network access for the two fetch scripts only; after that it runs offline.
-  `curl`, `shasum` and `openssl` from the base system are enough.
-
 ### Install
 
 ```sh
-git clone https://github.com/stanley-910/dictate.git && cd dictate
+curl -fsSL https://raw.githubusercontent.com/stanley-910/dictate/main/install.sh | sh
+```
+
+That is the only command. The installer checks the Mac, installs Apple's
+Command Line Tools if they are missing (a macOS window asks), downloads the
+source to `~/.local/share/dictate/src`, then asks a few questions:
+
+- **Language.** Any of the 14 Cohere Transcribe knows; another language
+  gets Whisper recommended instead.
+- **Speech model.** Cohere Transcribe Q8 (2.4 GB) is what dictate is built
+  and tuned for, and the default; Q4 (1.6 GB) is recommended on 8 GB Macs.
+  "Other models" offers Parakeet TDT 0.6B v3 (fastest, European languages)
+  and Whisper large-v3-turbo (99 languages); or point it at any
+  transcribe.cpp GGUF you already have. Downloads are pinned and
+  SHA-256 checked, and resume if interrupted.
+- **Hotkey.** Control+Space, Option+Space, Right Command, Fn or your own.
+- **Start at login**, and a local **signing certificate** so macOS keeps the
+  Microphone and Accessibility permissions across updates (no Apple account;
+  macOS may ask for your login password).
+
+Then it builds and installs `~/Applications/Dictate.app`, puts the `dictate`
+command on your PATH, opens the Accessibility settings and waits while you
+allow it, and has you dictate a first sentence into the terminal to check it
+all works.
+
+Run it again, or `dictate setup`, to change the model or hotkey or to
+update; settings you did not change are kept. `dictate doctor` checks the
+model, permissions, daemon and microphone and says how to fix what is off.
+
+### Requirements
+
+- macOS 14 (Sonoma) or later on Apple Silicon. Intel Macs may build, but
+  transcription runs on the CPU and is slow.
+- 1-3 GB of disk for the model, and about 1 GB for the developer tools if
+  they are not installed.
+- Network access during install only; after that it runs offline.
+
+### Install by hand
+
+From a checkout, `./install.sh` runs the same guided setup on it. The steps
+it runs are also scripts of their own:
+
+```sh
 scripts/fetch-deps.sh          # transcribe.cpp v0.4.1 xcframework into Vendor/, SHA-256 checked
-scripts/fetch-model.sh q8      # 2.4 GB GGUF into ~/.local/share/dictate/models
+scripts/fetch-model.sh         # Cohere Q8 into ~/.local/share/dictate/models (or: q4, parakeet-v3, whisper-turbo)
 scripts/make-cert.sh           # one-time self-signed "dictate-dev" identity
 scripts/install.sh             # build dist/Dictate.app, copy to ~/Applications
 open ~/Applications/Dictate.app
 ```
 
-- `make-cert.sh` adds a code-signing certificate to your login keychain and
-  may ask for your login password. It is optional: without it the app is
-  ad-hoc signed and macOS asks for permissions again after every rebuild.
-  `DICTATE_SIGN_IDENTITY` picks a different identity name.
+- The models are listed, with pinned revisions and checksums, in
+  `scripts/models.sh`. `DICTATE_MODEL_DIR` changes the download directory;
+  `dictate config set model PATH` points dictate at a model.
 - `scripts/build-app.sh` builds and signs `dist/Dictate.app` without
   installing; `scripts/install.sh --no-build` installs what is already there.
-- `fetch-model.sh q4` gets the smaller Q4_K_M instead (no pinned checksum).
-  The default `model` path points at Q8_0, so set `model` in the config to
-  use it. `DICTATE_MODEL_DIR` changes the download directory.
+  `DICTATE_SIGN_IDENTITY` picks a different signing identity.
+- The installer runs without questions when there is no terminal or with
+  `DICTATE_YES=1`, taking the recommended answers; `DICTATE_MODEL` (a model
+  id or a path), `DICTATE_LANGUAGE`, `DICTATE_HOTKEY`, `DICTATE_LOGIN` and
+  `DICTATE_CERT` (1 or 0) override them. `DICTATE_SRC` changes where the
+  source goes.
 
 ### First launch
 
@@ -50,55 +84,15 @@ Both grants are keyed to the `dictate-dev` signature, so rebuilds keep them.
 Until Accessibility is granted the menu bar dot is dimmed; the app retries
 every 2 s, so no restart is needed. No config file is required.
 
-### Start at login (optional)
-
-`scripts/install.sh` reloads a launchd agent if one exists at
-`~/Library/LaunchAgents/cc.stanleywang.dictate.plist`. To create it:
-
-```sh
-cat > ~/Library/LaunchAgents/cc.stanleywang.dictate.plist <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>cc.stanleywang.dictate</string>
-  <key>ProgramArguments</key>
-  <array><string>$HOME/Applications/Dictate.app/Contents/MacOS/dictate</string></array>
-  <key>RunAtLoad</key><true/>
-  <key>ProcessType</key><string>Interactive</string>
-</dict>
-</plist>
-EOF
-```
-
-Service on/off:
-
-```sh
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/cc.stanleywang.dictate.plist
-launchctl bootout gui/$(id -u)/cc.stanleywang.dictate
-```
-
-### Command line
-
-The `dictate` CLI is the binary inside the bundle. To put it on your `PATH`
-(any directory on it works):
-
-```sh
-mkdir -p ~/.local/bin && ln -s ~/Applications/Dictate.app/Contents/MacOS/dictate ~/.local/bin/dictate
-```
-
 ### Uninstall
 
-Quit from the menu bar (or `launchctl bootout` as above), then:
-
 ```sh
-rm -rf ~/Applications/Dictate.app ~/Library/LaunchAgents/cc.stanleywang.dictate.plist
-rm -rf ~/.local/share/dictate ~/.config/dictate ~/.local/state/dictate  # model, config, logs
-defaults delete cc.stanleywang.dictate                                  # microphone, style and mute picks, pill position
-tccutil reset Accessibility cc.stanleywang.dictate
-tccutil reset Microphone cc.stanleywang.dictate
-security delete-identity -c dictate-dev                                 # if you ran make-cert.sh
+dictate uninstall
 ```
+
+It removes the app, its login item, the `dictate` command and its
+permissions, and asks before deleting the models, your settings, your
+recordings and history, the signing certificate and the downloaded source.
 
 ## Use
 
@@ -525,6 +519,11 @@ dictate fix "neo vim"      # apply dictionary + replacements to text
 dictate mics               # list input devices
 dictate stats              # stop-key-to-paste times; exits 1 over latencyBudgetMs
 dictate config             # config path and effective values
+dictate config set hotkey option+space   # set one key (checked before it is written)
+dictate model [file.gguf]  # load a model and say what it is and where it runs
+dictate doctor             # check config, model, permissions, daemon and microphone
+dictate setup              # the guided installer again: model, hotkey, update
+dictate uninstall          # remove dictate, asking about models, settings and recordings
 ```
 
 `dictate listen` is for other programs (Recall's spoken review): it records
@@ -566,7 +565,10 @@ Logs: `~/.local/state/dictate/dictate.log` when not started from a terminal.
 [`handy-computer/cohere-transcribe-03-2026-gguf`](https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf)
 on Hugging Face, converted from Cohere's Apache-2.0 release
 ([`CohereLabs/cohere-transcribe-03-2026`](https://huggingface.co/CohereLabs/cohere-transcribe-03-2026)).
-`fetch-model.sh` pins the revision and verifies SHA-256 for Q8_0.
+The installer pins the revision and verifies SHA-256 for every model it
+offers (`scripts/models.sh`). Other transcribe.cpp GGUFs load too (Parakeet,
+Whisper and more under [`handy-computer`](https://huggingface.co/handy-computer));
+the text rules were tuned on Cohere's output.
 
 ## License
 
