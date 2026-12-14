@@ -62,15 +62,21 @@ enum History {
     private static let queue = DispatchQueue(label: "dictate.history")
 
     static func record(_ entry: Entry) {
-        queue.async { append(entry, to: url) }
+        queue.async {
+            append(entry, to: url)
+            if let ms = entry.latencyMs { recent?.add(ms) }
+        }
     }
 
     /// Logs once when the median latency of the last `window` dictations
     /// goes over `budgetMs`, and once when it is back under. On the history queue.
-    static func checkLatency(budgetMs: Int, window: Int = 20) {
+    private static var recent: LatencyWindow?
+    static func checkLatency(budgetMs: Int) {
         guard budgetMs > 0 else { return }
         queue.async {
-            let recent = read(url).compactMap(\.latencyMs).suffix(window)
+            if recent == nil { recent = LatencyWindow(seed: read(url).compactMap(\.latencyMs)) }
+            guard let recent = recent?.values else { return }
+            let window = LatencyWindow.limit
             guard recent.count >= window / 2, let median = Latency(Array(recent))?.median else { return }
             let over = median > budgetMs
             if over != overBudget {
@@ -159,4 +165,17 @@ struct Latency: Equatable {
 
 private extension String {
     func leftPad(_ n: Int) -> String { String(repeating: " ", count: max(0, n - count)) + self }
+}
+
+/// Owned by the history queue. Seeded once after the first timed append.
+struct LatencyWindow {
+    static let limit = 20
+    private(set) var values: [Int]
+
+    init(seed: [Int]) { values = Array(seed.suffix(Self.limit)) }
+
+    mutating func add(_ ms: Int) {
+        if values.count == Self.limit { values.removeFirst() }
+        values.append(ms)
+    }
 }

@@ -95,3 +95,17 @@ struct LatencyTests {
         #expect(back.first?.app == "com.example")
     }
 }
+
+struct LatencyWindowTests {
+    @Test func rollingMedianMatchesFullHistory() {
+        for count in [0, 5, 20, 250] {
+            var all = Array(0..<count)
+            var window = LatencyWindow(seed: all)
+            for ms in (1...60).reversed() {
+                #expect(window.values == Array(all.suffix(20)))
+                window.add(ms)
+                all.append(ms)
+            }
+        }
+    }
+}
