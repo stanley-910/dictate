@@ -314,6 +314,17 @@ struct SecureInputTests {
 }
 
 struct HeldModifiersTests {
+    /// While a decode runs, the stop key's own modifier counts toward a send
+    /// only once held past the grace; any other modifier counts at once.
+    @Test func ownModifierCountsAfterTheGrace() {
+        #expect(HeldModifiers.decided(stop: .maskControl, now: .maskControl, own: .maskControl, sinceStop: 0.2, grace: 0.4) == [])
+        #expect(HeldModifiers.decided(stop: .maskControl, now: .maskControl, own: .maskControl, sinceStop: 0.4, grace: 0.4) == .maskControl)
+        #expect(HeldModifiers.decided(stop: .maskControl, now: [], own: .maskControl, sinceStop: 1, grace: 0.4) == [])
+        #expect(HeldModifiers.decided(stop: [.maskControl, .maskAlternate], now: .maskControl, own: .maskControl,
+                                      sinceStop: 0.1, grace: 0.4) == .maskAlternate)
+        #expect(HeldModifiers.decided(stop: [], now: .maskAlternate, own: .maskControl, sinceStop: 0.1, grace: 0.4) == .maskAlternate)
+    }
+
     @Test func stopKeysOwnModifierCountsOnlyIfStillHeld() {
         // control+space stopped it: control at the stop says nothing.
         #expect(HeldModifiers.forDelivery(stop: .maskControl, now: [], own: .maskControl, nextRecording: false) == [])

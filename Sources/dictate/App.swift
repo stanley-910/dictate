@@ -364,6 +364,9 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if flushWork != nil {
             flushReady()
             showState()
+        } else if state == .transcribing {
+            // A decode still running: the pill follows whether a send is coming.
+            showState()
         }
     }
 
@@ -540,6 +543,13 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let ticket = deliveries.add(.dictation(stopFlags: stopFlags, ownFlags: ownFlags, stoppedAt: Date(), target: target,
                                                       pastedByHand: ClipboardHistory.shared.takePastedByHand(), timing: timing))
+        if !ownFlags.isEmpty {
+            // The own modifier counts from the end of the grace: look again then (`sendAhead`).
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, config.ownModifierGraceSeconds) + 0.01) { [weak self] in
+                guard let self, self.state == .transcribing else { return }
+                self.showState()
+            }
+        }
         let ms = { (a: Date, b: Date) in Int(b.timeIntervalSince(a) * 1000) }
         let input = dictation.inputName
         // The decode starts before the pill and the sound: neither holds it up.
@@ -576,7 +586,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             setIcon("◐", color: .systemOrange)
             // Only a Return left to decide: say so rather than look busy.
             let onlySend = pendingSend != nil && deliveries.isEmpty && ready.isEmpty
-            indicator.mode = onlySend ? .sendArmed : .transcribing
+            indicator.mode = onlySend || sendAhead ? .sendArmed : .transcribing
         case .idle:
             if reloadPending { reloadIfChanged() }
             setIdleIcon()
@@ -588,6 +598,21 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.indicator.hide()
             }
         }
+    }
+
+    /// Whether the text that lands next is already headed for a send: its
+    /// modifier is held (the stop key's own, past the grace) and its app is
+    /// still in front. The pill says so while the decode runs, so a send
+    /// looks the same however long the decode takes. Letting go takes it back.
+    private var sendAhead: Bool {
+        guard pendingSend == nil, !recording,
+              case .dictation(let stopFlags, let own, let stoppedAt, let target, _, _)? = ready.first?.0 ?? deliveries.first,
+              let pid = target?.processIdentifier, pid == NSWorkspace.shared.frontmostApplication?.processIdentifier
+        else { return false }
+        let flags = HeldModifiers.decided(stop: stopFlags, now: currentFlags, own: own,
+                                          sinceStop: Date().timeIntervalSince(stoppedAt),
+                                          grace: max(0, config.ownModifierGraceSeconds))
+        return config.delivery(config.delivery(for: flags), for: target?.bundleIdentifier) == .send
     }
 
     private func finished(_ ticket: Int, _ result: Result<Transcript, Error>) {

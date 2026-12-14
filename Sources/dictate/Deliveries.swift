@@ -14,6 +14,8 @@ struct DeliveryQueue<Job, Output> {
     /// Recordings stopped and not yet delivered.
     var pending: Int { nextTicket - nextOut }
     var isEmpty: Bool { pending == 0 }
+    /// The oldest job not yet handed out: the one whose text lands next.
+    var first: Job? { jobs[nextOut] }
 
     /// Queues `job`; pass the ticket back to `finish` with its result.
     mutating func add(_ job: Job) -> Int {
@@ -68,6 +70,15 @@ enum HeldModifiers {
                             nextRecording: Bool) -> CGEventFlags {
         let stop = stop.subtracting(own)
         return nextRecording ? stop : stop.union(now)
+    }
+
+    /// The flags that already count toward the delivery of a dictation still
+    /// decoding: as `forDelivery`, but the stop key's own modifier counts
+    /// only once it has been held past the grace. Before that it may just be
+    /// the hand on its way off the key.
+    static func decided(stop: CGEventFlags, now: CGEventFlags, own: CGEventFlags, sinceStop: TimeInterval,
+                        grace: TimeInterval = ownGraceSeconds) -> CGEventFlags {
+        stop.subtracting(own).union(sinceStop < grace ? now.subtracting(own) : now)
     }
 
     /// Seconds to hold the delivery so a stop key's own modifier, still down,
