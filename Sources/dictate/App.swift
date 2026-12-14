@@ -35,6 +35,12 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         /// A saved recording decoded again from the menu; its text is copied.
         case saved(Recovery.Take)
     }
+    /// Counts recordings, so a double tap of Control never spans two.
+    private var takeNumber = 0
+    /// `doubleTapControlCancels`, off when a hotkey is a lone Control; for the tap's thread.
+    private var controlTapsOn = false
+    /// The text last delivered, for `pasteLastHotkey`.
+    private var lastDelivered: String?
     private var maxTimer: Timer?
     private var warnTimer: Timer?
     /// Inside `maximumWarnSeconds` of the safety stop.
@@ -147,8 +153,10 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ClipboardHistory.shared.budgetMiB = config.clipboardRichMiB
         dictation.config = config.withMenuPicks
         deliveryFlags = config.deliveryModifierFlags
+        controlTapsOn = Self.controlTapsAllowed(config, hotkeys: hotkeys)
         dictation.recorder.onLevel = config.indicator ? { [indicator] level, _ in indicator.push(level: level) } : nil
-        if config.hotkey != old.hotkey || config.holdHotkey != old.holdHotkey || config.mode != old.mode {
+        if config.hotkey != old.hotkey || config.holdHotkey != old.holdHotkey || config.mode != old.mode
+            || config.pasteLastHotkey != old.pasteLastHotkey {
             listener?.stop()
             listener = nil
             startListening()
@@ -162,8 +170,21 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startListening() {
         guard let hotkeys = parsedHotkeys() else { return }
         self.hotkeys = hotkeys
+        controlTapsOn = Self.controlTapsAllowed(config, hotkeys: hotkeys)
         let l = HotkeyListener(hotkeys: hotkeys) { [weak self] event in
             DispatchQueue.main.async { self?.handle(event) }
+        }
+        l.controlTapTake = { [weak self] in
+            // Read on the tap's thread, like `capturesEscape`.
+            guard let self, self.recording, self.controlTapsOn else { return nil }
+            return self.takeNumber
+        }
+        if let spec = config.pasteLastHotkey {
+            if let key = Hotkey.parse(spec), key.keyCode != nil, !hotkeys.contains(where: { $0.keyCode == key.keyCode && $0.modifiers == key.modifiers }) {
+                l.pasteLastKey = key
+            } else {
+                log("bad pasteLastHotkey: \(spec) (needs a key, not a lone modifier, and not the dictation hotkey)")
+            }
         }
         l.onPasteKey = { [weak self] flags in
             DispatchQueue.main.async {
@@ -220,7 +241,27 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             act(.release(clean: clean), key: i)
         case .chorded(let i):
             act(.chord, key: i)
+        case .controlDoubleTap:
+            guard recording else { return }
+            log("Control tapped twice")
+            cancel()
+        case .pasteLast:
+            pasteLast()
         }
+    }
+
+    /// The double tap needs Control free: not when a hotkey is a lone Control key.
+    static func controlTapsAllowed(_ config: Config, hotkeys: [Hotkey]) -> Bool {
+        let controls: Set<CGKeyCode> = [CGKeyCode(kVK_Control), CGKeyCode(kVK_RightControl)]
+        return config.doubleTapControlCancels && !hotkeys.contains { $0.loneModifierKeyCode.map(controls.contains) ?? false }
+    }
+
+    /// `pasteLastHotkey`: the last transcript delivered (or saved) pasted at
+    /// the cursor again, whatever modifiers are held: never sent.
+    private func pasteLast() {
+        guard let text = lastDelivered ?? Recovery.lastText, !text.isEmpty else { return beep() }
+        Paster.paste([.text(text)], restoreClipboard: config.restoreClipboard, restoreAfter: config.restoreClipboardAfterSeconds)
+        log("pasted the last transcript again")
     }
 
     /// Earlier recordings still decoding do not hold up the next one: a
@@ -259,6 +300,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let ms = Int(Date().timeIntervalSince(t0) * 1000)
         if ms >= 100 { log("recording took \(ms) ms to start") }
+        takeNumber += 1
         recording = true
         _ = ClipboardHistory.shared.takePastedByHand()
         setIcon("●", color: .systemRed)
@@ -504,6 +546,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if text.isEmpty { return }
                 if config.trailingSpace { text += " " }
                 Paster.copy(text)
+                lastDelivered = text
                 playSound(config.soundPack.copied)
                 log("copied: recorded for \(target?.localizedName ?? "?"), \(front?.localizedName ?? "?") is frontmost now")
                 return
@@ -529,6 +572,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if case .text(let last) = parts[parts.count - 1] { parts[parts.count - 1] = .text(last + " ") }
             }
             lastPaste = nil
+            lastDelivered = ClipboardHistory.text(parts)
             // A terminal pastes text on Cmd-V; the programs in it take an image on Ctrl-V.
             let richKey: CGEventFlags = PasteTarget.terminals.contains(front?.bundleIdentifier ?? "") ? .maskControl : .maskCommand
             switch delivery {

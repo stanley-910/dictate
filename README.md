@@ -116,6 +116,17 @@ security delete-identity -c dictate-dev                                 # if you
 - Escape while recording cancels and never reaches the frontmost app. Past
   `cancelConfirmAfterSeconds` (default 10) the first Escape only arms (dot
   turns yellow); a second within 2 s cancels. Set 0 for single-press.
+- Two quick taps of the same Control key on its own while recording also
+  cancel it, at once and however long it is (the audio is kept, as with
+  Escape). Each tap must be under 0.22 s with the second press within
+  0.32 s of the first release, and nothing else in between: no other key
+  (Control+Space included), click or modifier, and not one tap from each
+  side. Holding Control, Control shortcuts and taps across two recordings
+  never count. `doubleTapControlCancels: false` turns it off; it is off on
+  its own when a hotkey is a lone Control key.
+- `pasteLastHotkey` (e.g. `"control+option+v"`; default none) pastes the
+  last transcript again at the cursor. It only pastes, never sends,
+  whatever modifiers are held. It needs a key, not a lone modifier.
 - Long recordings are transcribed in pieces of at most `chunkSeconds`
   (default 30), cut at the quietest moment near the end of each piece. The
   model drifts and repeats itself on a single pass much past half a minute.

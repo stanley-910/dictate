@@ -33,6 +33,14 @@ struct Config: Codable {
     /// Action per modifier held while the transcript is delivered:
     /// "paste", "copy" (clipboard only) or "send" (paste, then Return).
     var modifiers: [String: Delivery] = ["shift": .copy, "option": .send]
+    /// How long a delivery modifier that is part of the hotkey ("control"
+    /// with control+space) must stay down after the stop to count.
+    var ownModifierGraceSeconds: Double = 0.4
+    /// Two quick taps of the same Control key alone while recording cancel
+    /// it at once, like Escape (no confirmation, however long).
+    var doubleTapControlCancels: Bool = true
+    /// A hotkey that pastes the last transcript again (never sends); nil = none.
+    var pasteLastHotkey: String? = nil
     /// Put the previous clipboard back after pasting.
     var restoreClipboard: Bool = true
     /// Memory the clipboard history may hold in images and files, in MiB
@@ -247,6 +255,9 @@ struct Config: Codable {
         sounds = try c.decodeIfPresent(Bool.self, forKey: .sounds) ?? d.sounds
         soundPack = try c.decodeIfPresent(SoundPack.self, forKey: .soundPack) ?? d.soundPack
         modifiers = try c.decodeIfPresent([String: Delivery].self, forKey: .modifiers) ?? d.modifiers
+        ownModifierGraceSeconds = try c.decodeIfPresent(Double.self, forKey: .ownModifierGraceSeconds) ?? d.ownModifierGraceSeconds
+        doubleTapControlCancels = try c.decodeIfPresent(Bool.self, forKey: .doubleTapControlCancels) ?? d.doubleTapControlCancels
+        pasteLastHotkey = try c.decodeIfPresent(String.self, forKey: .pasteLastHotkey)
         clipboardRichMiB = try c.decodeIfPresent(Int.self, forKey: .clipboardRichMiB) ?? d.clipboardRichMiB
         restoreClipboard = try c.decodeIfPresent(Bool.self, forKey: .restoreClipboard) ?? d.restoreClipboard
         restoreClipboardAfterSeconds = try c.decodeIfPresent(Double.self, forKey: .restoreClipboardAfterSeconds) ?? d.restoreClipboardAfterSeconds

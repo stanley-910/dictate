@@ -69,7 +69,9 @@ final class HotkeyListener {
     /// Each carries the index into the hotkeys array. `released` is clean
     /// when nothing else was pressed meanwhile (always, for a key with a key
     /// code); `chorded` is a lone modifier's first other key or click.
-    enum Event: Equatable { case pressed(Int), released(Int, clean: Bool), chorded(Int), escape }
+    /// `controlDoubleTap`: `ControlTaps` saw two clean taps while
+    /// `controlTapTake` was watching. `pasteLast`: `pasteLastKey` went down.
+    enum Event: Equatable { case pressed(Int), released(Int, clean: Bool), chorded(Int), escape, controlDoubleTap, pasteLast }
 
     private let hotkeys: [Hotkey]
     private let handler: (Event) -> Void
@@ -92,6 +94,16 @@ final class HotkeyListener {
     private(set) var inputCount = 0
     /// The user pressed V with Command or Control held (the flags given).
     var onPasteKey: ((CGEventFlags) -> Void)?
+    /// Every modifier the user presses or lets go, with the flags after it,
+    /// on the tap's thread.
+    var onFlagsChanged: ((CGEventFlags) -> Void)?
+    /// Asked on each Control key event: the recording to watch for a double
+    /// tap, or nil to watch nothing. Read on the tap's thread.
+    var controlTapTake: () -> Int? = { nil }
+    private var controlTaps = ControlTaps()
+    /// A key that pastes the last transcript again; swallowed.
+    var pasteLastKey: Hotkey?
+    private var pasteLastDown = false
     private var lone: [LoneModifier]
     private var keyDown: [Bool]
     private var downAt: [Date?]
@@ -100,6 +112,8 @@ final class HotkeyListener {
     private(set) var held: [TimeInterval]
     /// When the last hotkey press or release arrived at the tap.
     private(set) var lastEventAt = Date()
+    /// When the user last pressed or let go of a modifier.
+    private(set) var lastFlagsChangeAt: Date?
 
     init(hotkeys: [Hotkey], handler: @escaping (Event) -> Void) {
         self.hotkeys = hotkeys
@@ -174,6 +188,7 @@ final class HotkeyListener {
             return Unmanaged.passUnretained(event)
         }
         if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
+            controlTaps.reset()
             chord()
             inputCount += 1
             return Unmanaged.passUnretained(event)
@@ -181,6 +196,33 @@ final class HotkeyListener {
         let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
         lastFlags = event.flags
         if type == .keyDown { chord() }
+        if type == .flagsChanged {
+            lastFlagsChangeAt = Date()
+            onFlagsChanged?(event.flags)
+            if let control = ControlTaps.read(keyCode: Int(code), flags: event.flags), let take = controlTapTake() {
+                let t = event.timestamp > 0 ? Double(event.timestamp) / 1e9 : ProcessInfo.processInfo.systemUptime
+                if controlTaps.control(control.side, isDown: control.isDown, alone: control.alone, at: t, take: take) {
+                    handler(.controlDoubleTap)
+                }
+            } else {
+                controlTaps.reset()
+            }
+        } else {
+            // Any key, the hotkey and Escape included, breaks a double tap.
+            controlTaps.reset()
+        }
+
+        if let key = pasteLastKey?.keyCode, code == key, type == .keyDown || type == .keyUp {
+            if type == .keyDown, pasteLastKey?.modifiersMatch(event.flags) == true {
+                if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { handler(.pasteLast) }
+                pasteLastDown = true
+                return nil
+            }
+            if type == .keyUp, pasteLastDown {
+                pasteLastDown = false
+                return nil
+            }
+        }
 
         if code == CGKeyCode(kVK_Escape), type == .keyDown || type == .keyUp {
             guard capturesEscape() else {
