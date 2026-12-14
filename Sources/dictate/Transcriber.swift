@@ -17,6 +17,11 @@ final class Transcriber {
     private var model: Model?
     private var session: Session?
     private var loadedPath: String?
+    /// The `model` setting `loadedPath` came from. While it is the same, the
+    /// loaded model stays, even when what it resolves to changes (the default
+    /// falling back to the previous model until Transcribe 2 is downloaded),
+    /// so a model never changes between the pieces of one recording.
+    private var loadedFor: String?
     /// Whether the loaded model takes `transcriptStyle`. On `queue` only.
     private var takesStyle = false
     fileprivate let queue = DispatchQueue(label: "dictate.transcriber")
@@ -35,13 +40,13 @@ final class Transcriber {
 
     deinit { pressure?.cancel() }
 
-    /// Read at each use. A new model path drops the loaded model on `queue`,
+    /// Read at each use. A new `model` drops the loaded model on `queue`,
     /// after the work already queued, so the next load uses the new path.
     var config: Config {
         get { lock.lock(); defer { lock.unlock() }; return _config }
         set {
             lock.lock()
-            let moved = newValue.modelURL != _config.modelURL
+            let moved = newValue.model != _config.model
             _config = newValue
             lock.unlock()
             if moved { queue.async { self.unloadIfStale() } }
@@ -54,8 +59,9 @@ final class Transcriber {
     /// Loads on `queue` only. Safe to call repeatedly; a model from an old
     /// path is dropped first.
     fileprivate func load() throws {
+        let config = self.config
+        if model != nil, loadedFor == config.model { return }
         let path = config.modelURL.path
-        if model != nil, loadedPath == path { return }
         unload()
         guard FileManager.default.fileExists(atPath: path) else {
             throw DictateError.modelMissing(path)
@@ -66,6 +72,10 @@ final class Transcriber {
         model = m
         session = s
         loadedPath = path
+        loadedFor = config.model
+        if path != (config.model as NSString).expandingTildeInPath {
+            log("model: \(config.model) is not downloaded, so the previous default is used; run dictate setup to get it")
+        }
         takesStyle = m.supports(.transcriptStyle)
         if config.transcriptStyle != .default, !takesStyle {
             log("transcriptStyle \(config.transcriptStyle.rawValue) is ignored: \(m.arch) has no transcript styles")
@@ -89,13 +99,14 @@ final class Transcriber {
         session = nil
         model = nil
         loadedPath = nil
+        loadedFor = nil
         takesStyle = false
         lock.lock(); loadedFlag = false; lock.unlock()
         log("model unloaded")
     }
 
     private func unloadIfStale() {
-        if model != nil, loadedPath != config.modelURL.path { unload() }
+        if model != nil, loadedFor != config.model { unload() }
     }
 
     /// Waits for the work queued so far, then drops the model, held or not.

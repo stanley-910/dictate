@@ -55,7 +55,11 @@ case "config" where args.dropFirst().first == "set":
 
 case "config":
     print(Config.path.path)
-    if let data = try? JSONEncoder().encode(Config.load()), let s = String(data: data, encoding: .utf8) { print(s) }
+    let config = Config.load()
+    if let data = try? JSONEncoder().encode(config), let s = String(data: data, encoding: .utf8) { print(s) }
+    if config.modelURL.path != (config.model as NSString).expandingTildeInPath {
+        print("model in use: \((config.modelURL.path as NSString).abbreviatingWithTildeInPath) (\(config.model) is not downloaded)")
+    }
 
 case "mics":
     let picked = AudioDevices.selectedUID
