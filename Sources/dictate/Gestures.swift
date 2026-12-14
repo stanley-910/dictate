@@ -57,6 +57,20 @@ struct ControlTaps: Equatable {
         return false
     }
 
+    /// Whether this hotkey event leaves a toggle take that Control taps may
+    /// cancel: a lone toggle key's starting release, or a toggle key's
+    /// release that did not stop the take its press started (a tap, or a
+    /// slow press with nothing said). Never while the starting key is still
+    /// down, nor for push-to-talk (held toggle or a hold key).
+    static func arms(after event: Trigger.Event, key: Trigger.Key, state s: Trigger.State, action: Trigger.Action) -> Bool {
+        guard key.mode == .toggle, case .release = event else { return false }
+        switch action {
+        case .start: return key.lone
+        case .none: return !key.lone && s.recording && s.ownsRecording && s.pressStarted
+        case .stop, .discard: return false
+        }
+    }
+
     /// Device-dependent flag bits for each Control key (IOLLEvent.h), so a
     /// press of one while the other is down is seen.
     static let leftBit: UInt64 = 0x0000_0001
@@ -78,5 +92,26 @@ struct ControlTaps: Equatable {
         // Down: only this Control. Up: nothing left held.
         let alone = others.isEmpty && (isDown ? (left != right) : (!left && !right && !flags.contains(.maskControl)))
         return (side, isDown, alone)
+    }
+}
+
+/// The take Control taps may cancel, if any. Main arms and disarms it; the
+/// tap's thread reads it, so it sits behind a lock.
+final class ControlTapGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var take: Int?
+
+    /// Read on the tap's thread.
+    var armed: Int? { lock.withLock { take } }
+    func arm(_ take: Int) { lock.withLock { self.take = take } }
+    func disarm() { lock.withLock { take = nil } }
+    /// A double tap seen for `take` still applies (it is the armed take):
+    /// true once, disarming it. A late one for an earlier take is false.
+    func claim(_ take: Int) -> Bool {
+        lock.withLock {
+            guard self.take == take else { return false }
+            self.take = nil
+            return true
+        }
     }
 }

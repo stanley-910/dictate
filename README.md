@@ -116,9 +116,12 @@ security delete-identity -c dictate-dev                                 # if you
 - Escape while recording cancels and never reaches the frontmost app. Past
   `cancelConfirmAfterSeconds` (default 10) the first Escape only arms (dot
   turns yellow); a second within 2 s cancels. Set 0 for single-press.
-- Two quick taps of the same Control key on its own while recording also
-  cancel it, at once and however long it is (the audio is kept, as with
-  Escape). Each tap must be under 0.22 s with the second press within
+- Two quick taps of the same Control key on its own also cancel a toggle
+  recording, at once and however long it is (the audio is kept, as with
+  Escape). It works only once the key that started it is let go (a slow
+  silent press that went on recording counts), never while holding to talk
+  or with `holdHotkey`, and a late double tap never reaches the next
+  recording. Each tap must be under 0.22 s with the second press within
   0.32 s of the first release, and nothing else in between: no other key
   (Control+Space included), click or modifier, and not one tap from each
   side. Holding Control, Control shortcuts and taps across two recordings

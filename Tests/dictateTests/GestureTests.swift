@@ -104,6 +104,60 @@ struct ControlTapTests {
         #expect(!DictateApp.controlTapsAllowed(c, hotkeys: [Hotkey.parse("control+space")!]))
     }
 
+    /// Plays hotkey events through `Trigger` as the app does and returns,
+    /// after each, whether Control taps may cancel the take.
+    private func armedAfter(_ events: [(Trigger.Event, held: Double)], key: Trigger.Key, heardSpeech: Bool = true) -> [Bool] {
+        var recording = false, pressStarted = false, armed = false
+        return events.map { event, held in
+            var s = Trigger.State(recording: recording, ownsRecording: true, heldSeconds: held, pressStarted: pressStarted)
+            if case .release = event, recording, pressStarted { s.heardSpeech = heardSpeech }
+            let action = Trigger.action(event, key: key, state: s)
+            switch action {
+            case .start: recording = true; pressStarted = event == .press; armed = false
+            case .stop, .discard: recording = false; armed = false
+            case .none: break
+            }
+            if recording, ControlTaps.arms(after: event, key: key, state: s, action: action) { armed = true }
+            return armed
+        }
+    }
+
+    @Test func onlyAToggleTakeWithItsKeyLetGoArms() {
+        let toggle = Trigger.Key(mode: .toggle, holdAfterSeconds: 0.4)
+        // Tapped: not while the key is down, armed once it is let go, off when stopped.
+        #expect(armedAfter([(.press, 0), (.release(clean: true), 0.1), (.press, 0), (.release(clean: true), 0.1)], key: toggle)
+                == [false, true, false, false])
+        // Held to talk: never armed, letting go stops.
+        #expect(armedAfter([(.press, 0), (.release(clean: true), 0.8)], key: toggle) == [false, false])
+        // A slow press with nothing said became a toggle: armed.
+        #expect(armedAfter([(.press, 0), (.release(clean: true), 1.0)], key: toggle, heardSpeech: false) == [false, true])
+        // Held past the silent limit: push-to-talk after all.
+        #expect(armedAfter([(.press, 0), (.release(clean: true), 2.5)], key: toggle, heardSpeech: false) == [false, false])
+        // A lone toggle key starts on its release: armed then.
+        let lone = Trigger.Key(mode: .toggle, lone: true, holdAfterSeconds: 0.4)
+        #expect(armedAfter([(.press, 0), (.release(clean: true), 0.1), (.press, 0), (.release(clean: true), 0.1)], key: lone)
+                == [false, true, true, false])
+        // Hold mode and a holdHotkey: push-to-talk, never armed.
+        let hold = Trigger.Key(mode: .hold)
+        #expect(armedAfter([(.press, 0)], key: hold) == [false])
+        #expect(armedAfter([(.press, 0), (.release(clean: true), 3)], key: hold) == [false, false])
+        #expect(armedAfter([(.press, 0), (.release(clean: true), 0.1)], key: Trigger.Key(mode: .hold, lone: true)) == [false, false])
+    }
+
+    @Test func aLateDoubleTapCannotCancelALaterTake() {
+        let gate = ControlTapGate()
+        #expect(gate.armed == nil && !gate.claim(1))
+        gate.arm(1)
+        #expect(gate.armed == 1)
+        // Take 1 ended and take 2 armed before take 1's double tap reached main.
+        gate.disarm()
+        gate.arm(2)
+        #expect(!gate.claim(1) && gate.armed == 2)
+        #expect(gate.claim(2) && gate.armed == nil && !gate.claim(2))
+        // Take 3 still holding its key: not armed, so a stray tap does nothing.
+        #expect(!gate.claim(3))
+    }
+
     @Test func configDefaultsAndOptOut() throws {
         let d = try JSONDecoder().decode(Config.self, from: Data("{}".utf8))
         #expect(d.doubleTapControlCancels && d.ownModifierGraceSeconds == 0.4 && d.pasteLastHotkey == nil)

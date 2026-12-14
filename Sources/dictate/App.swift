@@ -17,7 +17,9 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let recentMenu = NSMenu(title: "Recent Recordings")
     private let dictionaryWindow = DictionaryWindow()
     /// Written on main; the tap's thread reads it too.
-    private var recording = false
+    private var recording = false {
+        didSet { if !recording { controlTapGate.disarm() } }
+    }
     /// Stopped recordings still decoding. A new recording can start meanwhile;
     /// their text is delivered in the order they stopped.
     private var deliveries = DeliveryQueue<Job, Result<Transcript, Error>>()
@@ -89,8 +91,10 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var modifierUpAt: Date?
     /// Counts recordings, so a double tap of Control never spans two.
     private var takeNumber = 0
-    /// `doubleTapControlCancels`, off when a hotkey is a lone Control; for the tap's thread.
+    /// `doubleTapControlCancels`, off when a hotkey is a lone Control. Main only.
     private var controlTapsOn = false
+    /// The toggle take Control taps may cancel, shared with the tap's thread.
+    private let controlTapGate = ControlTapGate()
     /// When the key that started the recording arrived.
     private var startKeyAt: Date?
     /// The text last delivered, for `pasteLastHotkey`.
@@ -250,11 +254,8 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let l = HotkeyListener(hotkeys: hotkeys) { [weak self] event in
             DispatchQueue.main.async { self?.handle(event) }
         }
-        l.controlTapTake = { [weak self] in
-            // Read on the tap's thread, like `capturesEscape`.
-            guard let self, self.recording, self.controlTapsOn else { return nil }
-            return self.takeNumber
-        }
+        // On the tap's thread: only the locked gate, never main's state.
+        l.controlTapTake = { [controlTapGate] in controlTapGate.armed }
         l.onFlagsChanged = { [weak self] flags in
             let at = Date()
             DispatchQueue.main.async { self?.modifiersChanged(flags, at: at) }
@@ -321,8 +322,9 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             act(.release(clean: clean), key: i)
         case .chorded(let i):
             act(.chord, key: i)
-        case .controlDoubleTap:
-            guard recording else { return }
+        case .controlDoubleTap(let take):
+            // Late on main, it may belong to a take already over.
+            guard recording, take == takeNumber, controlTapGate.claim(take) else { return }
             log("Control tapped twice")
             cancel()
         case .pasteLast:
@@ -371,7 +373,8 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var now = Trigger.State(recording: recording, ownsRecording: activeHotkey == i, heldSeconds: held,
                                 pressStarted: pressStarted)
         if case .release = event, recording, pressStarted { now.heardSpeech = dictation.heardSpeech }
-        switch Trigger.action(event, key: key, state: now) {
+        let action = Trigger.action(event, key: key, state: now)
+        switch action {
         case .start:
             activeHotkey = i
             pressStarted = event == .press
@@ -382,6 +385,9 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             discard()
         case .none:
             break
+        }
+        if controlTapsOn, recording, ControlTaps.arms(after: event, key: key, state: now, action: action) {
+            controlTapGate.arm(takeNumber)
         }
     }
 

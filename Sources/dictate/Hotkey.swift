@@ -70,8 +70,8 @@ final class HotkeyListener {
     /// when nothing else was pressed meanwhile (always, for a key with a key
     /// code); `chorded` is a lone modifier's first other key or click.
     /// `controlDoubleTap`: `ControlTaps` saw two clean taps while
-    /// `controlTapTake` was watching. `pasteLast`: `pasteLastKey` went down.
-    enum Event: Equatable { case pressed(Int), released(Int, clean: Bool), chorded(Int), escape, controlDoubleTap, pasteLast }
+    /// `controlTapTake` was watching that take. `pasteLast`: `pasteLastKey` went down.
+    enum Event: Equatable { case pressed(Int), released(Int, clean: Bool), chorded(Int), escape, controlDoubleTap(take: Int), pasteLast }
 
     private let hotkeys: [Hotkey]
     private let handler: (Event) -> Void
@@ -98,7 +98,8 @@ final class HotkeyListener {
     /// on the tap's thread.
     var onFlagsChanged: ((CGEventFlags) -> Void)?
     /// Asked on each Control key event: the recording to watch for a double
-    /// tap, or nil to watch nothing. Read on the tap's thread.
+    /// tap, or nil to watch nothing. Called on the tap's thread, so it must
+    /// read only thread-safe state (`ControlTapGate`).
     var controlTapTake: () -> Int? = { nil }
     private var controlTaps = ControlTaps()
     /// A key that pastes the last transcript again; swallowed.
@@ -202,7 +203,7 @@ final class HotkeyListener {
             if let control = ControlTaps.read(keyCode: Int(code), flags: event.flags), let take = controlTapTake() {
                 let t = event.timestamp > 0 ? Double(event.timestamp) / 1e9 : ProcessInfo.processInfo.systemUptime
                 if controlTaps.control(control.side, isDown: control.isDown, alone: control.alone, at: t, take: take) {
-                    handler(.controlDoubleTap)
+                    handler(.controlDoubleTap(take: take))
                 }
             } else {
                 controlTaps.reset()
