@@ -7,8 +7,12 @@ import Foundation
 /// `last.wav` and `last.txt` link to the newest. `dictate transcribe` on a
 /// `.wav` decodes it again.
 enum Recovery {
+    /// Replaces `directory`; for tests only.
+    static var directoryOverride: URL?
+
     /// $XDG_STATE_HOME/dictate, else ~/.local/state/dictate: next to the log.
     static var directory: URL {
+        if let directoryOverride { return directoryOverride }
         let env = ProcessInfo.processInfo.environment
         let base = env["XDG_STATE_HOME"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/state")
@@ -25,7 +29,10 @@ enum Recovery {
     fileprivate static let queue = DispatchQueue(label: "dictate.recovery")
     /// Recordings saved in full; on `queue`. A save of the audio so far that
     /// lands after the full one (a piece decoding as recording stopped) is dropped.
+    /// Deleted ones too, so a late checkpoint never brings one back.
     fileprivate static var finished: Set<String> = []
+    /// Samples in each take's checkpoint (`Take.partialURL`); on `queue`.
+    fileprivate static var checkpoints: [String: Int] = [:]
 
     /// Waits for the saves already asked for.
     static func flush() { queue.sync {} }
@@ -38,13 +45,24 @@ enum Recovery {
         return names.filter { $0.hasSuffix(".wav") }.sorted(by: >).map { Take(id: String($0.dropLast(4))) }
     }
 
+    /// The id the in-progress marker names, if any.
+    fileprivate static var inProgress: String? {
+        (try? String(contentsOf: markerURL, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The recording the app was making when it last died, if any; clears
-    /// the marker. At launch.
+    /// the marker. Its checkpoint becomes its WAV, so it can be played and
+    /// transcribed again. At launch.
     static func interrupted() -> Take? {
-        guard let id = try? String(contentsOf: markerURL, encoding: .utf8) else { return nil }
-        try? FileManager.default.removeItem(at: markerURL)
-        let take = Take(id: id.trimmingCharacters(in: .whitespacesAndNewlines))
-        return FileManager.default.fileExists(atPath: take.audioURL.path) ? take : nil
+        queue.sync {
+            guard let id = inProgress else { return nil }
+            try? FileManager.default.removeItem(at: markerURL)
+            let take = Take(id: id)
+            if !FileManager.default.fileExists(atPath: take.audioURL.path) {
+                do { try take.finalizePartial() } catch { log("could not recover recording \(id): \(error)") }
+            }
+            return FileManager.default.fileExists(atPath: take.audioURL.path) ? take : nil
+        }
     }
 
     /// Moves a `last.wav` / `last.txt` from before recordings were kept into
@@ -76,9 +94,12 @@ enum Recovery {
         }
     }
 
-    /// Deletes all but the newest `keep` recordings.
+    /// Deletes all but the newest `keep` recordings; never the one in progress.
     static func prune(keep: Int) {
-        for take in recent().dropFirst(max(0, keep)) { take.delete() }
+        queue.async {
+            let current = inProgress
+            for take in recent().dropFirst(max(0, keep)) where take.id != current { take.remove() }
+        }
     }
 
     /// One recording's files. Writes happen in order on one queue, off the
@@ -98,6 +119,9 @@ enum Recovery {
 
         var audioURL: URL { recordings.appendingPathComponent(id + ".wav") }
         var textURL: URL { recordings.appendingPathComponent(id + ".txt") }
+        /// The audio so far while recording: a `Wav.write16k` file grown in
+        /// place, its header never claiming more than is on disk.
+        var partialURL: URL { recordings.appendingPathComponent(id + ".wav.part") }
 
         var date: Date? { Take.formatter.date(from: id) }
 
@@ -114,18 +138,55 @@ enum Recovery {
             write { try Data(id.utf8).write(to: markerURL, options: .atomic) }
         }
 
-        /// The recording so far or in full; the newest becomes `last.wav`.
-        /// With `done`, it is no longer in progress.
+        /// With `done`, the recording in full: written whole (as `Wav.write16k`,
+        /// replaced atomically), becomes `last.wav`, and is no longer in
+        /// progress. Without, the recording so far replaces the checkpoint.
         func saveAudio(_ pcm: [Float], done: Bool = false, wait: Bool = false) {
             write(wait: wait) {
-                if !done, finished.contains(id) { return }
-                if done { finished.insert(id) }
+                guard done else {
+                    if finished.contains(id) { return }
+                    try? FileManager.default.removeItem(at: partialURL)
+                    checkpoints[id] = nil
+                    try append(pcm[...], at: 0)
+                    return
+                }
+                finished.insert(id)
                 if !pcm.isEmpty {
                     try Wav.write16k(pcm, to: audioURL)
                     try lock(audioURL)
                     try link(audioURL, as: Recovery.audioURL)
                 }
-                if done { try? FileManager.default.removeItem(at: markerURL) }
+                try? FileManager.default.removeItem(at: partialURL)
+                checkpoints[id] = nil
+                if inProgress == id { try? FileManager.default.removeItem(at: markerURL) }
+            }
+        }
+
+        /// Appends to the checkpoint what `audio` has past it: only the new
+        /// samples are read and written.
+        func checkpoint(_ audio: LiveAudio) {
+            write {
+                if finished.contains(id) { return }
+                let have = written(), count = audio.count()
+                guard count > have else { return }
+                try append(audio.read(have..<count)[...], at: have)
+            }
+        }
+
+        /// The recording was cut back to sample `cut` (`Recorder.remove`):
+        /// the checkpoint drops what is past it, and the samples that moved
+        /// up are appended by the next checkpoint.
+        func rewind(to cut: Int) {
+            write {
+                if finished.contains(id) { return }
+                let have = written()
+                guard cut < have else { return }
+                let file = try FileHandle(forUpdating: partialURL)
+                defer { try? file.close() }
+                // Header first: it never claims samples that are not there.
+                try Wav.setSizes(file, samples: cut)
+                try file.truncate(atOffset: UInt64(Wav.headerBytes + 2 * cut))
+                checkpoints[id] = cut
             }
         }
 
@@ -133,21 +194,74 @@ enum Recovery {
         /// still decoding (the next one started meanwhile) leaves no stray text.
         func saveText(_ text: String) {
             write {
-                guard FileManager.default.fileExists(atPath: audioURL.path) else { return }
+                let fm = FileManager.default
+                guard fm.fileExists(atPath: audioURL.path) || fm.fileExists(atPath: partialURL.path) else { return }
                 try Data(text.utf8).write(to: textURL, options: [.atomic])
                 try lock(textURL)
                 try link(textURL, as: Recovery.textURL)
             }
         }
 
-        /// Gone, with the marker if it is the one in progress.
+        /// Gone, with its checkpoint, and the marker if it is the one in progress.
         func delete(wait: Bool = false) {
-            write(wait: wait) {
-                for url in [audioURL, textURL] { try? FileManager.default.removeItem(at: url) }
-                if (try? String(contentsOf: markerURL, encoding: .utf8)) == id {
-                    try? FileManager.default.removeItem(at: markerURL)
-                }
+            write(wait: wait) { remove() }
+        }
+
+        /// `delete` on `queue`.
+        fileprivate func remove() {
+            finished.insert(id)
+            checkpoints[id] = nil
+            for url in [audioURL, textURL, partialURL] { try? FileManager.default.removeItem(at: url) }
+            if inProgress == id { try? FileManager.default.removeItem(at: markerURL) }
+        }
+
+        /// Samples in the checkpoint. On `queue`.
+        private func written() -> Int {
+            if let n = checkpoints[id] { return n }
+            let size = (try? FileManager.default.attributesOfItem(atPath: partialURL.path)[.size] as? Int) ?? 0
+            let n = max(0, size - Wav.headerBytes) / 2
+            checkpoints[id] = n
+            return n
+        }
+
+        /// Writes `samples` into the checkpoint at sample `at`, then the
+        /// header to cover them. On `queue`.
+        private func append(_ samples: ArraySlice<Float>, at: Int) throws {
+            let fm = FileManager.default
+            if !fm.fileExists(atPath: partialURL.path) {
+                guard fm.createFile(atPath: partialURL.path, contents: Wav.header16k(samples: 0),
+                                    attributes: [.posixPermissions: 0o600])
+                else { throw CocoaError(.fileWriteUnknown) }
             }
+            let file = try FileHandle(forUpdating: partialURL)
+            defer { try? file.close() }
+            try file.seek(toOffset: UInt64(Wav.headerBytes + 2 * at))
+            try file.write(contentsOf: Wav.pcm16(samples))
+            try file.truncate(atOffset: UInt64(Wav.headerBytes + 2 * (at + samples.count)))
+            try Wav.setSizes(file, samples: at + samples.count)
+            checkpoints[id] = at + samples.count
+        }
+
+        /// Turns a checkpoint left by a crash into the take's WAV: the header
+        /// set to every whole sample on disk. On `queue`.
+        fileprivate func finalizePartial() throws {
+            let fm = FileManager.default
+            guard fm.fileExists(atPath: partialURL.path) else { return }
+            let size = (try fm.attributesOfItem(atPath: partialURL.path)[.size] as? Int) ?? 0
+            let samples = max(0, size - Wav.headerBytes) / 2
+            guard size >= Wav.headerBytes, samples > 0 else {
+                try? fm.removeItem(at: partialURL)
+                return
+            }
+            let file = try FileHandle(forUpdating: partialURL)
+            try file.seek(toOffset: 0)
+            try file.write(contentsOf: Wav.header16k(samples: samples))
+            try file.truncate(atOffset: UInt64(Wav.headerBytes + 2 * samples))
+            try file.close()
+            try fm.moveItem(at: partialURL, to: audioURL)
+            try lock(audioURL)
+            try link(audioURL, as: Recovery.audioURL)
+            checkpoints[id] = nil
         }
 
         private func write(wait: Bool = false, _ body: @escaping () throws -> Void) {

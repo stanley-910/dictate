@@ -14,7 +14,10 @@ import Foundation
 final class Recorder {
     private var queue: AudioQueueRef?
     private let callbackQueue = DispatchQueue(label: "dictate.recorder")
-    private var samples: [Float] = []
+    // Guarded by `lock`.
+    private var buffer: [Float] = []
+    private var cutCount = 0
+    private var _firstAudioAt: Date?
     private let lock = NSLock()
     private(set) var startedAt: Date?
     private var device: AudioInputDevice?
@@ -23,11 +26,15 @@ final class Recorder {
     private var tried: Set<String> = []
     // Touched only on `callbackQueue`.
     private var watch = DeadInput()
+    private var issueOpen = false
     static let targetRate: Double = 16_000
     private static let bufferCount = 3
     private static let bufferFrames: UInt32 = 1_600  // 100 ms
     /// Linear RMS of each chunk and its length in frames, called on the audio thread.
     var onLevel: ((_ rms: Float, _ frames: Int) -> Void)?
+    /// On main, when the input went silent and was reopened or switched:
+    /// "silent", "switched to <name>" or "gone"; nil once sound flows again.
+    var onInputIssue: ((String?) -> Void)?
 
     var isRecording: Bool { queue != nil }
 
@@ -35,9 +42,31 @@ final class Recorder {
         startedAt.map { Date().timeIntervalSince($0) } ?? 0
     }
 
+    /// When the first audio of the current recording arrived; nil until then.
+    var firstAudioAt: Date? { lock.lock(); defer { lock.unlock() }; return _firstAudioAt }
+
+    /// Samples recorded so far. Any thread.
+    var count: Int { lock.lock(); defer { lock.unlock() }; return buffer.count }
+
+    /// How many times this recording was cut back (`remove`). Any thread.
+    var cuts: Int { lock.lock(); defer { lock.unlock() }; return cutCount }
+
+    /// Samples `range` of the recording so far, clamped to what there is. Any thread.
+    func samples(_ range: Range<Int>) -> [Float] {
+        lock.lock(); defer { lock.unlock() }
+        return Array(buffer[range.clamped(to: 0..<buffer.count)])
+    }
+
+    /// The recording as it goes, for `Transcriber.begin` and checkpoints.
+    var live: LiveAudio {
+        LiveAudio(count: { [weak self] in self?.count ?? 0 }, read: { [weak self] in self?.samples($0) ?? [] },
+                  cuts: { [weak self] in self?.cuts ?? 0 })
+    }
+
     func start(device: AudioInputDevice? = nil) throws {
         teardown()
-        lock.lock(); samples.removeAll(keepingCapacity: true); lock.unlock()
+        lock.lock(); buffer.removeAll(keepingCapacity: true); _firstAudioAt = nil; lock.unlock()
+        callbackQueue.sync { issueOpen = false }
         self.device = device
         reopens = 0
         tried = Set([device?.uid ?? AudioDevices.defaultInputDevice()?.uid].compactMap { $0 })
@@ -97,13 +126,16 @@ final class Recorder {
             case .same:
                 reopens += 1
                 log("input went silent; reopening \(name)")
+                report(issue: "silent")
             case .switchTo(let next):
                 log("\(name) \(present ? "stayed silent" : "is gone"); switching to \(next.name) for this recording")
                 device = next
                 tried.insert(next.uid)
                 reopens = 0
+                report(issue: "switched to \(next.name)")
             case .giveUp:
                 log("input went silent; no other input to switch to")
+                report(issue: present ? "silent" : "gone")
                 return
             }
             teardown()
@@ -117,28 +149,35 @@ final class Recorder {
         }
     }
 
+    /// On main: tells `onInputIssue`, and watches for sound to come back.
+    private func report(issue: String) {
+        callbackQueue.sync { issueOpen = true }
+        onInputIssue?(issue)
+    }
+
     /// Stops capture and returns everything recorded so far.
     func stop() -> [Float] {
         teardown()
         startedAt = nil
         lock.lock(); defer { lock.unlock() }
-        let out = samples
-        samples = []
+        let out = buffer
+        buffer = []
         return out
     }
 
     /// What has been recorded from sample `index` on, while recording goes on.
     func recorded(from index: Int) -> [Float] {
         lock.lock(); defer { lock.unlock() }
-        guard index < samples.count else { return [] }
-        return Array(samples[index...])
+        guard index < buffer.count else { return [] }
+        return Array(buffer[index...])
     }
 
     /// Drops samples `range` of the recording; what came after moves up.
     func remove(_ range: Range<Int>) {
         lock.lock(); defer { lock.unlock() }
-        let range = range.clamped(to: 0..<samples.count)
-        samples.removeSubrange(range)
+        let range = range.clamped(to: 0..<buffer.count)
+        buffer.removeSubrange(range)
+        cutCount += 1
     }
 
     private func teardown() {
@@ -153,11 +192,18 @@ final class Recorder {
         guard count > 0 else { return }
         let chunk = Array(UnsafeBufferPointer(
             start: buffer.pointee.mAudioData.assumingMemoryBound(to: Float.self), count: count))
-        lock.lock(); samples.append(contentsOf: chunk); lock.unlock()
+        lock.lock()
+        self.buffer.append(contentsOf: chunk)
+        if _firstAudioAt == nil { _firstAudioAt = Date() }
+        lock.unlock()
         var sum: Float = 0
         for v in chunk { sum += v * v }
         let rms = sqrt(sum / Float(count))
         onLevel?(rms, count)
+        if issueOpen, rms > DeadInput.silentRMS {
+            issueOpen = false
+            DispatchQueue.main.async { [weak self] in self?.onInputIssue?(nil) }
+        }
         if watch.feed(rms: rms, frames: count) {
             DispatchQueue.main.async { [weak self] in self?.reopen() }
         }

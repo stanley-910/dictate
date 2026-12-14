@@ -98,3 +98,11 @@ struct IndicatorTests {
         #expect(abs(Double(PillClock.dim(elapsed)) - alpha) < 1e-6)
     }
 }
+
+struct InputNoteTests {
+    @Test func namesTheMicItSwitchedTo() {
+        #expect(DictateApp.inputNote("switched to MacBook Pro Microphone") == "Using MacBook Pro Microphone")
+        #expect(DictateApp.inputNote("gone") == "Mic gone")
+        #expect(DictateApp.inputNote("silent") == nil)
+    }
+}

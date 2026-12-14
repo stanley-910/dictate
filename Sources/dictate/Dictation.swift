@@ -13,13 +13,13 @@ final class Dictation {
     private var take: Recovery.Take?
     /// The input the latest recording used, for the log.
     private(set) var inputName = "default input"
+    /// Whether the recording in progress holds the model (`Transcriber.hold`).
+    private var holding = false
 
-    /// Read at each use; a new model path drops the loaded one.
+    /// Read at each use; a new model path drops the loaded one once the
+    /// decodes in flight are done (`Transcriber.config`).
     var config: Config {
-        didSet {
-            transcriber.config = config
-            if config.modelURL != oldValue.modelURL { transcriber.unload() }
-        }
+        didSet { transcriber.config = config }
     }
 
     init(config: Config) {
@@ -30,13 +30,19 @@ final class Dictation {
     /// Opens the menu bar pick (or config `microphone`, else the system
     /// default), starts loading the model, and decodes full pieces as they
     /// arrive so the stop is fast.
-    /// With `keepRecordings` above 0, the audio and text so far are saved
+    /// With `keepRecordings` above 0, the new audio is appended to a
+    /// checkpoint every `checkpointSeconds` and the text so far is saved
     /// after each piece, so a crash or a forced quit keeps nearly all of it.
+    /// The model is held from here until `stop`.
     func start() throws {
         live = nil
         let device = AudioDevices.resolve(configured: config.microphone, preferBuiltIn: config.preferBuiltInMic)
         inputName = device?.name ?? "default input"
         try recorder.start(device: device)
+        if !holding {
+            holding = true
+            transcriber.hold()
+        }
         transcriber.preload()
         let take = config.keepRecordings > 0 ? Recovery.Take.new() : nil
         // `dictate listen` too, not only the app's launch: the old last.wav is moved, never overwritten.
@@ -46,12 +52,28 @@ final class Dictation {
             take.begin()
         }
         self.take = take
-        live = transcriber.begin(recorded: { [recorder] in recorder.recorded(from: $0) }) { [recorder, transcriber] text in
+        let audio = recorder.live
+        live = transcriber.begin(audio) { [transcriber] text in
             guard let take else { return }
-            take.saveAudio(recorder.recorded(from: 0))
+            take.checkpoint(audio)
             take.saveText(transcriber.config.postProcess(text))
         }
+        checkpoints?.cancel()
+        checkpoints = nil
+        if let take {
+            // Between pieces too: only the new samples are appended, so a
+            // crash loses at most the last `checkpointSeconds`.
+            let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+            timer.schedule(deadline: .now() + Self.checkpointSeconds, repeating: Self.checkpointSeconds, leeway: .milliseconds(500))
+            timer.setEventHandler { take.checkpoint(audio) }
+            timer.resume()
+            checkpoints = timer
+        }
     }
+
+    /// How often the audio so far is appended to the recording's checkpoint.
+    static let checkpointSeconds = 2.0
+    private var checkpoints: DispatchSourceTimer?
 
     /// Takes back samples `cut..<end` of the recording in progress, audio
     /// and decoded pieces both. `end` is where the take stood when the
@@ -60,6 +82,7 @@ final class Dictation {
         guard recorder.isRecording, cut < end else { return }
         recorder.remove(cut..<end)
         live?.rewind(to: cut)
+        take?.rewind(to: cut)
     }
 
     /// What was said in the recording in progress up to sample `end`, with
@@ -87,14 +110,21 @@ final class Dictation {
     /// ran. The audio is saved first (`Recovery`), cancelled recordings too, so
     /// whatever happens next it can be transcribed again. `wait` holds until
     /// it is on disk, for quitting. A `discard`ed recording is not kept.
+    /// Ends the recording's hold on the model: `text` takes its own.
     func stop(wait: Bool = false, discard: Bool = false) -> (pcm: [Float], seconds: TimeInterval) {
         let seconds = recorder.duration
         let wasRecording = recorder.isRecording
         live?.stop()
+        checkpoints?.cancel()
+        checkpoints = nil
         let pcm = recorder.stop()
         mute.release()
         if wasRecording, let take {
             if seconds >= config.minimumSeconds, !discard { take.saveAudio(pcm, done: true, wait: wait) } else { take.delete(wait: wait) }
+        }
+        if holding {
+            holding = false
+            transcriber.release()
         }
         return (pcm, seconds)
     }
@@ -108,12 +138,15 @@ final class Dictation {
     /// `recording`, `pcm` is the recording just stopped and it picks up from
     /// the pieces decoded while it ran; other audio (a saved file) is decoded
     /// whole, and a cancelled recording's pieces are dropped. Completion runs
-    /// on the transcriber's queue.
+    /// on the transcriber's queue; the model is held until it returns.
+    /// `Transcript.cold` says whether the model had to load first.
     func text(from pcm: [Float], recording: Bool = false, completion: @escaping (Result<Transcript, Error>) -> Void) {
         if !recording { live = nil }
         let take = live != nil ? self.take : nil
         let input = live != nil ? inputName : nil
         let seconds = Double(pcm.count) / Recorder.targetRate
+        // Asked now, before the decode: whether it has to wait for a load.
+        let cold = !transcriber.isLoaded
         let done: (Result<String, Error>) -> Void = { [transcriber] result in
             let t0 = Date()
             let result = result.map {
@@ -121,6 +154,7 @@ final class Dictation {
                 t.recording = take?.id
                 t.seconds = seconds
                 t.input = input
+                t.cold = cold
                 return t
             }
             let t1 = Date()

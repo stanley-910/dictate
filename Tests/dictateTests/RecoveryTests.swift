@@ -2,14 +2,15 @@ import Foundation
 import Testing
 @testable import dictate
 
-/// Against a throwaway XDG_STATE_HOME. Serialized: the directory is process-wide.
+/// Against a throwaway directory (`Recovery.directoryOverride`). Serialized:
+/// the directory is process-wide.
 @Suite(.serialized) struct RecoveryTests {
     let home: URL
 
     init() throws {
         home = FileManager.default.temporaryDirectory.appendingPathComponent("dictate-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        setenv("XDG_STATE_HOME", home.path, 1)
+        Recovery.directoryOverride = home.appendingPathComponent("dictate")
     }
 
     static func take(_ n: Int) -> Recovery.Take {
@@ -87,6 +88,174 @@ import Testing
         t.saveText("late")
         Recovery.flush()
         #expect(!FileManager.default.fileExists(atPath: t.textURL.path))
+    }
+
+    /// Audio that grows and can be cut back, like `Recorder` while recording.
+    final class Growing {
+        var pcm: [Float] = []
+        var read = 0
+        var audio: LiveAudio {
+            LiveAudio(count: { self.pcm.count }, read: {
+                let out = Array(self.pcm[$0.clamped(to: 0..<self.pcm.count)])
+                self.read += out.count
+                return out
+            })
+        }
+    }
+
+    static func speech(_ seconds: Double, seed: UInt64) -> [Float] {
+        AudioTests.speech(seconds, talk: 0.3...2, pause: 0.1...1, seed: seed)
+    }
+
+    static func bytes(_ url: URL) throws -> Data { try Data(contentsOf: url) }
+
+    static func written16k(_ pcm: [Float]) throws -> Data {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dictate-ref-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Wav.write16k(pcm, to: url)
+        return try Data(contentsOf: url)
+    }
+
+    /// `Wav.write16k` as it was before its header and samples were split out.
+    static func oldWrite16k(_ pcm: [Float]) -> Data {
+        let rate = UInt32(Recorder.targetRate)
+        let dataBytes = UInt32(pcm.count * 2)
+        var d = Data(capacity: 44 + Int(dataBytes))
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        d.append(contentsOf: Array("RIFF".utf8)); u32(36 + dataBytes)
+        d.append(contentsOf: Array("WAVEfmt ".utf8)); u32(16)
+        u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16)
+        d.append(contentsOf: Array("data".utf8)); u32(dataBytes)
+        let samples = pcm.map { Int16(max(-1, min(1, $0)) * Float(Int16.max)).littleEndian }
+        samples.withUnsafeBytes { d.append(contentsOf: $0) }
+        return d
+    }
+
+    @Test func writesTheSameBytesAsBefore() throws {
+        for pcm in [[], [0.5, -2, 2, -0.25], Self.speech(3, seed: 9)] as [[Float]] {
+            #expect(try Self.written16k(pcm) == Self.oldWrite16k(pcm))
+        }
+    }
+
+    @Test func checkpointsAppendOnlyTheNewAudio() throws {
+        let t = Self.take(20), rec = Growing()
+        t.begin()
+        let all = Self.speech(12, seed: 1) + [1.5, -1.5]  // clipped as write16k clips
+        for n in stride(from: 16_000, through: all.count, by: 16_000) + [all.count] {
+            rec.pcm = Array(all[..<n])
+            t.checkpoint(rec.audio)
+        }
+        Recovery.flush()
+        #expect(rec.read == all.count)  // each sample read once
+        // The checkpoint is a readable WAV of everything so far.
+        #expect(try Self.bytes(t.partialURL) == Self.written16k(all))
+        #expect(try Wav.readMono16k(t.partialURL).count == all.count)
+        #expect(Recovery.recent().isEmpty)
+        t.saveAudio(all, done: true)
+        Recovery.flush()
+        #expect(try Self.bytes(t.audioURL) == Self.written16k(all))
+        #expect(!FileManager.default.fileExists(atPath: t.partialURL.path))
+        #expect(!FileManager.default.fileExists(atPath: Recovery.markerURL.path))
+        #expect(Recovery.recent().map(\.id) == [t.id])
+        #expect(try Wav.readMono16k(Recovery.audioURL).count == all.count)
+    }
+
+    @Test func aRewindTruncatesTheCheckpoint() throws {
+        let t = Self.take(21), rec = Growing()
+        t.begin()
+        rec.pcm = Self.speech(10, seed: 2)
+        t.checkpoint(rec.audio)
+        // Cut back 6..9 s: what came after moves up, as `Recorder.remove` does.
+        rec.pcm.removeSubrange(96_000..<144_000)
+        t.rewind(to: 96_000)
+        rec.pcm += Self.speech(4, seed: 3)
+        t.checkpoint(rec.audio)
+        // A rewind past everything checkpointed so far leaves it be.
+        t.rewind(to: rec.pcm.count + 10)
+        Recovery.flush()
+        #expect(try Self.bytes(t.partialURL) == Self.written16k(rec.pcm))
+        t.saveAudio(rec.pcm, done: true)
+        Recovery.flush()
+        #expect(try Self.bytes(t.audioURL) == Self.written16k(rec.pcm))
+    }
+
+    @Test func aCrashLeavesARecoverableRecording() throws {
+        let t = Self.take(22), rec = Growing()
+        t.begin()
+        rec.pcm = Self.speech(5, seed: 4)
+        t.checkpoint(rec.audio)
+        t.saveText("so far")
+        Recovery.flush()
+        // Died mid-append: a sample and a half past what the header says.
+        let file = try FileHandle(forWritingTo: t.partialURL)
+        try file.seekToEnd()
+        try file.write(contentsOf: Data([1, 2, 3]))
+        try file.close()
+        let recovered = try #require(Recovery.interrupted())
+        #expect(recovered.id == t.id)
+        #expect(recovered.text == "so far")
+        #expect(!FileManager.default.fileExists(atPath: t.partialURL.path))
+        let back = try Wav.readMono16k(t.audioURL)
+        #expect(back.count == rec.pcm.count + 1)
+        // The header covers every whole sample; the half one is dropped.
+        let expected = try Wav.header16k(samples: rec.pcm.count + 1) + Self.written16k(rec.pcm).dropFirst(44) + Data([1, 2])
+        #expect(try Self.bytes(t.audioURL) == expected)
+        #expect(Recovery.recent().map(\.id) == [t.id])
+        #expect(try Wav.readMono16k(Recovery.audioURL).count == back.count)
+        #expect(Recovery.interrupted() == nil)
+    }
+
+    @Test func pruneSkipsTheRecordingInProgress() {
+        for n in 30...32 { Self.take(n).saveAudio([0.1], done: true) }
+        let current = Self.take(29)  // sorts oldest
+        current.begin()
+        current.saveAudio([0.1, 0.2])  // a checkpoint of all so far
+        current.saveText("so far")
+        Recovery.flush()
+        Recovery.prune(keep: 1)
+        Recovery.flush()
+        #expect(Recovery.recent().map(\.id) == [Self.take(32).id])
+        #expect(FileManager.default.fileExists(atPath: current.partialURL.path))
+        #expect(FileManager.default.fileExists(atPath: current.textURL.path))
+        current.saveAudio([0.1, 0.2], done: true)
+        Recovery.flush()
+        Recovery.prune(keep: 1)
+        Recovery.flush()
+        #expect(Recovery.recent().map(\.id) == [Self.take(32).id])
+    }
+
+    @Test func aDiscardDeletesTheCheckpoint() {
+        let t = Self.take(23), rec = Growing()
+        t.begin()
+        rec.pcm = Self.speech(2, seed: 5)
+        t.checkpoint(rec.audio)
+        t.delete()
+        // A piece that finished decoding after the discard checkpoints nothing.
+        rec.pcm += Self.speech(1, seed: 6)
+        t.checkpoint(rec.audio)
+        t.saveText("late")
+        Recovery.flush()
+        for url in [t.partialURL, t.audioURL, t.textURL, Recovery.markerURL] {
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+        }
+        #expect(Recovery.interrupted() == nil)
+    }
+
+    /// Cancelled recordings are stopped `done` like any other: kept whole.
+    @Test func aCancelledRecordingKeepsItsAudio() throws {
+        let t = Self.take(24), rec = Growing()
+        t.begin()
+        rec.pcm = Self.speech(3, seed: 7)
+        t.checkpoint(rec.audio)
+        rec.pcm += Self.speech(1, seed: 8)
+        t.saveAudio(rec.pcm, done: true)
+        // A checkpoint queued behind the stop does not bring the partial back.
+        t.checkpoint(rec.audio)
+        Recovery.flush()
+        #expect(try Self.bytes(t.audioURL) == Self.written16k(rec.pcm))
+        #expect(!FileManager.default.fileExists(atPath: t.partialURL.path))
+        #expect(Recovery.interrupted() == nil)
     }
 
     @Test func neverOverwritesAnOldLastRecording() throws {

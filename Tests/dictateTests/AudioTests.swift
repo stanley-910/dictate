@@ -223,3 +223,199 @@ struct LoopTests {
         #expect(Loop.partial(DictateError.notLoaded) == nil)
     }
 }
+
+/// `LiveTranscript` reads the recording in bounded ranges (`LiveCutter`,
+/// `Chunker.probeClip`); it must cut the same pieces and probe the same clips
+/// as when it copied everything past the last cut on every look.
+struct LiveReadTests {
+    static let rate = AudioTests.rate
+
+    /// A recording arriving a batch at a time, cut back as `Recorder.remove` does.
+    final class Arriving {
+        let source: [Float]
+        var buffer: [Float] = []
+        var cuts = 0
+        var copied = 0
+        private var next = 0
+        init(_ source: [Float]) { self.source = source }
+
+        var exhausted: Bool { next >= source.count }
+
+        func arrive(_ n: Int) {
+            let end = min(source.count, next + n)
+            buffer += source[next..<end]
+            next = end
+        }
+
+        func remove(_ range: Range<Int>) {
+            buffer.removeSubrange(range.clamped(to: 0..<buffer.count))
+            cuts += 1
+        }
+
+        /// What `LiveTranscript` read before: everything from `index` on.
+        func recorded(from index: Int) -> [Float] {
+            index < buffer.count ? Array(buffer[index...]) : []
+        }
+
+        var audio: LiveAudio {
+            LiveAudio(count: { self.buffer.count }, read: {
+                let out = Array(self.buffer[$0.clamped(to: 0..<self.buffer.count)])
+                self.copied += out.count
+                return out
+            }, cuts: { self.cuts })
+        }
+    }
+
+    /// The old `advance`: copy all past `decoded`, cut what fits.
+    struct Old {
+        let chunker: Chunker
+        var decoded = 0
+        mutating func advance(_ recorded: (Int) -> [Float]) -> [(start: Int, samples: [Float])] {
+            let pending = recorded(decoded)
+            var out: [(start: Int, samples: [Float])] = []
+            var start = 0
+            while let cut = chunker.firstCut(pending[start...]) {
+                out.append((decoded, Array(pending[start..<cut])))
+                decoded += cut - start
+                start = cut
+            }
+            return out
+        }
+    }
+
+    /// `Pieces.rewind`: the pieces a cut keeps, and where decoding picks up.
+    static func rewind(_ pieces: inout [(start: Int, samples: [Float])], to cut: Int) -> Int {
+        let ends = pieces.map { $0.start + $0.samples.count }
+        pieces.removeSubrange(Rewind.kept(ends, cut: cut)...)
+        return ends.prefix(pieces.count).last ?? 0
+    }
+
+    static func same(_ a: [(start: Int, samples: [Float])], _ b: [(start: Int, samples: [Float])]) -> Bool {
+        a.count == b.count && zip(a, b).allSatisfy { $0.start == $1.start && $0.samples == $1.samples }
+    }
+
+    @Test(arguments: [0, 0.6])
+    func cutsTheSamePiecesCopyingEachSampleOnce(maxPause: Double) {
+        let chunker = Chunker(maxSeconds: 30, maxPause: maxPause, rate: Self.rate)
+        let pcm = AudioTests.speech(200, talk: 0.5...4, pause: 0.1...3, seed: 11)
+        let rec = Arriving(pcm)
+        var old = Old(chunker: chunker), cutter = LiveCutter(chunker: chunker)
+        var oldPieces: [(start: Int, samples: [Float])] = [], newPieces = oldPieces
+        var rng = Seeded(3)
+        while !rec.exhausted {
+            // Irregular looks: a busy queue makes some polls late.
+            rec.arrive(Int(Double.random(in: 0.1...2.5, using: &rng) * Double(Self.rate)))
+            oldPieces += old.advance(rec.recorded)
+            newPieces += cutter.next(rec.audio)
+        }
+        #expect(Self.same(oldPieces, newPieces))
+        #expect(cutter.decoded == old.decoded)
+        // The same as cutting the whole clip.
+        let offline = chunker.split(pcm).dropLast()
+        #expect(newPieces.map(\.samples) == Array(offline))
+        #expect(newPieces.count > 4)
+        // Each sample was copied once, not once a look.
+        #expect(rec.copied == pcm.count)
+    }
+
+    @Test(arguments: [0, 0.6])
+    func cutsTheSamePiecesAcrossRewinds(maxPause: Double) {
+        let chunker = Chunker(maxSeconds: 30, maxPause: maxPause, rate: Self.rate)
+        let pcm = AudioTests.speech(240, talk: 0.5...4, pause: 0.1...3, seed: 5)
+        let rec = Arriving(pcm)
+        var old = Old(chunker: chunker), cutter = LiveCutter(chunker: chunker)
+        var oldPieces: [(start: Int, samples: [Float])] = [], newPieces = oldPieces
+        var rng = Seeded(9)
+        var step = 0, rewinds = 0
+        while !rec.exhausted {
+            step += 1
+            rec.arrive(Self.rate)
+            oldPieces += old.advance(rec.recorded)
+            newPieces += cutter.next(rec.audio)
+            // Now and then take back the last few seconds, sometimes past a cut.
+            if step % 37 == 0 {
+                let end = rec.buffer.count
+                let cut = max(0, end - Int(Double.random(in: 2...40, using: &rng) * Double(Self.rate)))
+                rec.remove(cut..<end)
+                old.decoded = Self.rewind(&oldPieces, to: cut)
+                cutter.rewind(to: Self.rewind(&newPieces, to: cut))
+                rewinds += 1
+            }
+            #expect(Self.same(oldPieces, newPieces))
+        }
+        #expect(rewinds >= 5)
+        #expect(cutter.decoded == old.decoded)
+        #expect(Self.same(oldPieces, newPieces))
+    }
+
+    /// A cut back between the count and the read: what was copied is dropped
+    /// and read afresh, never mixed.
+    @Test func aCutDuringTheReadIsReadAfresh() {
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate)
+        let pcm = AudioTests.speech(120, talk: 0.5...4, pause: 0.1...3, seed: 2)
+        let rec = Arriving(pcm)
+        var cutter = LiveCutter(chunker: chunker)
+        rec.arrive(20 * Self.rate)
+        #expect(cutter.next(rec.audio).isEmpty)
+        rec.arrive(40 * Self.rate)
+        var cutNow = true
+        let racing = LiveAudio(count: { rec.buffer.count }, read: { range in
+            if cutNow { cutNow = false; rec.remove(10 * Self.rate..<15 * Self.rate) }
+            return Array(rec.buffer[range.clamped(to: 0..<rec.buffer.count)])
+        }, cuts: { rec.cuts })
+        #expect(cutter.next(racing).isEmpty)
+        rec.arrive(pcm.count)
+        var old = Old(chunker: chunker)
+        #expect(Self.same(cutter.next(rec.audio), old.advance(rec.recorded)))
+    }
+
+    /// The probe as it was: both sides copied whole, then measured.
+    static func oldClip(_ chunker: Chunker, end: Int, threshold: Float,
+                        _ audio: (Int, Int) -> [Float], done: Bool) -> [Float]? {
+        let limit = Int(Chunker.probeLimit * Double(chunker.rate))
+        let before = audio(max(0, end - limit), end)
+        let after = audio(end, end + limit)
+        guard let ahead = chunker.probeReach(after, threshold: threshold, complete: done),
+              let back = chunker.probeReach(before.reversed(), threshold: threshold, complete: true)
+        else { return nil }
+        return Array(before.suffix(back) + after.prefix(ahead))
+    }
+
+    @Test(arguments: [0, 0.6])
+    func probesTheSameClips(maxPause: Double) {
+        let chunker = Chunker(maxSeconds: 30, maxPause: maxPause, rate: Self.rate)
+        let pcm = AudioTests.speech(150, talk: 0.3...3, pause: 0.1...2.5, seed: 4)
+        let pieces = chunker.split(pcm)
+        #expect(pieces.count > 3)
+        var end = 0
+        for piece in pieces.dropLast() {
+            end += piece.count
+            let threshold = chunker.threshold(piece[...])
+            let offline = chunker.probeClip(at: end, threshold: threshold, LiveAudio(pcm).read, done: true)
+            let offlineOld = Self.oldClip(chunker, end: end, threshold: threshold,
+                                          { Array(pcm[min($0, pcm.count)..<min($1, pcm.count)]) }, done: true)
+            #expect(offline != nil && offline == offlineOld)
+            // Live: looked at each second as the audio arrives.
+            let rec = Arriving(pcm)
+            rec.arrive(end)
+            var live: [Float]?
+            while live == nil {
+                rec.arrive(Self.rate)
+                let done = rec.buffer.count == pcm.count
+                live = chunker.probeClip(at: end, threshold: threshold, rec.audio.read, done: done)
+                let old = Self.oldClip(chunker, end: end, threshold: threshold,
+                                       { from, to in Array(rec.recorded(from: from).prefix(to - from)) }, done: done)
+                #expect(live == old)
+            }
+            #expect(live == offline)
+        }
+    }
+
+    @Test func aFinishedClipReadsClamped() {
+        let audio = LiveAudio([1, 2, 3])
+        #expect(audio.count() == 3)
+        #expect(audio.read(1..<10) == [2, 3])
+        #expect(audio.read(5..<9) == [])
+        #expect(audio.cuts() == 0)
+    }
+}

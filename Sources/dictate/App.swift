@@ -126,6 +126,27 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
         indicator.transcript = { [dictation] end, completion in dictation.preview(upTo: end, completion: completion) }
+        dictation.recorder.onInputIssue = { [weak self] reason in self?.inputIssue(reason) }
+    }
+
+    /// The mic went silent, switched or vanished (nil: sound flows again).
+    private func inputIssue(_ reason: String?) {
+        guard recording else { return }
+        if let reason {
+            log("input issue: \(reason)")
+            indicator.note = Self.inputNote(reason)
+            indicator.mode = .micIssue
+        } else {
+            indicator.note = nil
+            indicator.mode = cancelArmed ? .armed : nearMaximum ? .ending : .recording
+        }
+    }
+
+    /// The pill's words for `Recorder.onInputIssue`'s reason; nil keeps its own ("No input").
+    static func inputNote(_ reason: String) -> String? {
+        if reason.hasPrefix("switched to ") { return "Using " + reason.dropFirst("switched to ".count) }
+        if reason == "gone" { return "Mic gone" }
+        return nil
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -503,6 +524,9 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let ownFlags = activeHotkey < hotkeys.count ? hotkeys[activeHotkey].modifiers.intersection(deliveryFlags) : []
         let timing = StopTiming(key: key)
         timing.steps = "handled +\(timing.ms(entered)), mic closed +\(timing.ms(micClosed))"
+        if let start = startKeyAt, let ready = dictation.recorder.firstAudioAt, ready >= start {
+            timing.micReadyMs = Int(ready.timeIntervalSince(start) * 1000)
+        }
         let ticket = deliveries.add(.dictation(stopFlags: stopFlags, ownFlags: ownFlags, stoppedAt: Date(), target: target,
                                                       pastedByHand: ClipboardHistory.shared.takePastedByHand(), timing: timing))
         let ms = { (a: Date, b: Date) in Int(b.timeIntervalSince(a) * 1000) }

@@ -162,9 +162,11 @@ security delete-identity -c dictate-dev                                 # if you
   `~/.local/state/dictate/recordings/` as `<time>.wav` with a `.txt` beside
   it, owner-readable only; cancelled ones and one cut short by quitting
   included. `last.wav` and `last.txt` link to the newest. While recording,
-  the audio and text so far are saved after each piece decodes, so a crash
-  or forced quit keeps all but the last piece (about half a minute of
-  speech); the next launch logs it.
+  the new audio is appended to `<time>.wav.part` every 2 s (a rewind cuts it
+  back to match) and the text so far is saved after each piece decodes, so a
+  crash or forced quit loses at most the last 2 s of audio. The next launch
+  turns that file into a playable `.wav`, links `last.wav` to it and logs
+  it. The finished recording is written whole and swapped in atomically.
   Menu bar > Copy Last Transcript copies the text again; Transcribe Last
   Recording decodes the audio again and copies the result; Recent Recordings
   copies an older one's text (hold Option to decode it again). 0 keeps none.
@@ -266,7 +268,8 @@ security delete-identity -c dictate-dev                                 # if you
 - A floating pill above the Dock shows a live waveform while recording
   (`indicator: false` hides it). Its dot and a word or symbol say what is
   going on: "Esc again" after a first Escape on a long recording, a
-  countdown in the last `maximumWarnSeconds`, ⏎ while a send waits on
+  countdown in the last `maximumWarnSeconds`, "No input" (or the mic it
+  switched to) when the input goes silent, ⏎ while a send waits on
   Control, "Copied" when
   focus moved and the text went to the clipboard, and "No speech". After a
   stop it holds still for 0.15 s before the busy sweep, so a quick decode
@@ -298,7 +301,11 @@ security delete-identity -c dictate-dev                                 # if you
   from the system default input, then the built-in mic, keeping what was
   already recorded. The log names each switch. A muted input is left alone.
 - The model loads on first use (about 1 s) and unloads after `unloadAfterSeconds`
-  idle, so the resident process is a few MB between sessions.
+  idle, so the resident process is a few MB between sessions. Idle counts
+  from the end of the last recording or decode, cancelled and too-short
+  recordings included; it never unloads under a recording or a queued
+  decode. Under memory pressure an idle model goes at once. A new `model`
+  path takes effect after the decodes in flight.
 - `dictionary` is a list of correct spellings (names, tools, jargon). Each
   is matched fuzzily against the transcript after recognition, ignoring
   case, spaces and punctuation, so `"Neovim"` fixes "neo vim" and "Neo-Vim",
@@ -503,6 +510,8 @@ Logs: `~/.local/state/dictate/dictate.log` when not started from a terminal.
 - `Sources/dictate/` — the app: hotkey tap, mic capture, model wrapper, paste.
 - `Tests/dictateTests/` — `swift test`: tables for the text rules (code
   notation, emoticon replacements), the speech gate, chunking and loop cuts.
+  `swift test --filter ModelTests` also decodes system-voice speech with the
+  real model, whole and as a live recording, and checks the text is the same.
 - `Vendor/TranscribeCpp/` — upstream Swift binding, vendored verbatim (Apache 2.0).
 - `Vendor/TranscribeCpp.xcframework/` — prebuilt native library, not tracked; `scripts/fetch-deps.sh`.
 - `Resources/Info.plist` — bundle metadata and the microphone usage string.

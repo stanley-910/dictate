@@ -3,26 +3,58 @@ import TranscribeCpp
 
 /// Owns the model. Loads lazily on first use and drops it after an idle period
 /// so the process sits at a few MB when you are not dictating.
+///
+/// A recording in progress and every queued or running decode hold the model
+/// (`hold` / `release`, `ModelLifecycle`); only once nothing does is the idle
+/// unload scheduled. Loads and unloads happen only on `queue`.
 final class Transcriber {
-    var config: Config
+    private let lock = NSLock()
+    // Guarded by `lock`: set from main, read on `queue`.
+    private var _config: Config
+    private var lifecycle = ModelLifecycle()
+    private var loadedFlag = false
+    // Touched only on `queue`.
     private var model: Model?
     private var session: Session?
-    private var idleTimer: Timer?
+    private var loadedPath: String?
     fileprivate let queue = DispatchQueue(label: "dictate.transcriber")
+    private var pressure: DispatchSourceMemoryPressure?
 
     init(config: Config) {
-        self.config = config
+        _config = config
         Transcribe.setLogHandler { level, message in
             if level == .error || level == .warn { log("ggml: \(message)") }
         }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
+        source.setEventHandler { [weak self] in self?.memoryPressure() }
+        source.resume()
+        pressure = source
     }
 
-    var isLoaded: Bool { model != nil }
+    deinit { pressure?.cancel() }
 
-    /// Load synchronously on the caller's queue. Safe to call repeatedly.
-    func load() throws {
-        if model != nil { return }
+    /// Read at each use. A new model path drops the loaded model on `queue`,
+    /// after the work already queued, so the next load uses the new path.
+    var config: Config {
+        get { lock.lock(); defer { lock.unlock() }; return _config }
+        set {
+            lock.lock()
+            let moved = newValue.modelURL != _config.modelURL
+            _config = newValue
+            lock.unlock()
+            if moved { queue.async { self.unloadIfStale() } }
+        }
+    }
+
+    /// Whether the model is resident now. Any thread.
+    var isLoaded: Bool { lock.lock(); defer { lock.unlock() }; return loadedFlag }
+
+    /// Loads on `queue` only. Safe to call repeatedly; a model from an old
+    /// path is dropped first.
+    fileprivate func load() throws {
         let path = config.modelURL.path
+        if model != nil, loadedPath == path { return }
+        unload()
         guard FileManager.default.fileExists(atPath: path) else {
             throw DictateError.modelMissing(path)
         }
@@ -31,29 +63,72 @@ final class Transcriber {
         let s = try m.session()
         model = m
         session = s
+        loadedPath = path
+        lock.lock(); loadedFlag = true; lock.unlock()
         log("model loaded in \(Int(Date().timeIntervalSince(t0) * 1000)) ms on \(m.backend) (\((try? m.device.name) ?? "?"))")
     }
 
-    /// Kick off a load in the background so the first stop is fast.
+    /// Kick off a load in the background so the first stop is fast. Loaded
+    /// with nothing holding it, it goes after the idle period.
     func preload() {
         queue.async {
             do { try self.load() } catch { log("preload failed: \(error)") }
+            self.apply { $0.loaded() }
         }
     }
 
-    func unload() {
+    /// On `queue` only.
+    private func unload() {
+        guard model != nil else { return }
         session = nil
         model = nil
+        loadedPath = nil
+        lock.lock(); loadedFlag = false; lock.unlock()
         log("model unloaded")
     }
 
-    func unloadSync() {
-        queue.sync { if self.model != nil { self.unload() } }
+    private func unloadIfStale() {
+        if model != nil, loadedPath != config.modelURL.path { unload() }
     }
 
-    /// pcm: mono float32 at 16 kHz.
+    /// Waits for the work queued so far, then drops the model, held or not.
+    /// For quitting.
+    func unloadSync() {
+        queue.sync { self.unload() }
+    }
+
+    /// Keeps the model from an idle unload until the matching `release`. Any thread.
+    func hold() { apply { $0.hold() } }
+
+    /// Ends a `hold`; the last one schedules the idle unload. Any thread.
+    func release() { apply { $0.release() } }
+
+    /// On `queue`: memory is short, so an idle model goes now.
+    private func memoryPressure() {
+        lock.lock(); let idle = lifecycle.pressure(); lock.unlock()
+        guard idle, model != nil else { return }
+        log("memory pressure; unloading the idle model")
+        unload()
+    }
+
+    /// Runs a lifecycle step under the lock and carries out what it asks.
+    private func apply(_ step: (inout ModelLifecycle) -> ModelLifecycle.Action) {
+        lock.lock()
+        lifecycle.unloadAfter = _config.unloadAfterSeconds
+        let action = step(&lifecycle)
+        lock.unlock()
+        guard case .schedule(let generation, let after) = action else { return }
+        queue.asyncAfter(deadline: .now() + after) {
+            self.lock.lock(); let fire = self.lifecycle.fire(generation); self.lock.unlock()
+            if fire { self.unload() }
+        }
+    }
+
+    /// pcm: mono float32 at 16 kHz. Holds the model until `completion` returns.
     func transcribe(_ pcm: [Float], completion: @escaping (Result<String, Error>) -> Void) {
+        hold()
         queue.async {
+            defer { self.release() }
             let t0 = Date()
             // The model decodes a whole clip in one pass and falls apart past
             // roughly half a minute (skips ahead, then loops the last sentence),
@@ -67,19 +142,18 @@ final class Transcriber {
                 pieces.take(chunk, at: at, cut: i < chunks.count - 1, with: self)
                 at += chunk.count
             }
-            pieces.probe({ Array(pcm[min($0, pcm.count)..<min($1, pcm.count)]) }, done: true, with: self)
+            pieces.probe(LiveAudio(pcm).read, done: true, with: self)
             let ms = Int(Date().timeIntervalSince(t0) * 1000)
             log("transcribed \(seconds(pcm.count)) s of audio (\(seconds(pieces.fed)) s after pauses) in \(ms) ms (\(pieces.summary))")
-            self.scheduleUnload()
             completion(pieces.result)
         }
     }
 
-    /// Starts transcribing a recording while it is still being made.
-    /// `recorded(from:)` returns the audio from a sample index on, so far.
-    /// `progress` gets the text so far after each piece, on the transcriber's queue.
-    func begin(recorded: @escaping (Int) -> [Float], progress: @escaping (String) -> Void = { _ in }) -> LiveTranscript {
-        LiveTranscript(transcriber: self, chunker: Chunker(config: config), recorded: recorded, progress: progress)
+    /// Starts transcribing a recording while it is still being made from
+    /// `audio`, read a bounded range at a time. `progress` gets the text so
+    /// far after each piece, on the transcriber's queue.
+    func begin(_ audio: LiveAudio, progress: @escaping (String) -> Void = { _ in }) -> LiveTranscript {
+        LiveTranscript(transcriber: self, chunker: Chunker(config: config), audio: audio, progress: progress)
     }
 
     /// Audio as the model gets it, pauses already shortened. On `queue` only.
@@ -114,15 +188,87 @@ final class Transcriber {
             return halves.filter { !$0.isEmpty }.joined(separator: " ")
         }
     }
+}
 
-    fileprivate func scheduleUnload() {
-        guard config.unloadAfterSeconds > 0 else { return }
-        DispatchQueue.main.async {
-            self.idleTimer?.invalidate()
-            self.idleTimer = Timer.scheduledTimer(withTimeInterval: self.config.unloadAfterSeconds, repeats: false) { _ in
-                self.queue.async { self.unload() }
-            }
-        }
+/// When the idle model may go. Everything that needs the model (a recording
+/// in progress, each queued or running decode) holds it; when the last hold
+/// ends, an unload is scheduled `unloadAfter` seconds out (0 = never) under a
+/// new generation. A fire from an older generation, or while anything holds
+/// the model, does nothing.
+struct ModelLifecycle: Equatable {
+    enum Action: Equatable {
+        case none
+        /// Call `fire(generation)` after `after` seconds.
+        case schedule(generation: Int, after: Double)
+    }
+
+    var unloadAfter: Double = 0
+    private(set) var holds = 0
+    private(set) var generation = 0
+
+    mutating func hold() -> Action {
+        holds += 1
+        generation += 1
+        return .none
+    }
+
+    mutating func release() -> Action {
+        holds = max(0, holds - 1)
+        return idle()
+    }
+
+    /// The model just loaded: idle unless something holds it.
+    mutating func loaded() -> Action { idle() }
+
+    /// Whether a scheduled unload goes ahead.
+    func fire(_ generation: Int) -> Bool {
+        generation == self.generation && holds == 0
+    }
+
+    /// Memory is short: unload now only when nothing holds the model.
+    func pressure() -> Bool { holds == 0 }
+
+    private mutating func idle() -> Action {
+        guard holds == 0 else { return .none }
+        generation += 1
+        return unloadAfter > 0 ? .schedule(generation: generation, after: unloadAfter) : .none
+    }
+}
+
+extension Chunker {
+    /// The audio a seam probe decodes across the cut at `end`, or nil until
+    /// enough of it has arrived (`probeReach`). Reads at most `probeLimit`
+    /// each side, and the side before only once the side after is in.
+    func probeClip(at end: Int, threshold: Float, _ audio: (Range<Int>) -> [Float], done: Bool) -> [Float]? {
+        let limit = Int(Self.probeLimit * Double(rate))
+        let after = audio(end..<(end + limit))
+        guard let ahead = probeReach(after, threshold: threshold, complete: done) else { return nil }
+        let before = audio(max(0, end - limit)..<end)
+        // Never nil: the side before is complete.
+        let back = probeReach(before.reversed(), threshold: threshold, complete: true) ?? before.count
+        return Array(before.suffix(back) + after.prefix(ahead))
+    }
+}
+
+/// Audio that may still be arriving: how many samples there are so far and a
+/// bounded, clamped read of a range of them. `cuts` counts the times the
+/// recording was cut back (`Recorder.remove`), so a reader knows what it
+/// already copied may have moved.
+struct LiveAudio {
+    var count: () -> Int
+    var read: (Range<Int>) -> [Float]
+    var cuts: () -> Int = { 0 }
+
+    /// A finished clip.
+    init(_ pcm: [Float]) {
+        count = { pcm.count }
+        read = { Array(pcm[$0.clamped(to: 0..<pcm.count)]) }
+    }
+
+    init(count: @escaping () -> Int, read: @escaping (Range<Int>) -> [Float], cuts: @escaping () -> Int = { 0 }) {
+        self.count = count
+        self.read = read
+        self.cuts = cuts
     }
 }
 
@@ -185,20 +331,14 @@ private struct Pieces {
 
     /// Decodes a short stretch across each cut whose audio is in, so the
     /// seam's punctuation comes from a decode that heard both sides (`Seam`).
-    /// `audio(from, to)` is the recording in that range, as far as it goes;
+    /// `audio(range)` is the recording in that range, as far as it goes;
     /// `done` when the recording is over.
-    mutating func probe(_ audio: (Int, Int) -> [Float], done: Bool, with transcriber: Transcriber) {
-        let limit = Int(Chunker.probeLimit * Double(chunker.rate))
+    mutating func probe(_ audio: (Range<Int>) -> [Float], done: Bool, with transcriber: Transcriber) {
         for i in parts.indices where parts[i].cut && !parts[i].probed {
             let part = parts[i]
             guard part.spoken else { parts[i].probed = true; continue }
-            let before = audio(max(0, part.end - limit), part.end)
-            let after = audio(part.end, part.end + limit)
-            guard let ahead = chunker.probeReach(after, threshold: part.threshold, complete: done),
-                  let back = chunker.probeReach(before.reversed(), threshold: part.threshold, complete: true)
-            else { continue }
+            guard let clip = chunker.probeClip(at: part.end, threshold: part.threshold, audio, done: done) else { continue }
             parts[i].probed = true
-            let clip = Array(before.suffix(back) + after.prefix(ahead))
             guard Silence.speechSeconds(clip, rate: chunker.rate) >= Silence.minSpeechSeconds else { continue }
             let t0 = Date()
             do {
@@ -311,21 +451,23 @@ final class LiveTranscript {
 
     private let transcriber: Transcriber
     private let chunker: Chunker
-    private let recorded: (Int) -> [Float]
+    private let audio: LiveAudio
     private let progress: (String) -> Void
     private let timer: DispatchSourceTimer
     // Touched only on the transcriber's queue.
-    private var decoded = 0
+    private var cutter: LiveCutter
+    private var decoded: Int { cutter.decoded }
     private var pieces: Pieces
 
     /// `chunker` is fixed at the start: a config reload mid-recording must
     /// not move cuts already made.
-    fileprivate init(transcriber: Transcriber, chunker: Chunker, recorded: @escaping (Int) -> [Float],
+    fileprivate init(transcriber: Transcriber, chunker: Chunker, audio: LiveAudio,
                      progress: @escaping (String) -> Void) {
         self.transcriber = transcriber
         self.chunker = chunker
         self.pieces = Pieces(chunker: chunker)
-        self.recorded = recorded
+        self.cutter = LiveCutter(chunker: chunker)
+        self.audio = audio
         self.progress = progress
         // On the model's queue: polls wait behind a decode instead of piling up.
         timer = DispatchSource.makeTimerSource(queue: transcriber.queue)
@@ -340,25 +482,28 @@ final class LiveTranscript {
     func stop() { timer.cancel() }
 
     /// Decodes what is left of `pcm` (the whole recording) and hands back the
-    /// full text. Completion runs on the transcriber's queue.
+    /// full text. Holds the model until `completion`, which runs on the
+    /// transcriber's queue, returns.
     func finish(_ pcm: [Float], completion: @escaping (Result<String, Error>) -> Void) {
         stop()
+        transcriber.hold()
         let asked = Date()
         transcriber.queue.async {
+            defer { self.transcriber.release() }
             let t0 = Date()
             let waited = Int(t0.timeIntervalSince(asked) * 1000)
             if waited >= 50 { log("the last piece waited \(waited) ms for the model's queue") }
             let early = self.pieces.count
-            let tail = self.decoded < pcm.count ? Array(pcm[self.decoded...]) : []
+            var at = self.decoded
+            let tail = at < pcm.count ? Array(pcm[at...]) : []
             let chunks = self.chunker.split(tail).filter { !$0.isEmpty }
             for (i, chunk) in chunks.enumerated() {
-                self.pieces.take(chunk, at: self.decoded, cut: i < chunks.count - 1, with: self.transcriber)
-                self.decoded += chunk.count
+                self.pieces.take(chunk, at: at, cut: i < chunks.count - 1, with: self.transcriber)
+                at += chunk.count
             }
-            self.pieces.probe({ Array(pcm[min($0, pcm.count)..<min($1, pcm.count)]) }, done: true, with: self.transcriber)
+            self.pieces.probe(LiveAudio(pcm).read, done: true, with: self.transcriber)
             let ms = Int(Date().timeIntervalSince(t0) * 1000)
             log("transcribed \(seconds(pcm.count)) s of audio (\(seconds(self.pieces.fed)) s after pauses) in \(ms) ms after stop (\(self.pieces.summary), \(early) while recording)")
-            self.transcriber.scheduleUnload()
             completion(self.pieces.result)
         }
     }
@@ -367,7 +512,7 @@ final class LiveTranscript {
     /// drops the pieces past it, so decoding resumes from the last one kept.
     func rewind(to cut: Int) {
         transcriber.queue.async {
-            self.decoded = self.pieces.rewind(to: cut)
+            self.cutter.rewind(to: self.pieces.rewind(to: cut))
             log("rewound to \(seconds(cut)) s; \(self.pieces.count) piece\(self.pieces.count == 1 ? "" : "s") kept")
         }
     }
@@ -380,7 +525,7 @@ final class LiveTranscript {
         transcriber.queue.async {
             var spans = self.pieces.spans
             var at = self.decoded
-            let rest = Array(self.recorded(at).prefix(max(0, end - at)))
+            let rest = self.audio.read(at..<max(at, end))
             for chunk in self.chunker.split(rest) where !chunk.isEmpty {
                 defer { at += chunk.count }
                 guard Silence.speechSeconds(chunk, rate: self.chunker.rate) >= Silence.minSpeechSeconds,
@@ -392,16 +537,67 @@ final class LiveTranscript {
     }
 
     private func advance() {
-        let pending = recorded(decoded)
-        var start = 0
-        while let cut = chunker.firstCut(pending[start...]) {
-            pieces.take(Array(pending[start..<cut]), at: decoded, cut: true, with: transcriber)
-            decoded += cut - start
-            start = cut
+        let cut = cutter.next(audio)
+        for piece in cut {
+            pieces.take(piece.samples, at: piece.start, cut: true, with: transcriber)
         }
         // Seams are probed while recording goes on, so stopping rarely waits on one.
-        pieces.probe({ [recorded] from, to in Array(recorded(from).prefix(to - from)) }, done: false, with: transcriber)
-        if start > 0 { progress(pieces.text) }
+        pieces.probe(audio.read, done: false, with: transcriber)
+        if !cut.isEmpty { progress(pieces.text) }
+    }
+}
+
+/// Cuts full pieces off a recording as it arrives, where `Chunker.split`
+/// cuts the whole clip. Keeps the audio past the last cut, so each look
+/// copies only the samples that are new; a cut-back recording (`LiveAudio.cuts`)
+/// is read afresh from the last cut.
+struct LiveCutter {
+    let chunker: Chunker
+    /// Where the next piece starts in the recording.
+    private(set) var decoded = 0
+    /// Samples `decoded..<decoded + pending.count`.
+    private var pending: [Float] = []
+    private var cuts = 0
+    /// `pending.count` when `firstCut` last found nothing in it.
+    private var looked = 0
+
+    init(chunker: Chunker) { self.chunker = chunker }
+
+    /// The pieces that can be cut from what has arrived, each with where it
+    /// starts in the recording, in order.
+    mutating func next(_ audio: LiveAudio) -> [(start: Int, samples: [Float])] {
+        let cutsBefore = audio.cuts()
+        if cutsBefore != cuts { forget(cuts: cutsBefore) }
+        let count = audio.count()
+        if count < decoded + pending.count { forget(cuts: cutsBefore) }
+        let have = decoded + pending.count
+        if count > have { pending += audio.read(have..<count) }
+        // Cut back while reading: what was copied may have moved; read afresh next time.
+        guard audio.cuts() == cutsBefore else { forget(cuts: -1); return [] }
+        // Nothing new since the last look: no cut can have appeared.
+        guard pending.count > looked else { return [] }
+        var out: [(start: Int, samples: [Float])] = []
+        var start = 0
+        while let cut = chunker.firstCut(pending[start...]) {
+            out.append((decoded + start, Array(pending[start..<cut])))
+            start = cut
+        }
+        pending.removeFirst(start)
+        decoded += start
+        looked = pending.count
+        return out
+    }
+
+    /// Decoding picks up at `start` (`Pieces.rewind`).
+    mutating func rewind(to start: Int) {
+        decoded = start
+        forget(cuts: cuts)
+    }
+
+    private mutating func forget(cuts: Int) {
+        pending = []
+        looked = 0
+        self.cuts = cuts
     }
 }
 
