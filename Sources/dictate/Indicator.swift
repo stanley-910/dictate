@@ -1,9 +1,11 @@
 import AppKit
 
-/// Floating pill: a status dot and a scrolling waveform of the live input
-/// level, with a short label beside the dot when the state needs one.
-/// Draggable, on every Space, never takes focus. It redraws only while
-/// something moves (`PillClock.tick`): a still pill costs nothing.
+/// Floating pill: a status light and a scrolling waveform of the live input
+/// level, with a short label beside the light when the state needs one, on
+/// dark graphite glass (`PillSurface`, `PillStyle`). It widens only for a
+/// label that would not fit. Draggable, on every Space, never takes focus. It
+/// redraws only while something moves (`PillClock.tick`): a still pill costs
+/// nothing. With Reduce Motion the decode does not sweep.
 ///
 /// Swiping left on it while recording widens it into the whole take so far,
 /// with a cut line that follows the fingers (`Rewind.snap`); what is
@@ -22,6 +24,7 @@ final class Indicator {
 
     private let panel: NSPanel
     private let wave = WaveView()
+    private let surface: PillSurface
     private var timer: Timer?
     /// What `timer` does, so a reschedule that wants the same keeps it.
     private var running: PillClock.Tick = .idle
@@ -33,10 +36,10 @@ final class Indicator {
     /// The accessibility label last set.
     private var spoken = ""
     private var placing = false
-    private static let size = NSSize(width: 220, height: 44)
+    private static let size = PillStyle.size
     private static let editWidth: CGFloat = 460
     /// Mid-rewind the pill grows a caption row under the waveform.
-    private static let editHeight: CGFloat = 70
+    private static let editHeight: CGFloat = PillStyle.size.height + WaveView.captionHeight
     private static let originKey = "indicatorOrigin"
     /// The cut is made this long after the fingers let go.
     static let graceSeconds = 0.9
@@ -73,24 +76,20 @@ final class Indicator {
         p.isFloatingPanel = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         p.alphaValue = 0
+        // Dark glass on any desktop, in light mode too.
+        p.appearance = NSAppearance(named: .darkAqua)
 
-        let blur = NSVisualEffectView(frame: NSRect(origin: .zero, size: Indicator.size))
-        blur.material = .hudWindow
-        blur.blendingMode = .behindWindow
-        blur.state = .active
-        blur.wantsLayer = true
-        blur.layer?.cornerRadius = Indicator.size.height / 2
-        blur.layer?.masksToBounds = true
-        wave.frame = blur.bounds
-        wave.autoresizingMask = [.width, .height]
-        blur.addSubview(wave)
-        p.contentView = blur
+        surface = PillSurface(frame: NSRect(origin: .zero, size: Indicator.size), wave: wave)
+        surface.wantsLayer = true
+        p.contentView = surface
         panel = p
         wave.onScroll = { [weak self] dx in self?.scrolled(dx) }
         wave.onHold = { [weak self] held in self?.held(held) }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
             guard let self, !self.placing, self.panel.alphaValue > 0 else { return }
-            Indicator.savedOrigin = self.panel.frame.origin
+            // Saved as where a resting-width pill would sit, so a widened one comes back centred.
+            let f = self.panel.frame
+            Indicator.savedOrigin = NSPoint(x: f.midX - Indicator.size.width / 2, y: f.minY)
         }
     }
 
@@ -124,6 +123,7 @@ final class Indicator {
     func show(_ mode: Mode) {
         endRewind(apply: false)
         wave.reset()
+        surface.highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         shown = true
         // A new mode enters itself; the same one starts its clock over here.
         if self.mode == mode { enter() } else { self.mode = mode }
@@ -160,6 +160,7 @@ final class Indicator {
     /// The mode changed, or the pill was shown: its clock starts over.
     private func enter() {
         since = Date()
+        wave.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         wave.mode = mode
         wave.since = since
         if mode == .transcribing { wave.startSweep() }
@@ -169,16 +170,33 @@ final class Indicator {
     /// Something drawn changed outside a tick.
     private func changed(realign: Bool) {
         wave.needsDisplay = true
+        fit()
         speak()
         reschedule(realign: realign)
     }
 
     /// One timer fire: move what moves, then check the timer is still wanted.
     private func step() {
-        // A still waveform under a countdown: only the label changes.
-        if !wave.tick(), mode == .ending, endsAt != nil { wave.needsDisplay = true }
+        // A still waveform under a countdown or a still decode: only the label changes.
+        let counting = mode == .ending || mode == .transcribing
+        if !wave.tick(), counting { wave.needsDisplay = true }
+        // Only a count changes its label's width on its own.
+        if counting { fit() }
         speak()
         reschedule()
+    }
+
+    /// Widens the pill about its middle for a label that needs it, and back.
+    private func fit() {
+        // Not under a rewind or mid-resize: those own the frame.
+        guard shown, !rewinding, !placing else { return }
+        let width = PillStyle.width(label: wave.labelWidth(at: Date()))
+        let old = panel.frame
+        guard abs(width - old.width) > 0.5 else { return }
+        placing = true
+        defer { placing = false }
+        panel.setFrame(NSRect(x: old.midX - width / 2, y: old.minY, width: width, height: old.height), display: true)
+        panel.invalidateShadow()
     }
 
     /// Keeps the timer to what `PillClock.tick` wants now. `realign` restarts
@@ -186,7 +204,7 @@ final class Indicator {
     private func reschedule(realign: Bool = false) {
         guard shown else { return stopTimer() }
         let want = PillClock.tick(mode, elapsed: Date().timeIntervalSince(since), moving: wave.moving,
-                                  remaining: endsAt?.timeIntervalSinceNow)
+                                  remaining: endsAt?.timeIntervalSinceNow, reduceMotion: wave.reduceMotion)
         let live = timer?.isValid == true
         switch (want, running) {
         case (.idle, _):
@@ -290,9 +308,15 @@ final class Indicator {
         }
         placing = true
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.15
+            ctx.duration = wave.reduceMotion ? 0 : 0.15
             panel.animator().setFrame(frame, display: true)
-        }, completionHandler: { [weak self] in self?.placing = false })
+        }, completionHandler: { [weak self] in
+            guard let self else { return }
+            self.placing = false
+            self.panel.invalidateShadow()
+            // Back from a rewind: a label that changed meanwhile gets its width.
+            if !self.rewinding { self.fit() }
+        })
     }
 
     /// The dragged spot if it is still on some screen, else the configured
@@ -300,9 +324,11 @@ final class Indicator {
     private func place() {
         placing = true
         defer { placing = false }
+        // A label may have widened it; it stays centred on the resting spot.
+        let extra = (panel.frame.width - Indicator.size.width) / 2
         if let saved = Indicator.savedOrigin,
            NSScreen.screens.contains(where: { $0.visibleFrame.insetBy(dx: -Indicator.size.width / 2, dy: 0).contains(saved) }) {
-            panel.setFrameOrigin(saved)
+            panel.setFrameOrigin(NSPoint(x: saved.x - extra, y: saved.y))
             return
         }
         let mouse = NSEvent.mouseLocation
@@ -319,7 +345,7 @@ final class Indicator {
         case .bottomLeft:  x = f.minX + m;      y = f.minY + m
         case .bottomRight: x = f.maxX - w - m;  y = f.minY + m
         }
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        panel.setFrameOrigin(NSPoint(x: x - extra, y: y))
     }
 }
 
@@ -355,8 +381,10 @@ enum PillClock {
 
     /// How the pill should redraw. `moving`: the waveform has something to
     /// animate (an audible level, or bars not yet flat). `remaining`: seconds
-    /// to `endsAt`.
-    static func tick(_ mode: Indicator.Mode, elapsed: TimeInterval, moving: Bool, remaining: TimeInterval?) -> Tick {
+    /// to `endsAt`. `reduceMotion`: a decode holds still, waking only for its
+    /// seconds.
+    static func tick(_ mode: Indicator.Mode, elapsed: TimeInterval, moving: Bool, remaining: TimeInterval?,
+                     reduceMotion: Bool = false) -> Tick {
         switch mode {
         case .recording, .armed, .micIssue, .nothing:
             return moving ? .frames : .idle
@@ -365,10 +393,18 @@ enum PillClock {
             guard let remaining, remaining > 0 else { return .idle }
             return .countdown(first: untilTurnover(remaining))
         case .transcribing:
+            if reduceMotion {
+                return elapsed < slow ? .wake(after: slow - elapsed) : .countdown(first: untilNextSecond(elapsed))
+            }
             return elapsed < settle ? .wake(after: settle - elapsed) : .frames
         case .sendArmed, .copied:
             return .idle
         }
+    }
+
+    /// Seconds until `elapsed(_:)` shows the next number.
+    static func untilNextSecond(_ elapsed: TimeInterval) -> TimeInterval {
+        elapsed.rounded(.down) + 1 - elapsed + 0.01
     }
 
     /// Seconds until `countdown(remaining)` shows the next number.
@@ -424,14 +460,23 @@ enum PillClock {
     }
 }
 
-/// Draws the dot, the label and the bars. Levels enter on the right and
-/// scroll left. Mid-rewind it draws the whole take instead, with the cut line.
+/// Draws the light, the label and the bars. Levels enter on the right and
+/// scroll left, the run tapering toward both ends. Mid-rewind it draws the
+/// whole take instead, with the cut line.
 final class WaveView: NSView {
     var mode: Indicator.Mode = .recording
     /// When `mode` began, for the decode's settle and elapsed time.
     var since = Date()
     var endsAt: Date?
     var note: String?
+    /// With Reduce Motion a decode holds still instead of sweeping.
+    var reduceMotion = false
+    /// Draw as of this moment rather than now, for a sample render.
+    var frozenNow: Date?
+    /// Mid-rewind, the caption row under the waveform.
+    static let captionHeight: CGFloat = 26
+
+    override var isOpaque: Bool { false }
     /// Fingers moved this many points (left negative) on a swipe over it.
     var onScroll: ((CGFloat) -> Void)?
     /// Fingers on the trackpad, a swipe coasting or the button down (true),
@@ -481,9 +526,9 @@ final class WaveView: NSView {
     }
 
     static let barWidth: CGFloat = 2, barGap: CGFloat = 1.5
-    private static let editInset: CGFloat = 16, labelWidth: CGFloat = 44
+    private static let editInset: CGFloat = 16, editLabelWidth: CGFloat = 44
     /// The width of the bars mid-rewind, in a view `width` wide.
-    static func editTrack(_ width: CGFloat) -> CGFloat { width - editInset * 2 - labelWidth }
+    static func editTrack(_ width: CGFloat) -> CGFloat { width - editInset * 2 - editLabelWidth }
     static func editBars(_ width: CGFloat) -> Int { Int((editTrack(width) + barGap) / (barWidth + barGap)) }
 
     override func scrollWheel(with event: NSEvent) {
@@ -527,7 +572,7 @@ final class WaveView: NSView {
     private var current: Float = 0
     private var history: [Float]
     private var phase: CGFloat = 0
-    private let bars = 40
+    private let bars = PillStyle.bars
 
     override init(frame: NSRect) {
         history = Array(repeating: 0, count: bars)
@@ -545,6 +590,16 @@ final class WaveView: NSView {
     /// The highlight starts off the left end and sweeps in.
     func startSweep() { phase = -0.6 }
 
+    /// Sets what the waveform shows, for a sample render: `levels` (0...1,
+    /// oldest first, the newest at the right), the light's `level`, and where
+    /// a decode's sweep is (0...1 across the bars).
+    func preview(levels: [Float], level: Float, sweep: CGFloat? = nil) {
+        history = Array((Array(repeating: 0, count: bars) + levels).suffix(bars))
+        current = level
+        if let sweep { phase = sweep }
+        needsDisplay = true
+    }
+
     private var flat: Bool { current == 0 && history.allSatisfy { $0 == 0 } }
 
     /// Whether a tick would change anything drawn.
@@ -552,7 +607,7 @@ final class WaveView: NSView {
         switch mode {
         case .recording, .armed, .ending, .micIssue: return !flat || WaveView.normalize(target) > 0
         case .nothing: return !flat
-        case .transcribing: return true
+        case .transcribing: return !reduceMotion
         case .sendArmed, .copied: return false
         }
     }
@@ -562,14 +617,14 @@ final class WaveView: NSView {
     func tick() -> Bool {
         switch mode {
         case .recording, .armed, .ending, .micIssue:
-            // Fast attack, slow release, then scroll.
+            // Eased attack, slow release, then scroll.
             let t = WaveView.normalize(target)
             if t == 0, flat { return false }
-            current = t > current ? t : max(t, current * 0.82)
-            if current < 0.01 { current = t }
+            current = PillStyle.follow(current, toward: t)
             history.removeFirst()
             history.append(current)
         case .transcribing:
+            guard !reduceMotion else { return false }
             phase += 0.045
             if phase > 1.6 { phase = -0.6 }
         case .nothing:
@@ -594,62 +649,118 @@ final class WaveView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if let edit { return draw(edit) }
-        let h = bounds.height
-        let now = Date()
+        let now = frozenNow ?? Date()
         let elapsed = now.timeIntervalSince(since)
-        let dotColor: NSColor
-        let barColor: NSColor
-        var textColor = NSColor.labelColor
-        switch mode {
-        case .recording: dotColor = .systemRed; barColor = .labelColor
-        case .armed: dotColor = .systemYellow; barColor = .systemYellow
-        case .ending: dotColor = .systemPurple; barColor = .systemPurple
-        case .micIssue: dotColor = .systemOrange; barColor = .secondaryLabelColor
-        case .transcribing: dotColor = .systemOrange; barColor = .labelColor; textColor = .secondaryLabelColor
-        case .nothing: dotColor = .systemGray; barColor = .systemGray; textColor = .secondaryLabelColor
-        case .sendArmed: dotColor = .systemGreen; barColor = .labelColor
-        case .copied: dotColor = .controlAccentColor; barColor = .labelColor
+        let tone = PillStyle.tone(mode)
+        let mid = bounds.midY
+        let live: Set<Indicator.Mode> = [.recording, .armed, .ending, .micIssue]
+        drawLight(tone.light, at: NSPoint(x: PillStyle.lightX, y: mid), level: live.contains(mode) ? current : 0)
+
+        // A label sits right of the light; the bars give way to it from the left.
+        var start = PillStyle.labelX
+        if mode == .sendArmed {
+            start = drawKeycap(at: PillStyle.labelX, mid: mid) + PillStyle.labelGap
+        } else if let label = styledLabel(at: now, color: tone.text) {
+            let room = bounds.width - PillStyle.labelX - PillStyle.labelGap - PillStyle.minWave - PillStyle.rightInset
+            let width = min(ceil(label.size().width), max(0, room))
+            let font = PillStyle.labelFont
+            // Centred on the cap height, so the words sit level with the light.
+            let baseline = (mid - font.capHeight / 2).rounded()
+            // Laid out from the rect's top, so its top sits an ascender above the baseline.
+            let lineHeight = ceil(font.ascender - font.descender) + 1
+            label.draw(with: NSRect(x: PillStyle.labelX, y: baseline + font.ascender - lineHeight, width: width, height: lineHeight),
+                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            start = PillStyle.labelX + width + PillStyle.labelGap
         }
+        drawBars(from: start, mid: mid, color: tone.bars, elapsed: elapsed)
+    }
 
-        let dotR: CGFloat = 4.5
-        dotColor.setFill()
-        NSBezierPath(ovalIn: NSRect(x: 16, y: h / 2 - dotR, width: dotR * 2, height: dotR * 2)).fill()
+    /// The label for the mode at `now`, set in the pill's font; nil: none.
+    private func styledLabel(at now: Date, color: NSColor) -> NSAttributedString? {
+        guard let text = PillClock.label(mode, elapsed: now.timeIntervalSince(since),
+                                         remaining: endsAt?.timeIntervalSince(now), note: note) else { return nil }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        return NSAttributedString(string: text, attributes: [
+            .font: PillStyle.labelFont, .foregroundColor: color, .paragraphStyle: style,
+        ])
+    }
 
-        // A label sits right of the dot; the bars give way to it from the left.
-        var start: CGFloat = 34
-        if let text = PillClock.label(mode, elapsed: elapsed, remaining: endsAt?.timeIntervalSince(now), note: note) {
-            let font = mode == .sendArmed ? NSFont.systemFont(ofSize: 15, weight: .semibold)
-                : NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-            let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: textColor])
-            let size = label.size()
-            label.draw(at: NSPoint(x: 31, y: (h - size.height) / 2))
-            start = 31 + size.width + 8
-        }
+    /// Points the label (or the return keycap) takes beside the light; 0: none.
+    func labelWidth(at now: Date) -> CGFloat {
+        if mode == .sendArmed { return PillStyle.keycap.width }
+        return styledLabel(at: now, color: .white).map { ceil($0.size().width) } ?? 0
+    }
 
-        let left: CGFloat = 34, right = bounds.width - 16
-        let gap: CGFloat = 1.5
-        let w = (right - left - gap * CGFloat(bars - 1)) / CGFloat(bars)
-        let maxH = h - 18
+    /// A bead of light with a soft halo that swells a little with the voice.
+    private func drawLight(_ color: NSColor, at c: NSPoint, level: Float) {
+        let halo = PillStyle.halo(level)
+        NSGradient(colors: [color.withAlphaComponent(halo.alpha), color.withAlphaComponent(halo.alpha * 0.35),
+                            color.withAlphaComponent(0)], atLocations: [0, 0.5, 1], colorSpace: .sRGB)?
+            .draw(fromCenter: c, radius: 0, toCenter: c, radius: halo.radius, options: [])
+        let r = PillStyle.lightRadius
+        let bead = NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+        // Lit from above: a touch paler at the top.
+        NSGradient(starting: PillStyle.mix(color, .white, 0.4), ending: color)?
+            .draw(in: bead, relativeCenterPosition: NSPoint(x: 0, y: 0.6))
+    }
+
+    /// A small light return key, raised on a darker lip, holding ⏎. Returns its right edge.
+    private func drawKeycap(at x: CGFloat, mid: CGFloat) -> CGFloat {
+        let k = PillStyle.keycap
+        let face = NSRect(x: x, y: (mid - k.height / 2 + 1).rounded(), width: k.width, height: k.height - 1.5)
+        let radius: CGFloat = 5
+        PillStyle.srgb(0x8E8E96).setFill()
+        NSBezierPath(roundedRect: face.offsetBy(dx: 0, dy: -1.5), xRadius: radius, yRadius: radius).fill()
+        let shape = NSBezierPath(roundedRect: face, xRadius: radius, yRadius: radius)
+        NSGradient(starting: PillStyle.srgb(0xFBFBFC), ending: PillStyle.srgb(0xDCDCE2))?.draw(in: shape, angle: -90)
+        let glyph = NSAttributedString(string: PillClock.send, attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+            .foregroundColor: PillStyle.srgb(0x1C1C20),
+        ])
+        let size = glyph.size()
+        glyph.draw(at: NSPoint(x: face.midX - size.width / 2, y: face.midY - size.height / 2))
+        return face.maxX
+    }
+
+    /// The run of bars from `start` to the right inset, newest at the right,
+    /// centred in the space and tapered toward both ends.
+    private func drawBars(from start: CGFloat, mid: CGFloat, color: NSColor, elapsed: TimeInterval) {
+        let right = bounds.width - PillStyle.rightInset
+        let w = PillStyle.barWidth, step = w + PillStyle.barGap
+        let n = min(bars, max(0, Int((right - start + PillStyle.barGap) / step)))
+        guard n > 0 else { return }
+        // On the half point, so the bars land on Retina pixels.
+        let x0 = ((start + (right - start - (CGFloat(n) * step - PillStyle.barGap)) / 2) * 2).rounded() / 2
+        let maxH = bounds.height - PillStyle.barPad * 2
         let base: CGFloat
         switch mode {
-        case .transcribing: base = PillClock.dim(elapsed)
+        case .transcribing: base = reduceMotion ? 0.5 : PillClock.dim(elapsed)
         case .sendArmed, .copied: base = PillClock.dimAlpha
         default: base = 1
         }
-        let sweeping = mode == .transcribing && elapsed >= PillClock.settle
-        for (i, level) in history.enumerated() {
-            let x = left + CGFloat(i) * (w + gap)
-            guard x >= start else { continue }
-            let bh = max(2, CGFloat(level) * maxH)
+        let sweeping = mode == .transcribing && !reduceMotion && elapsed >= PillClock.settle
+        let ink = color.alphaComponent
+        for j in 0..<n {
+            let level = CGFloat(history[bars - n + j])
+            let taper = PillStyle.taper(j, of: n)
             var alpha = base
             if sweeping {
                 // Dim the frozen waveform and sweep a highlight across it.
-                let d = abs(CGFloat(i) / CGFloat(bars) - phase)
+                let d = abs(CGFloat(j) / CGFloat(n) - phase)
                 alpha = base + (1 - base) * max(0, 1 - d * 6)
             }
-            barColor.withAlphaComponent(alpha).setFill()
-            NSBezierPath(roundedRect: NSRect(x: x, y: h / 2 - bh / 2, width: w, height: bh),
-                         xRadius: w / 2, yRadius: w / 2).fill()
+            alpha *= ink * (0.35 + 0.65 * taper)
+            let bh = w + (maxH - w) * level * taper
+            let rect = NSRect(x: x0 + CGFloat(j) * step, y: mid - bh / 2, width: w, height: bh)
+            if level > 0.3 {
+                // A faint bloom around the loud bars, so the wave reads as light.
+                color.withAlphaComponent(alpha * 0.14 * level).setFill()
+                let bloom = rect.insetBy(dx: -1.2, dy: -1.2)
+                NSBezierPath(roundedRect: bloom, xRadius: bloom.width / 2, yRadius: bloom.width / 2).fill()
+            }
+            color.withAlphaComponent(alpha).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: w / 2, yRadius: w / 2).fill()
         }
     }
 
@@ -658,35 +769,47 @@ final class WaveView: NSView {
     private func draw(_ edit: Edit) {
         let h = bounds.height
         // The waveform keeps the pill's own height at the top; the caption takes the rest.
-        let waveH = min(h, 44), mid = h - waveH / 2, maxH = waveH - 18
+        let waveH = min(h, PillStyle.size.height), mid = h - waveH / 2, maxH = waveH - PillStyle.barPad * 2
         let left = WaveView.editInset, track = WaveView.editTrack(bounds.width)
         // Fractional, so the line glides rather than stepping a pixel or a bar at a time.
         let cutX = left + track * edit.position
-        let step = WaveView.barWidth + WaveView.barGap
+        let w = WaveView.barWidth, step = w + WaveView.barGap
         let bars = NSBezierPath()
         for (i, level) in edit.bars.enumerated() {
             let x = left + CGFloat(i) * step
-            let bh = max(2, CGFloat(level) * maxH)
-            bars.append(NSBezierPath(roundedRect: NSRect(x: x, y: mid - bh / 2, width: WaveView.barWidth, height: bh),
-                                     xRadius: 1, yRadius: 1))
+            let bh = w + (maxH - w) * CGFloat(level)
+            bars.append(NSBezierPath(roundedRect: NSRect(x: x, y: mid - bh / 2, width: w, height: bh),
+                                     xRadius: w / 2, yRadius: w / 2))
         }
         // Solid left of the line and dim right of it, splitting a bar the line crosses.
-        for (rect, alpha) in [(NSRect(x: 0, y: 0, width: cutX, height: h), 1.0),
-                              (NSRect(x: cutX, y: 0, width: bounds.width - cutX, height: h), 0.25)] {
+        for (rect, alpha) in [(NSRect(x: 0, y: 0, width: cutX, height: h), 0.92),
+                              (NSRect(x: cutX, y: 0, width: bounds.width - cutX, height: h), 0.22)] {
             NSGraphicsContext.saveGraphicsState()
             rect.clip()
-            NSColor.labelColor.withAlphaComponent(alpha).setFill()
+            PillStyle.bar.withAlphaComponent(alpha).setFill()
             bars.fill()
             NSGraphicsContext.restoreGraphicsState()
         }
-        NSColor.systemRed.setFill()
-        NSBezierPath(roundedRect: NSRect(x: cutX - 1, y: 6, width: 2, height: h - 12), xRadius: 1, yRadius: 1).fill()
+
+        if h > waveH {
+            // A hairline between the waveform and the words.
+            NSColor(white: 1, alpha: 0.07).setFill()
+            NSRect(x: left, y: h - waveH, width: bounds.width - left * 2, height: 0.5).fill()
+        }
+
+        // The cut line in the recording light's coral, with a soft glow and a
+        // bead on top for the fingers to follow.
+        let top = h - 6, bottom: CGFloat = 6
+        PillStyle.coral.withAlphaComponent(0.22).setFill()
+        NSBezierPath(roundedRect: NSRect(x: cutX - 2.5, y: bottom, width: 5, height: top - bottom), xRadius: 2.5, yRadius: 2.5).fill()
+        PillStyle.coral.setFill()
+        NSBezierPath(roundedRect: NSRect(x: cutX - 1, y: bottom, width: 2, height: top - bottom), xRadius: 1, yRadius: 1).fill()
+        NSBezierPath(ovalIn: NSRect(x: cutX - 3, y: top - 5, width: 6, height: 6)).fill()
 
         if edit.line < edit.end {
             let seconds = Double(edit.end - edit.line) / Recorder.targetRate
             let label = NSAttributedString(string: String(format: "−%.1fs", seconds), attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
-                .foregroundColor: NSColor.secondaryLabelColor,
+                .font: PillStyle.labelFont, .foregroundColor: PillStyle.secondaryText,
             ])
             let size = label.size()
             label.draw(at: NSPoint(x: bounds.width - WaveView.editInset - size.width, y: mid - size.height / 2))
@@ -694,26 +817,29 @@ final class WaveView: NSView {
         if h > waveH { drawCaption(edit, at: cutX, height: h - waveH) }
     }
 
+    /// Words to be cut: present but plainly set aside.
+    static let cutText = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.4)
+
     /// The words kept, ending at the line, and the words to cut, starting
     /// there, in a row `height` tall at the bottom.
     private func drawCaption(_ edit: Edit, at x: CGFloat, height: CGFloat) {
-        let font = NSFont.systemFont(ofSize: 12)
-        let y = (height - font.ascender + font.descender) / 2 + 2
+        let font = NSFont.systemFont(ofSize: 11.5)
+        let y = ((height - font.capHeight) / 2 + font.descender).rounded()
         let gap: CGFloat = 5
         NSGraphicsContext.saveGraphicsState()
         NSRect(x: WaveView.editInset, y: 0, width: bounds.width - WaveView.editInset * 2, height: height).clip()
         defer { NSGraphicsContext.restoreGraphicsState() }
         guard let words = edit.words else {
-            NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
+            NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: WaveView.cutText])
                 .draw(at: NSPoint(x: x + gap, y: y))
             return
         }
         // A word is kept when most of it is left of the line.
         let split = words.firstIndex { ($0.start + $0.end) / 2 >= edit.line } ?? words.count
         let kept = NSAttributedString(string: words[max(0, split - 30)..<split].map(\.text).joined(separator: " "),
-                                      attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+                                      attributes: [.font: font, .foregroundColor: PillStyle.primaryText])
         let cut = NSAttributedString(string: words[split..<min(words.count, split + 30)].map(\.text).joined(separator: " "),
-                                     attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
+                                     attributes: [.font: font, .foregroundColor: WaveView.cutText])
         guard let cg = NSGraphicsContext.current?.cgContext else { return }
         cg.beginTransparencyLayer(auxiliaryInfo: nil)
         kept.draw(at: NSPoint(x: x - gap - kept.size().width, y: y))

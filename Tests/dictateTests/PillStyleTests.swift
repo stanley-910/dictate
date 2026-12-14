@@ -1,0 +1,347 @@
+import AppKit
+import Testing
+@testable import dictate
+
+/// The pill's look: its width for a label, the waveform's taper and motion,
+/// the light's halo, label contrast, and a real render of the views.
+struct PillStyleTests {
+    @Test func restingSize() {
+        #expect(PillStyle.size == NSSize(width: 192, height: 36))
+        // The bars fill the resting track and no more.
+        let run = CGFloat(PillStyle.bars) * (PillStyle.barWidth + PillStyle.barGap) - PillStyle.barGap
+        let track = PillStyle.size.width - PillStyle.labelX - PillStyle.rightInset
+        #expect(run <= track && track - run < PillStyle.barWidth + PillStyle.barGap)
+    }
+
+    @Test(arguments: [
+        // No label, or a short one: the resting width.
+        (0.0, 192.0), (30, 192), (95, 192),
+        // A long mic note widens it just enough, up to the cap.
+        (100, 197), (165.2, 263), (400, 340),
+    ] as [(CGFloat, CGFloat)])
+    func width(_ label: CGFloat, _ width: CGFloat) {
+        #expect(PillStyle.width(label: label) == width)
+    }
+
+    @Test func taperIsSymmetricAndEasesToTheEnds() {
+        let n = 34
+        let t = (0..<n).map { PillStyle.taper($0, of: n) }
+        for i in 0..<n { #expect(abs(t[i] - t[n - 1 - i]) < 1e-9) }
+        // Rising from the left end to full across the middle.
+        for i in 1..<(n / 2) { #expect(t[i] >= t[i - 1]) }
+        #expect(t[n / 2] == 1)
+        #expect(t[0] > PillStyle.taperFloor && t[0] < 0.5)
+        #expect(PillStyle.taper(0, of: 1) == 1)
+    }
+
+    @Test func followEasesUpAndSettlesOnSilence() {
+        // The attack moves most of the way, not all at once.
+        let up = PillStyle.follow(0, toward: 1)
+        #expect(up > 0.5 && up < 1)
+        // The release is slower, and never undershoots the target.
+        let down = PillStyle.follow(1, toward: 0.2)
+        #expect(down > 0.8 && down >= 0.2)
+        // Silence lands exactly on zero, so the pill can go still.
+        var level: Float = 1
+        var frames = 0
+        while level > 0 && frames < 100 { level = PillStyle.follow(level, toward: 0); frames += 1 }
+        #expect(level == 0)
+        #expect(frames < 40)
+    }
+
+    @Test func haloGrowsWithTheVoice() {
+        let rest = PillStyle.halo(0), loud = PillStyle.halo(1), over = PillStyle.halo(3)
+        #expect(rest.radius > PillStyle.lightRadius && rest.alpha > 0)
+        #expect(loud.radius > rest.radius && loud.alpha > rest.alpha)
+        #expect(loud.alpha <= 0.5)
+        #expect(over.radius == loud.radius && over.alpha == loud.alpha)
+    }
+
+    /// Every label stays readable on the glass over a white or black desktop,
+    /// counting the tint alone: the blur only darkens it further.
+    @Test(arguments: [Indicator.Mode.recording, .armed, .ending, .micIssue, .transcribing, .nothing, .sendArmed, .copied])
+    func labelContrast(_ mode: Indicator.Mode) {
+        for backdrop in [NSColor.white, .black, PillStyle.srgb(0x7F7F7F)] {
+            let text = PillStyle.tone(mode).text
+            #expect(PillStyle.contrast(text, backdrop: backdrop) >= 4.5, "\(mode) on \(backdrop)")
+            #expect(PillStyle.contrast(text, tint: PillStyle.tintHighContrast, backdrop: backdrop) >= 7)
+        }
+    }
+
+    @Test func contrastMath() {
+        #expect(abs(PillStyle.contrast(.white, tint: .black, backdrop: .white) - 21) < 0.01)
+        #expect(abs(PillStyle.luminance(PillStyle.srgb(0x777777)) - 0.184) < 0.002)
+    }
+
+    /// The real views draw the light where it belongs, in coral, on dark glass.
+    @Test @MainActor func rendersTheRecordingPill() throws {
+        let render = PillRender()
+        let wave = render.wave(.recording, levels: PillRender.speech(PillStyle.bars), level: 0.7)
+        let rep = try #require(render.bitmap(wave, size: PillStyle.size))
+        let light = try #require(rep.colorAt(x: Int(PillStyle.lightX * 2), y: Int(PillStyle.size.height))?.usingColorSpace(.sRGB))
+        #expect(light.redComponent > 0.75 && light.redComponent > light.blueComponent + 0.2)
+        // Between the light and the bars: graphite glass, not empty.
+        let glass = try #require(rep.colorAt(x: Int(PillStyle.labelX * 2) - 6, y: 10)?.usingColorSpace(.sRGB))
+        #expect(glass.alphaComponent > 0.8 && glass.redComponent < 0.3)
+    }
+
+    /// Opt-in: renders every state, on a light and a dark desktop, to one
+    /// PNG sheet at the path in `DICTATE_PILL_SAMPLES`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["DICTATE_PILL_SAMPLES"] != nil))
+    @MainActor func sampleSheet() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["DICTATE_PILL_SAMPLES"])
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        let png = try #require(PillRender().sheet())
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try png.write(to: url)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+    }
+}
+
+/// With Reduce Motion a decode does not sweep: it wakes once to show its
+/// seconds, then only as each new second turns over.
+struct PillMotionTests {
+    @Test(arguments: [
+        (0.0, PillClock.Tick.wake(after: 0.6)),
+        (0.4, .wake(after: 0.2)),
+        (0.6, .countdown(first: 0.41)),
+        (2.7, .countdown(first: 0.31)),
+    ] as [(TimeInterval, PillClock.Tick)])
+    func decodeHoldsStill(_ elapsed: TimeInterval, _ want: PillClock.Tick) {
+        let got = PillClock.tick(.transcribing, elapsed: elapsed, moving: true, remaining: nil, reduceMotion: true)
+        switch (got, want) {
+        case (.countdown(let a), .countdown(let b)), (.wake(let a), .wake(let b)):
+            #expect(abs(a - b) < 1e-9)
+        default:
+            Issue.record("\(got) is not \(want)")
+        }
+    }
+
+    /// Recording still follows the voice: its waveform is the point.
+    @Test func recordingStillMoves() {
+        #expect(PillClock.tick(.recording, elapsed: 0, moving: true, remaining: nil, reduceMotion: true) == .frames)
+        #expect(PillClock.tick(.transcribing, elapsed: 1, moving: true, remaining: nil, reduceMotion: false) == .frames)
+    }
+
+    @Test @MainActor func stillDecodeDoesNotTick() {
+        let wave = WaveView()
+        wave.mode = .transcribing
+        wave.reduceMotion = true
+        #expect(!wave.moving)
+        #expect(!wave.tick())
+        wave.reduceMotion = false
+        #expect(wave.moving)
+        #expect(wave.tick())
+    }
+
+    /// Only a label too long for the resting pill widens it.
+    @Test @MainActor func labelWidth() {
+        let wave = WaveView()
+        let now = Date()
+        wave.mode = .recording
+        #expect(wave.labelWidth(at: now) == 0)
+        wave.mode = .sendArmed
+        #expect(wave.labelWidth(at: now) == PillStyle.keycap.width)
+        for mode in [Indicator.Mode.armed, .nothing, .copied] {
+            wave.mode = mode
+            #expect(PillStyle.width(label: wave.labelWidth(at: now)) == PillStyle.size.width, "\(mode)")
+        }
+        wave.mode = .micIssue
+        wave.note = "Using External USB Microphone"
+        #expect(PillStyle.width(label: wave.labelWidth(at: now)) > PillStyle.size.width)
+    }
+}
+
+/// Renders the production pill views offscreen from generated levels: no
+/// microphone, no recordings, no screenshots.
+@MainActor
+struct PillRender {
+    /// A fixed clock, so every render is identical.
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    /// Speech-like levels, oldest first: syllables with a breath in the middle.
+    static func speech(_ count: Int) -> [Float] {
+        (0..<count).map { i in
+            let x = Float(i)
+            let syllable = abs(sin(x * 0.62)) * (0.62 + 0.38 * sin(x * 0.19 + 1.3))
+            let breath: Float = (11...13).contains(i % 24) ? 0.15 : 1
+            return min(1, 0.08 + 0.88 * syllable * breath)
+        }
+    }
+
+    func wave(_ mode: Indicator.Mode, levels: [Float], level: Float, elapsed: TimeInterval = 1,
+              remaining: TimeInterval? = nil, note: String? = nil, sweep: CGFloat? = nil) -> WaveView {
+        let wave = WaveView()
+        wave.mode = mode
+        wave.frozenNow = now
+        wave.since = now.addingTimeInterval(-elapsed)
+        wave.endsAt = remaining.map { now.addingTimeInterval($0) }
+        wave.note = note
+        wave.preview(levels: levels, level: level, sweep: sweep)
+        return wave
+    }
+
+    /// The pill as the panel holds it, at 2x, its blur stood in for.
+    func bitmap(_ wave: WaveView, size: NSSize) -> NSBitmapImageRep? {
+        let surface = PillSurface(frame: NSRect(origin: .zero, size: size), wave: wave, standIn: true)
+        surface.appearance = NSAppearance(named: .darkAqua)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = size
+        surface.cacheDisplay(in: surface.bounds, to: rep)
+        return rep
+    }
+
+    /// A rewind of a generated take, the line pulled back to 70%.
+    func rewind() -> WaveView {
+        let rate = Int(Recorder.targetRate)
+        var seed: UInt32 = 7
+        // Words of tone shaped like syllables, short gaps between and two real pauses.
+        let plan: [(Double, Bool)] = [(0.3, false), (1.4, true), (0.12, false), (0.9, true), (0.45, false),
+                                      (1.6, true), (0.1, false), (0.8, true), (0.5, false), (1.1, true), (0.25, false)]
+        var pcm: [Float] = []
+        for (seconds, voiced) in plan {
+            let n = Int(seconds * Double(rate))
+            for i in 0..<n {
+                seed = seed &* 1_664_525 &+ 1_013_904_223
+                let noise = (Float(seed >> 8) / Float(1 << 24) - 0.5) * 0.002
+                guard voiced else { pcm.append(noise); continue }
+                let t = Float(i) / Float(rate)
+                let syllables = 0.55 + 0.45 * sin(t * 2 * .pi * 3.2)
+                let edge = min(1, Float(min(i, n - i)) / Float(rate / 20))
+                pcm.append(noise + 0.25 * syllables * edge * sin(t * 2 * .pi * 180))
+            }
+        }
+        let wave = WaveView()
+        wave.mode = .recording
+        wave.frozenNow = now
+        var edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(460))
+        let track = WaveView.editTrack(460)
+        edit.scrub(-0.3 * track, width: track)
+        edit.words = Rewind.place([(0..<pcm.count, "so the draft goes out after lunch and then we read it through together before Friday")],
+                                  in: pcm, rate: rate)
+        wave.edit = edit
+        return wave
+    }
+
+    struct Sample {
+        let title: String
+        let wave: WaveView
+        var height: CGFloat = PillStyle.size.height
+        var width: CGFloat?
+    }
+
+    func samples() -> [Sample] {
+        let speech = PillRender.speech(PillStyle.bars)
+        let quiet = speech.map { $0 * 0.35 }
+        let note = "Using External Microphone"
+        let mic = wave(.micIssue, levels: [Float](repeating: 0, count: 6) + quiet.prefix(8), level: 0, note: note)
+        return [
+            Sample(title: "Recording", wave: wave(.recording, levels: speech, level: 0.75)),
+            Sample(title: "Esc again", wave: wave(.armed, levels: speech, level: 0.45)),
+            Sample(title: "Countdown", wave: wave(.ending, levels: speech, level: 0.6, remaining: 27.6)),
+            Sample(title: "Mic issue", wave: mic, width: PillStyle.width(label: mic.labelWidth(at: now))),
+            Sample(title: "Processing", wave: wave(.transcribing, levels: speech, level: 0, elapsed: 2.4, sweep: 0.42)),
+            Sample(title: "No speech", wave: wave(.nothing, levels: [], level: 0)),
+            Sample(title: "Send armed", wave: wave(.sendArmed, levels: speech, level: 0)),
+            Sample(title: "Copied", wave: wave(.copied, levels: speech, level: 0)),
+            Sample(title: "Rewind", wave: rewind(), height: PillStyle.size.height + WaveView.captionHeight, width: 460),
+        ]
+    }
+
+    /// Every state on a light and a dark desktop, as PNG data.
+    func sheet() -> Data? {
+        let rows = samples()
+        let margin: CGFloat = 40, titleWidth: CGFloat = 130, pane: CGFloat = 540, gutter: CGFloat = 20
+        let header: CGFloat = 104, rowGap: CGFloat = 26
+        let rowHeights = rows.map { $0.height + rowGap }
+        let size = NSSize(width: margin * 2 + titleWidth + pane * 2 + gutter,
+                          height: header + rowHeights.reduce(0, +) + margin)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.cgContext.scaleBy(x: 2, y: 2)
+        defer { NSGraphicsContext.restoreGraphicsState() }
+
+        PillStyle.srgb(0xF7F7F8).setFill()
+        NSRect(origin: .zero, size: size).fill()
+        text("Dictate pill", size: 17, weight: .semibold, color: PillStyle.srgb(0x1D1D1F))
+            .draw(at: NSPoint(x: margin, y: size.height - 44))
+        text("Production views rendered offscreen from generated levels. The HUD blur is approximated; the window shadow is drawn by the sheet.",
+             size: 11.5, weight: .regular, color: PillStyle.srgb(0x6E6E73))
+            .draw(at: NSPoint(x: margin, y: size.height - 62))
+
+        let top = size.height - header
+        let panes = [(NSRect(x: margin + titleWidth, y: margin, width: pane, height: top - margin), true),
+                     (NSRect(x: margin + titleWidth + pane + gutter, y: margin, width: pane, height: top - margin), false)]
+        for (rect, light) in panes {
+            backdrop(rect, light: light)
+            text(light ? "Light desktop" : "Dark desktop", size: 11, weight: .medium, color: PillStyle.srgb(0x86868B))
+                .draw(at: NSPoint(x: rect.minX + 2, y: top + 6))
+        }
+
+        var y = top
+        for row in rows {
+            y -= row.height + rowGap
+            let rowMid = y + (row.height + rowGap) / 2
+            let title = text(row.title, size: 12, weight: .medium, color: PillStyle.srgb(0x3A3A3C))
+            title.draw(at: NSPoint(x: margin, y: rowMid - title.size().height / 2))
+            let pillSize = NSSize(width: row.width ?? PillStyle.size.width, height: row.height)
+            guard let pill = bitmap(row.wave, size: pillSize) else { continue }
+            for (rect, _) in panes {
+                let frame = NSRect(x: (rect.midX - pillSize.width / 2).rounded(), y: (rowMid - pillSize.height / 2).rounded(),
+                                   width: pillSize.width, height: pillSize.height)
+                NSGraphicsContext.saveGraphicsState()
+                let shadow = NSShadow()
+                shadow.shadowColor = NSColor(white: 0, alpha: 0.3)
+                shadow.shadowBlurRadius = 12
+                shadow.shadowOffset = NSSize(width: 0, height: -4)
+                shadow.set()
+                pill.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+        context.flushGraphics()
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    /// A desktop to set the pill on: a pale document, or a dark wallpaper,
+    /// each with some shapes behind so the glass has something to sit over.
+    private func backdrop(_ rect: NSRect, light: Bool) {
+        let shape = NSBezierPath(roundedRect: rect, xRadius: 14, yRadius: 14)
+        NSGraphicsContext.saveGraphicsState()
+        shape.addClip()
+        let colors = light ? [PillStyle.srgb(0xFDFCFA), PillStyle.srgb(0xE9EDF2)]
+            : [PillStyle.srgb(0x2A3142), PillStyle.srgb(0x0F1218)]
+        NSGradient(colors: colors)?.draw(in: rect, angle: -70)
+        // Text-like lines, so the pill reads against busy content too.
+        let ink = light ? NSColor(white: 0, alpha: 0.07) : NSColor(white: 1, alpha: 0.06)
+        ink.setFill()
+        var lineY = rect.maxY - 30
+        var i = 0
+        while lineY > rect.minY + 20 {
+            let w = rect.width - 60 - CGFloat((i * 37) % 140)
+            NSBezierPath(roundedRect: NSRect(x: rect.minX + 30, y: lineY, width: w, height: 7), xRadius: 3.5, yRadius: 3.5).fill()
+            lineY -= 19
+            i += 1
+        }
+        // A soft colour field, as a wallpaper or a photo would give.
+        let glow = light ? PillStyle.srgb(0x7FB2FF, 0.22) : PillStyle.srgb(0xFF7A59, 0.18)
+        NSGradient(starting: glow, ending: glow.withAlphaComponent(0))?
+            .draw(fromCenter: NSPoint(x: rect.maxX - 120, y: rect.minY + 110), radius: 0,
+                  toCenter: NSPoint(x: rect.maxX - 120, y: rect.minY + 110), radius: 260, options: [])
+        NSGraphicsContext.restoreGraphicsState()
+        (light ? NSColor(white: 0, alpha: 0.08) : NSColor(white: 0, alpha: 0.3)).setStroke()
+        shape.lineWidth = 1
+        shape.stroke()
+    }
+
+    private func text(_ s: String, size: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSAttributedString {
+        NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color])
+    }
+}
