@@ -620,10 +620,13 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func canPasteEarly(_ transcript: Transcript, stopFlags: CGEventFlags, own: CGEventFlags,
                                target: NSRunningApplication?) -> Bool {
         let others = stopFlags.union(currentFlags).subtracting(own)
+        // An app whose profile forbids sending has no choice to make.
+        let app = target?.bundleIdentifier
         return SendGate.canPasteEarly(
             text: transcript.text, recording: recording, pasterIdle: Paster.isIdle,
             stoppedIn: target?.processIdentifier, frontNow: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-            without: config.delivery(for: others), with: config.delivery(for: others.union(own)))
+            without: config.delivery(config.delivery(for: others), for: app),
+            with: config.delivery(config.delivery(for: others.union(own)), for: app))
     }
 
     /// Moves the open send along: a Return when its time comes, or settled
@@ -670,7 +673,11 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func deliver(_ job: Job, _ result: Result<Transcript, Error>, gate: SendGate? = nil) {
         lastOutcome = nil
         switch (job, result) {
-        case (.dictation(let stopFlags, let ownFlags, _, let target, let pastedByHand, let timing), .success(let transcript)):
+        case (.dictation(let stopFlags, let ownFlags, _, let target, let pastedByHand, let timing), .success(let decoded)):
+            // The app's profile, if it has one: its own rules, spacing and sends.
+            let app = target?.bundleIdentifier
+            let cfg = config.withMenuPicks.forApp(app)
+            let transcript = cfg.reprocess(decoded, for: app)
             var text = transcript.text
             if text.isEmpty {
                 // Silence, or speech too quiet for the gate: say so rather
@@ -683,7 +690,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // While the next recording runs, the modifiers held are its own
             // (a hold key, a delivery pick for it): only the stop's count.
             let held = HeldModifiers.forDelivery(stop: stopFlags, now: currentFlags, own: ownFlags, nextRecording: recording)
-            let chosen = gate == nil ? config.delivery(for: held) : .paste
+            let chosen = gate == nil ? cfg.delivery(config.delivery(for: held), for: app) : .paste
             let front = NSWorkspace.shared.frontmostApplication
             let delivery = PasteTarget.delivery(chosen, stoppedIn: target?.processIdentifier, frontNow: front?.processIdentifier)
             /// Into the history once it has landed: `at` is when the paste
@@ -702,7 +709,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // The clipboard holds one thing: the text, without any images.
                 text = ClipboardHistory.text(ClipboardHistory.shared.fill(text, order: config.pasteOrder, pastedByHand: pastedByHand))
                 if text.isEmpty { return }
-                if config.trailingSpace { text += " " }
+                if cfg.trailingSpace { text += " " }
                 Paster.copy(text)
                 let copiedAt = Date()
                 lastDelivered = text
@@ -714,7 +721,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
             let typed = listener?.inputCount ?? 0
-            if delivery != .copy, config.cursorContext {
+            if delivery != .copy, cfg.cursorContext {
                 // Where the app does not say (most terminals), what we pasted
                 // there last is still before the cursor if nothing was typed
                 // or clicked since.
@@ -724,13 +731,13 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if ms >= 50 { log("reading the text before the cursor took \(ms) ms in \(front?.localizedName ?? "?")") }
                 let before = read
                     ?? lastPaste.flatMap { $0.pid == front?.processIdentifier && $0.typed == typed ? $0.text : nil }
-                text = CursorText.fit(text, after: before, terms: config.dictionary, isWord: CursorText.isKnownWord)
+                text = CursorText.fit(text, after: before, terms: cfg.dictionary, isWord: CursorText.isKnownWord)
             }
             let final = text
             // After the fit, so a pasted copy keeps its own casing.
             var parts = ClipboardHistory.shared.fill(text, order: config.pasteOrder, pastedByHand: pastedByHand)
             if parts.isEmpty { return }
-            if config.trailingSpace {
+            if cfg.trailingSpace {
                 if case .text(let last) = parts[parts.count - 1] { parts[parts.count - 1] = .text(last + " ") }
             }
             lastPaste = nil

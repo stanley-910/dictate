@@ -142,6 +142,8 @@ struct Config: Codable {
     /// Spoken phrases listed in menu bar > Cheat Sheet with what the
     /// replacements turn them into, e.g. "wink smile face" -> ";)".
     var cheatSheet: [String] = []
+    /// Overrides per app, keyed by bundle ID (see `Profile`); empty = none.
+    var profiles: [String: Profile] = [:]
 
     struct SoundPack: Codable {
         var start: String? = "Tink"
@@ -293,6 +295,7 @@ struct Config: Codable {
         latencyBudgetMs = try c.decodeIfPresent(Int.self, forKey: .latencyBudgetMs) ?? d.latencyBudgetMs
         homophonePairs = try c.decodeIfPresent([HomophonePair].self, forKey: .homophonePairs) ?? d.homophonePairs
         pasteOrder = try c.decodeIfPresent(ClipboardHistory.Order.self, forKey: .pasteOrder) ?? d.pasteOrder
+        profiles = Profile.table { try c.decodeIfPresent([String: Profile.Lenient].self, forKey: .profiles) }
     }
 
     static var path: URL {
@@ -318,7 +321,14 @@ struct Config: Codable {
     /// dotfiles link stays a link. Refuses a file that does not parse rather
     /// than overwrite it.
     static func saveDictionary(_ terms: [String]) throws {
-        let url = path.resolvingSymlinksInPath()
+        try update("dictionary") { _ in .array(terms.map { .string($0) }) }
+    }
+
+    /// Sets one key of the config file to what `change` makes of its current
+    /// value (nil when absent), leaving every other key as `saveDictionary`
+    /// does: through the symlink, and never over a file that does not parse.
+    static func update(_ key: String, in file: URL = path, _ change: (JSONValue?) throws -> JSONValue) throws {
+        let url = file.resolvingSymlinksInPath()
         var object: [String: JSONValue] = [:]
         if let data = try? Data(contentsOf: url) {
             guard case .object(let parsed) = try JSONDecoder().decode(JSONValue.self, from: data) else {
@@ -328,7 +338,7 @@ struct Config: Codable {
         } else {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         }
-        object["dictionary"] = .array(terms.map { .string($0) })
+        object[key] = try change(object[key])
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try (encoder.encode(JSONValue.object(object)) + Data("\n".utf8)).write(to: url, options: .atomic)
@@ -479,8 +489,19 @@ enum JSONValue: Codable {
 /// Off for `dictate listen`, whose stderr carries only `ready` and one error line.
 var logEnabled = true
 
+/// Runs `body` with this thread's log lines dropped (other threads still
+/// log): for running the rules over old transcripts, whose words must not
+/// reach the log.
+func withoutLog<T>(_ body: () throws -> T) rethrows -> T {
+    let key = "dictate.quiet"
+    let was = Thread.current.threadDictionary[key]
+    Thread.current.threadDictionary[key] = true
+    defer { Thread.current.threadDictionary[key] = was }
+    return try body()
+}
+
 func log(_ message: String) {
-    guard logEnabled else { return }
+    guard logEnabled, Thread.current.threadDictionary["dictate.quiet"] == nil else { return }
     let ts = ISO8601DateFormatter().string(from: Date())
     FileHandle.standardError.write("\(ts) \(message)\n".data(using: .utf8)!)
 }

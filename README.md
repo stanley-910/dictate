@@ -471,6 +471,21 @@ security delete-identity -c dictate-dev                                 # if you
   shorthands (layout, "paste", Big-O, comparisons, names, code, math,
   units), each run through the post-processing now; groups whose flag is
   off drop out.
+- `profiles` (default none) changes things for one app, by bundle ID, for
+  text that app gets:
+  `{"com.mitchellh.ghostty": {"dictionary": ["kubectl"], "casing": "lower",
+  "endPeriod": false, "punctuation": false, "codeSpans": true,
+  "trailingSpace": true, "send": false}}`. Any of `dictionary` (added to the
+  global terms), `replacements` (after the global ones), `casing`,
+  `endPeriod`, `punctuation`, `codeNotation`, `codeSpans`, `oxfordComma`,
+  `units`, `layout`, `quotes`, `paths`, `homophones`, `trailingSpace`,
+  `cursorContext` and `send` (`false`: a send there is a plain paste, no
+  Return). The app is the one frontmost when the recording stopped; the
+  profile is laid over the menu's Style pick. A profile that does not parse
+  is logged and skipped; the rest of the config still loads. The saved
+  `.txt` keeps the global rules; the delivered text and its history line
+  follow the profile. To find an app's bundle ID: `osascript -e 'id of app
+  "Ghostty"'`.
 - Config keys that are missing take their defaults, so `{}` is valid.
   The file is watched (also through a symlink into a dotfiles repo): edits
   apply as soon as it is saved, without a restart, and hotkey changes
