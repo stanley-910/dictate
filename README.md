@@ -126,8 +126,9 @@ recordings and history, the signing certificate and the downloaded source.
   last transcript again at the cursor. It only pastes, never sends,
   whatever modifiers are held. It needs a key, not a lone modifier.
 - Long recordings are transcribed in pieces of at most `chunkSeconds`
-  (default 30), cut at the quietest moment near the end of each piece. The
-  model drifts and repeats itself on a single pass much past half a minute.
+  (default 30), cut at the quietest moment near the end of each piece, so
+  pieces decode while you are still talking. (Cohere Transcribe 1 also
+  drifts and repeats itself on a single pass much past half a minute.)
   The limit counts the audio after long pauses are shortened (see
   `maxPauseSeconds`), so a piece with long pauses in it covers more of the
   recording and there are fewer cuts: the model tends to end a sentence at

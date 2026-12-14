@@ -148,10 +148,11 @@ final class Transcriber {
         queue.async {
             defer { self.release() }
             let t0 = Date()
-            // The model decodes a whole clip in one pass and falls apart past
-            // roughly half a minute (skips ahead, then loops the last sentence),
-            // and the library does no long-form chunking for it. Cut at quiet
-            // points and stitch the pieces.
+            // Cohere Transcribe 1 decodes a whole clip in one pass and falls
+            // apart past roughly half a minute (skips ahead, then loops the
+            // last sentence). Transcribe 2 splits long audio itself (past
+            // 35 s), but cutting here at quiet points is what lets pieces
+            // decode while you talk and the seams be checked, for every model.
             let chunker = Chunker(config: self.config)
             var pieces = Pieces(chunker: chunker)
             let chunks = chunker.split(pcm)
@@ -180,6 +181,8 @@ final class Transcriber {
         guard let session else { throw DictateError.notLoaded }
         var options = RunOptions()
         options.language = config.language
+        // Only the text is used; Transcribe 2 would otherwise align every word.
+        options.timestamps = .none
         if takesStyle { options.transcriptStyle = config.transcriptStyle.option }
         return try run(audio, session: session, options: options, halvings: halvings)
     }
