@@ -29,8 +29,11 @@ enum Paster {
     /// Pastes each part in turn. `richKey` is the modifier for images and
     /// files: Control in a terminal, where Claude Code and the like read an
     /// image on Ctrl-V and Cmd-V pastes text only.
+    /// `pasted` runs on main once the last part's paste key is posted, with
+    /// when; `returned` once the Return is (with `thenReturn`).
     static func paste(_ parts: [ClipboardHistory.Part], restoreClipboard: Bool = true, restoreAfter: TimeInterval = 0.25,
-                      thenReturn: Bool = false, richKey: CGEventFlags = .maskCommand) {
+                      thenReturn: Bool = false, richKey: CGEventFlags = .maskCommand,
+                      pasted: ((Date) -> Void)? = nil, returned: ((Date) -> Void)? = nil) {
         guard !parts.isEmpty else { return }
         waiting.append {
             let pb = NSPasteboard.general
@@ -38,9 +41,10 @@ enum Paster {
             let saved = restoreClipboard ? (earlier ?? snapshot(pb)) : []
             step(parts[...], pb: pb, richKey: richKey) {
                 let ours = pb.changeCount
+                pasted?(Date())
                 if thenReturn {
                     // Let the paste land before submitting.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { sendKey(kVK_Return, flags: []) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + SendGate.returnDelay) { returned?(pressReturn()) }
                 }
                 guard restoreClipboard else { return }
                 // Give the target app (and any clipboard history manager) time to
@@ -61,6 +65,16 @@ enum Paster {
     /// and the next must not write the pasteboard under it. On main.
     private static var waiting: [() -> Void] = []
     private static var pasting = false
+
+    /// No paste in progress or waiting its turn.
+    static var isIdle: Bool { !pasting && waiting.isEmpty }
+
+    /// Presses Return (marked as ours); returns when.
+    @discardableResult
+    static func pressReturn() -> Date {
+        sendKey(kVK_Return, flags: [])
+        return Date()
+    }
 
     private static func next() {
         pasting = !waiting.isEmpty

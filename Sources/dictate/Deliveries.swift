@@ -72,8 +72,88 @@ enum HeldModifiers {
 
     /// Seconds to hold the delivery so a stop key's own modifier, still down,
     /// is not just the hand on its way off it; nil to deliver now.
-    static func wait(own: CGEventFlags, now: CGEventFlags, sinceStop: TimeInterval) -> TimeInterval? {
-        guard !own.intersection(now).isEmpty, sinceStop < ownGraceSeconds else { return nil }
-        return ownGraceSeconds - sinceStop
+    static func wait(own: CGEventFlags, now: CGEventFlags, sinceStop: TimeInterval,
+                     grace: TimeInterval = ownGraceSeconds) -> TimeInterval? {
+        guard !own.intersection(now).isEmpty, sinceStop < grace else { return nil }
+        return grace - sinceStop
+    }
+}
+
+/// A dictation decoded while the stop key's own modifier is still down and
+/// that modifier alone decides between a paste and a send: the text is
+/// pasted at once and only the Return waits. It is pressed once the grace
+/// is over with the modifier still held, and never sooner than
+/// `returnDelay` after the paste so the paste lands first. Letting go
+/// before the grace, typing or clicking, a new recording or another app
+/// coming to the front settles it as a paste. Times are seconds on one clock.
+struct SendGate: Equatable {
+    /// Why a send became a paste.
+    enum Withdrawn: String, Equatable { case released, input, recording, focus }
+    enum Step: Equatable {
+        /// Nothing to do until then (or until the paste, when nil).
+        case wait(until: TimeInterval?)
+        /// Settled: no Return.
+        case paste(Withdrawn)
+        /// Press Return now.
+        case send
+    }
+
+    static let returnDelay = 0.12
+
+    /// When the grace after the stop key ends.
+    let graceEnd: TimeInterval
+    private(set) var pastedAt: TimeInterval?
+    private(set) var withdrawn: Withdrawn?
+
+    init(stoppedAt: TimeInterval, grace: TimeInterval) {
+        graceEnd = stoppedAt + grace
+    }
+
+    mutating func pasted(at t: TimeInterval) {
+        if pastedAt == nil { pastedAt = t }
+    }
+
+    /// The first reason sticks.
+    mutating func withdraw(_ why: Withdrawn) {
+        if withdrawn == nil { withdrawn = why }
+    }
+
+    /// The own modifier was let go at `t` (when the key event arrived, which
+    /// main may handle later): before the grace ends, no send.
+    mutating func released(at t: TimeInterval) {
+        if t < graceEnd { withdraw(.released) }
+    }
+
+    /// What to do at `now`, with the own modifier `held` or not. A release
+    /// before the grace ends settles it; after the grace it no longer can.
+    mutating func step(now: TimeInterval, held: Bool) -> Step {
+        if let withdrawn { return .paste(withdrawn) }
+        if !held && now < graceEnd {
+            withdraw(.released)
+            return .paste(.released)
+        }
+        guard let pastedAt else { return .wait(until: nil) }
+        let at = max(graceEnd, pastedAt + Self.returnDelay)
+        if now < at { return .wait(until: at) }
+        // Past the grace the modifier was held through it: the send stands.
+        return .send
+    }
+
+    /// Whether the two outcomes the own modifier picks between are a paste
+    /// (let go) and a send (held), the only case worth pasting early.
+    static func decides(without: Config.Delivery, with: Config.Delivery) -> Bool {
+        without == .paste && with == .send
+    }
+
+    /// Whether to paste a dictation before its own modifier has decided:
+    /// plain text with no clipboard copies to fill in, into the app it was
+    /// recorded for (still frontmost), with nothing else pasting and no new
+    /// recording, and the own modifier the only difference between a paste
+    /// and a send. Anything else waits out the grace as before.
+    static func canPasteEarly(text: String, recording: Bool, pasterIdle: Bool, stoppedIn: pid_t?, frontNow: pid_t?,
+                              without: Config.Delivery, with: Config.Delivery) -> Bool {
+        guard !recording, pasterIdle, !text.isEmpty, !text.contains(ClipboardHistory.placeholder),
+              let stoppedIn, stoppedIn == frontNow else { return false }
+        return decides(without: without, with: with)
     }
 }

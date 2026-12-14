@@ -14,6 +14,9 @@ struct Transcript: Equatable {
     /// Length of the audio, and the microphone for a live recording.
     var seconds: Double?
     var input: String?
+    /// The model was not resident when the recording stopped: its load was
+    /// part of the wait. Nil when not known.
+    var cold: Bool?
 }
 
 /// Every dictation delivered, one JSON object a line, in

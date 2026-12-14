@@ -21,24 +21,78 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Stopped recordings still decoding. A new recording can start meanwhile;
     /// their text is delivered in the order they stopped.
     private var deliveries = DeliveryQueue<Job, Result<Transcript, Error>>()
-    private var state: State { recording ? .recording : deliveries.isEmpty && ready.isEmpty ? .idle : .transcribing }
+    private var state: State {
+        recording ? .recording : deliveries.isEmpty && ready.isEmpty && pendingSend == nil ? .idle : .transcribing
+    }
     /// Decoded, in order, waiting on `HeldModifiers.wait` to be delivered.
     private var ready: [(Job, Result<Transcript, Error>)] = []
-    private var readyFlushScheduled = false
+    /// The flush `HeldModifiers.wait` put off; a release runs it sooner.
+    private var flushWork: DispatchWorkItem?
 
     private enum Job {
         /// A recording just stopped, with the modifiers held and the app
         /// frontmost as it stopped. `ownFlags`: delivery modifiers that are
         /// part of the stop key, which count only if held on past the stop.
         case dictation(stopFlags: CGEventFlags, ownFlags: CGEventFlags, stoppedAt: Date,
-                       target: NSRunningApplication?, pastedByHand: Int, keyAt: Date)
+                       target: NSRunningApplication?, pastedByHand: Int, timing: StopTiming)
         /// A saved recording decoded again from the menu; its text is copied.
         case saved(Recovery.Take)
     }
+
+    /// When each step after a stop key happened, for the log line and the
+    /// history's latency: what was measured, never what was said.
+    private final class StopTiming {
+        let key: Date
+        var steps = ""
+        var decoded: Date?
+        var onMain: Date?
+        var micReadyMs: Int?
+        var cold: Bool?
+        init(key: Date) { self.key = key }
+
+        func ms(_ d: Date) -> Int { Int(d.timeIntervalSince(key) * 1000) }
+
+        /// One line: the steps, the paste key, the Return and the last
+        /// delivery modifier let go, in ms after the stop key.
+        func line(_ what: String, pasted: Date?, returned: Date?, released: Date?) -> String {
+            var parts = [steps]
+            if let decoded { parts.append("decoded +\(ms(decoded))") }
+            if let onMain { parts.append("on main +\(ms(onMain))") }
+            if let pasted { parts.append("\(what) +\(ms(pasted))") }
+            if let returned { parts.append("return +\(ms(returned))") }
+            if let released, released > key { parts.append("modifier up +\(ms(released))") }
+            var tail: [String] = []
+            if let cold { tail.append(cold ? "model cold" : "model warm") }
+            if let micReadyMs { tail.append("mic ready \(micReadyMs) ms after the start key") }
+            return "stop key to \(what), ms: " + parts.filter { !$0.isEmpty }.joined(separator: ", ")
+                + (tail.isEmpty ? "" : "; " + tail.joined(separator: ", "))
+        }
+    }
+
+    /// A dictation pasted before its stop key's own modifier had decided
+    /// between paste and send (`SendGate`): only its Return is open, and
+    /// later text waits behind it.
+    private struct PendingSend {
+        var gate: SendGate
+        let own: CGEventFlags
+        let target: pid_t
+        /// The listener's input count after the paste.
+        let typed: Int
+        /// Logs and records it, with when the paste and the Return went (nil: none) and why not.
+        let finish: (_ pasted: Date, _ returned: Date?, _ withdrawn: SendGate.Withdrawn?) -> Void
+    }
+    private var pendingSend: PendingSend?
+    private var sendTimer: Timer?
+    /// Modifiers as the last flags change left them, and when a delivery
+    /// modifier was last let go.
+    private var lastModifierFlags: CGEventFlags = []
+    private var modifierUpAt: Date?
     /// Counts recordings, so a double tap of Control never spans two.
     private var takeNumber = 0
     /// `doubleTapControlCancels`, off when a hotkey is a lone Control; for the tap's thread.
     private var controlTapsOn = false
+    /// When the key that started the recording arrived.
+    private var startKeyAt: Date?
     /// The text last delivered, for `pasteLastHotkey`.
     private var lastDelivered: String?
     private var maxTimer: Timer?
@@ -179,6 +233,10 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, self.recording, self.controlTapsOn else { return nil }
             return self.takeNumber
         }
+        l.onFlagsChanged = { [weak self] flags in
+            let at = Date()
+            DispatchQueue.main.async { self?.modifiersChanged(flags, at: at) }
+        }
         if let spec = config.pasteLastHotkey {
             if let key = Hotkey.parse(spec), key.keyCode != nil, !hotkeys.contains(where: { $0.keyCode == key.keyCode && $0.modifiers == key.modifiers }) {
                 l.pasteLastKey = key
@@ -264,6 +322,22 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         log("pasted the last transcript again")
     }
 
+    /// A modifier went down or up (`at`: when the tap saw it). Letting go
+    /// of a stop key's own modifier settles a pending send or a held
+    /// delivery now rather than at the end of the grace.
+    private func modifiersChanged(_ flags: CGEventFlags, at: Date) {
+        if !lastModifierFlags.subtracting(flags).intersection(deliveryFlags).isEmpty { modifierUpAt = at }
+        lastModifierFlags = flags
+        if var p = pendingSend {
+            if p.own.isDisjoint(with: flags) { p.gate.released(at: at.timeIntervalSinceReferenceDate) }
+            pendingSend = p
+            advanceSend()
+        } else if flushWork != nil {
+            flushReady()
+            showState()
+        }
+    }
+
     /// Earlier recordings still decoding do not hold up the next one: a
     /// press starts it whatever is in flight.
     private func act(_ event: Trigger.Event, key i: Int) {
@@ -291,6 +365,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func startRecording() {
         let t0 = Date()
+        startKeyAt = listener?.lastEventAt
         do {
             try dictation.start()
         } catch {
@@ -302,6 +377,11 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if ms >= 100 { log("recording took \(ms) ms to start") }
         takeNumber += 1
         recording = true
+        // An earlier dictation's Return must not land in this one.
+        if pendingSend != nil {
+            pendingSend?.gate.withdraw(.recording)
+            advanceSend()
+        }
         _ = ClipboardHistory.shared.takePastedByHand()
         setIcon("●", color: .systemRed)
         if config.indicator {
@@ -400,10 +480,6 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         log("discarded: the hotkey was part of a shortcut")
     }
 
-    /// When the key that stopped each recording arrived, and how long the
-    /// steps after it took, by delivery ticket: where a slow stop went.
-    private var stopTimes: [Int: (key: Date, steps: String)] = [:]
-
     private func stopAndTranscribe() {
         guard recording else { return }
         let key = listener?.lastEventAt ?? Date()
@@ -422,10 +498,11 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let target = NSWorkspace.shared.frontmostApplication
         let ownFlags = activeHotkey < hotkeys.count ? hotkeys[activeHotkey].modifiers.intersection(deliveryFlags) : []
+        let timing = StopTiming(key: key)
+        timing.steps = "handled +\(timing.ms(entered)), mic closed +\(timing.ms(micClosed))"
         let ticket = deliveries.add(.dictation(stopFlags: stopFlags, ownFlags: ownFlags, stoppedAt: Date(), target: target,
-                                                      pastedByHand: ClipboardHistory.shared.takePastedByHand(), keyAt: key))
+                                                      pastedByHand: ClipboardHistory.shared.takePastedByHand(), timing: timing))
         let ms = { (a: Date, b: Date) in Int(b.timeIntervalSince(a) * 1000) }
-        stopTimes[ticket] = (key, "handled +\(ms(key, entered)), mic closed +\(ms(key, micClosed))")
         let input = dictation.inputName
         // The decode starts before the pill and the sound: neither holds it up.
         defer {
@@ -441,16 +518,12 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if case .success(let t) = result, t.text.isEmpty {
                 log("no speech in \(String(format: "%.1f", seconds)) s from \(input); \(Dictation.levels(pcm))")
             }
-            let decoded = Date()
+            timing.decoded = Date()
+            if case .success(let t) = result { timing.cold = t.cold }
             DispatchQueue.main.async {
-                if let self, let t = self.stopTimes.removeValue(forKey: ticket) {
-                    let ms = { (d: Date) in Int(d.timeIntervalSince(t.key) * 1000) }
-                    let onMain = Date()
-                    self.finished(ticket, result)
-                    log("stop key to paste, ms: \(t.steps), decoded +\(ms(decoded)), on main +\(ms(onMain)), delivered +\(ms(Date()))")
-                } else {
-                    self?.finished(ticket, result)
-                }
+                // The delivery logs the timings once the text has actually landed.
+                timing.onMain = Date()
+                self?.finished(ticket, result)
             }
         }
     }
@@ -484,23 +557,76 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Delivers what is ready, in order, holding back while the first is a
-    /// dictation whose stop key's own modifier may just be lifting.
+    /// dictation whose stop key's own modifier may just be lifting. When
+    /// that modifier only picks between paste and send, the text is pasted
+    /// now and only the Return waits (`SendGate`). Nothing passes a send
+    /// still open.
     private func flushReady() {
-        while let (job, result) = ready.first {
-            if case .dictation(_, let own, let stoppedAt, _, _, _) = job,
-               let wait = HeldModifiers.wait(own: own, now: currentFlags, sinceStop: Date().timeIntervalSince(stoppedAt)) {
-                guard !readyFlushScheduled else { return }
-                readyFlushScheduled = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-                    self?.readyFlushScheduled = false
+        flushWork?.cancel()
+        flushWork = nil
+        while pendingSend == nil, let (job, result) = ready.first {
+            let grace = max(0, config.ownModifierGraceSeconds)
+            if case .dictation(let stopFlags, let own, let stoppedAt, let target, _, _) = job,
+               let wait = HeldModifiers.wait(own: own, now: currentFlags, sinceStop: Date().timeIntervalSince(stoppedAt), grace: grace) {
+                if case .success(let transcript) = result,
+                   canPasteEarly(transcript, stopFlags: stopFlags, own: own, target: target) {
+                    ready.removeFirst()
+                    deliver(job, result, gate: SendGate(stoppedAt: stoppedAt.timeIntervalSinceReferenceDate, grace: grace))
+                    continue
+                }
+                let work = DispatchWorkItem { [weak self] in
                     self?.flushReady()
                     self?.showState()
                 }
+                flushWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
                 return
             }
             ready.removeFirst()
             deliver(job, result)
         }
+    }
+
+    /// `SendGate.canPasteEarly` for a dictation decoded inside its grace.
+    private func canPasteEarly(_ transcript: Transcript, stopFlags: CGEventFlags, own: CGEventFlags,
+                               target: NSRunningApplication?) -> Bool {
+        let others = stopFlags.union(currentFlags).subtracting(own)
+        return SendGate.canPasteEarly(
+            text: transcript.text, recording: recording, pasterIdle: Paster.isIdle,
+            stoppedIn: target?.processIdentifier, frontNow: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            without: config.delivery(for: others), with: config.delivery(for: others.union(own)))
+    }
+
+    /// Moves the open send along: a Return when its time comes, or settled
+    /// as a paste once anything says the user is no longer about to send.
+    private func advanceSend() {
+        guard var p = pendingSend else { return }
+        sendTimer?.invalidate()
+        sendTimer = nil
+        if recording { p.gate.withdraw(.recording) }
+        if (listener?.inputCount ?? 0) != p.typed { p.gate.withdraw(.input) }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != p.target { p.gate.withdraw(.focus) }
+        let now = Date().timeIntervalSinceReferenceDate
+        let step = p.gate.step(now: now, held: !p.own.isDisjoint(with: currentFlags))
+        pendingSend = p
+        switch step {
+        case .wait(let until):
+            // Without a time, the paste callback moves it on.
+            guard let until else { return }
+            let timer = Timer(timeInterval: max(0, until - now), repeats: false) { [weak self] _ in self?.advanceSend() }
+            RunLoop.main.add(timer, forMode: .common)
+            sendTimer = timer
+            return
+        case .paste(let why):
+            // Settled before the paste went (a new recording): its callback no longer waits on it.
+            pendingSend = nil
+            p.finish(p.gate.pastedAt.map(Date.init(timeIntervalSinceReferenceDate:)) ?? Date(), nil, why)
+        case .send:
+            pendingSend = nil
+            p.finish(p.gate.pastedAt.map(Date.init(timeIntervalSinceReferenceDate:)) ?? Date(), Paster.pressReturn(), nil)
+        }
+        flushReady()
+        showState()
     }
 
     /// Modifiers held right now, as the session and the tap see them.
@@ -511,44 +637,50 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The last text pasted, where, and the listener's input count then.
     private var lastPaste: (pid: pid_t, text: String, typed: Int)?
 
-    private func deliver(_ job: Job, _ result: Result<Transcript, Error>) {
+    /// `gate`: paste now and leave the Return to `SendGate` (`flushReady`).
+    private func deliver(_ job: Job, _ result: Result<Transcript, Error>, gate: SendGate? = nil) {
         heardNothing = false
         switch (job, result) {
-        case (.dictation(let stopFlags, let ownFlags, _, let target, let pastedByHand, let keyAt), .success(let transcript)):
+        case (.dictation(let stopFlags, let ownFlags, _, let target, let pastedByHand, let timing), .success(let transcript)):
             var text = transcript.text
             if text.isEmpty {
                 // Silence, or speech too quiet for the gate: say so rather
                 // than leave the user waiting for text that is not coming.
                 playSound(config.soundPack.nothing)
                 heardNothing = !recording
+                log(timing.line("no speech", pasted: Date(), returned: nil, released: nil))
                 return
             }
             // While the next recording runs, the modifiers held are its own
             // (a hold key, a delivery pick for it): only the stop's count.
             let held = HeldModifiers.forDelivery(stop: stopFlags, now: currentFlags, own: ownFlags, nextRecording: recording)
-            let chosen = config.delivery(for: held)
+            let chosen = gate == nil ? config.delivery(for: held) : .paste
             let front = NSWorkspace.shared.frontmostApplication
             let delivery = PasteTarget.delivery(chosen, stoppedIn: target?.processIdentifier, frontNow: front?.processIdentifier)
-            func record(_ delivery: String, final: String? = nil) {
+            /// Into the history once it has landed: `at` is when the paste
+            /// key (or the copy) went, so `latencyMs` is the wait the user had.
+            func record(_ delivery: String, final: String? = nil, at: Date) {
                 guard config.history else { return }
                 var entry = History.Entry(transcript, source: "hotkey", delivery: delivery, final: final, config: config)
                 entry.app = target?.bundleIdentifier
                 entry.appName = target?.localizedName
-                entry.latencyMs = Int(Date().timeIntervalSince(keyAt) * 1000)
+                entry.latencyMs = timing.ms(at)
                 History.record(entry)
                 History.checkLatency(budgetMs: config.latencyBudgetMs)
             }
             if delivery != chosen {
-                record("copied")
                 // Focus is not moved back: the user went somewhere on purpose.
                 // The clipboard holds one thing: the text, without any images.
                 text = ClipboardHistory.text(ClipboardHistory.shared.fill(text, order: config.pasteOrder, pastedByHand: pastedByHand))
                 if text.isEmpty { return }
                 if config.trailingSpace { text += " " }
                 Paster.copy(text)
+                let copiedAt = Date()
                 lastDelivered = text
+                record("copied", at: copiedAt)
                 playSound(config.soundPack.copied)
                 log("copied: recorded for \(target?.localizedName ?? "?"), \(front?.localizedName ?? "?") is frontmost now")
+                log(timing.line("copy", pasted: copiedAt, returned: nil, released: modifierUpAt))
                 return
             }
             let typed = listener?.inputCount ?? 0
@@ -564,7 +696,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     ?? lastPaste.flatMap { $0.pid == front?.processIdentifier && $0.typed == typed ? $0.text : nil }
                 text = CursorText.fit(text, after: before, terms: config.dictionary, isWord: CursorText.isKnownWord)
             }
-            record(delivery.rawValue, final: text)
+            let final = text
             // After the fit, so a pasted copy keeps its own casing.
             var parts = ClipboardHistory.shared.fill(text, order: config.pasteOrder, pastedByHand: pastedByHand)
             if parts.isEmpty { return }
@@ -575,20 +707,50 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lastDelivered = ClipboardHistory.text(parts)
             // A terminal pastes text on Cmd-V; the programs in it take an image on Ctrl-V.
             let richKey: CGEventFlags = PasteTarget.terminals.contains(front?.bundleIdentifier ?? "") ? .maskControl : .maskCommand
+            if case .text(let last) = parts[parts.count - 1], delivery == .paste, let pid = front?.processIdentifier {
+                lastPaste = (pid, last, typed)
+            }
             switch delivery {
+            case .paste where gate != nil:
+                guard let gate, let pid = target?.processIdentifier else { return }
+                pendingSend = PendingSend(gate: gate, own: ownFlags, target: pid, typed: typed) { [weak self] pastedAt, returned, withdrawn in
+                    guard let self else { return }
+                    // After a Return the text before the cursor is a new line.
+                    if returned != nil { self.lastPaste = nil }
+                    record(returned == nil ? "paste" : "send", final: final, at: pastedAt)
+                    if let withdrawn { log("pasted; not sent: \(withdrawn.rawValue)") } else { log("sent") }
+                    log(timing.line("paste", pasted: pastedAt, returned: returned, released: self.modifierUpAt))
+                }
+                Paster.paste(parts, restoreClipboard: config.restoreClipboard, restoreAfter: config.restoreClipboardAfterSeconds,
+                             richKey: richKey, pasted: { [weak self] at in
+                    guard let self, self.pendingSend != nil else { return }
+                    self.pendingSend?.gate.pasted(at: at.timeIntervalSinceReferenceDate)
+                    self.advanceSend()
+                })
+                // The pill shows the Return that will follow if Control stays down.
+                showState()
             case .paste:
                 Paster.paste(parts, restoreClipboard: config.restoreClipboard, restoreAfter: config.restoreClipboardAfterSeconds,
-                             richKey: richKey)
-                if case .text(let last) = parts[parts.count - 1], let pid = front?.processIdentifier {
-                    lastPaste = (pid, last, typed)
-                }
+                             richKey: richKey, pasted: { [weak self] at in
+                    record("paste", final: final, at: at)
+                    log(timing.line("paste", pasted: at, returned: nil, released: self?.modifierUpAt))
+                })
             case .copy:
                 Paster.copy(ClipboardHistory.text(parts))
+                let at = Date()
+                record("copy", final: final, at: at)
                 log("copied")
+                log(timing.line("copy", pasted: at, returned: nil, released: modifierUpAt))
             case .send:
+                var pastedAt: Date?
                 Paster.paste(parts, restoreClipboard: config.restoreClipboard, restoreAfter: config.restoreClipboardAfterSeconds,
-                             thenReturn: true, richKey: richKey)
-                log("sent")
+                             thenReturn: true, richKey: richKey, pasted: { at in
+                    pastedAt = at
+                    record("send", final: final, at: at)
+                }, returned: { [weak self] at in
+                    log("sent")
+                    log(timing.line("paste", pasted: pastedAt, returned: at, released: self?.modifierUpAt))
+                })
             }
         case (.saved(let take), .success(let transcript)):
             let text = transcript.text

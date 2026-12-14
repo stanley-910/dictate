@@ -179,8 +179,13 @@ security delete-identity -c dictate-dev                                 # if you
   written. To find what the model or a rule got wrong:
   `jq 'select(.rules | index("oxfordComma"))' ~/.local/state/dictate/history.jsonl`.
   Hotkey lines also have `latencyMs`, the time from the stop key to the
-  paste. `dictate stats` prints its median, 90th percentile and mean for the
-  last day, 7 days and 30 days and by recording length.
+  paste key actually being sent (or the copy); `delivery` is what happened
+  in the end (`paste` when a pending send was let go). `dictate stats`
+  prints its median, 90th percentile and mean for the last day, 7 days and
+  30 days and by recording length. The log gets one line per dictation with
+  the same timings and no text: `stop key to paste, ms: handled +2, mic
+  closed +9, decoded +412, on main +413, paste +415, return +520, modifier
+  up +180; model warm, mic ready 95 ms after the start key`.
 - `latencyBudgetMs` (default 1000) is the slowest acceptable median latency
   over the last 20 dictations. Past it the log says so (and again when it is
   back under), and `dictate stats` exits 1. 0 turns the check off.
@@ -206,8 +211,18 @@ security delete-identity -c dictate-dev                                 # if you
   before the text lands; the hotkey still matches with a delivery modifier held.
   A modifier that is part of the hotkey (`control` with `control+space`) is
   down at every stop, so it counts only if you keep holding it after the stop
-  (toggle press or push-to-talk release) for at least 0.4 s and until the
-  text lands.
+  (toggle press or push-to-talk release) for at least
+  `ownModifierGraceSeconds` (default 0.4) and until the text lands. Let go
+  sooner and the text lands as soon as it is ready.
+  When that modifier is all that decides between a paste and a send (say
+  `"control": "send"`), the text is pasted the moment it is decoded and only
+  the Return waits: it goes at the end of the grace if the modifier is
+  still down, and never sooner than 0.12 s after the paste. Letting go
+  before then, typing or clicking, starting another recording or another app
+  coming to the front means no Return. This applies only to plain text going to the app it was recorded
+  for, with nothing else pasting; otherwise (a spoken "paste" filling in
+  copies, Shift held for a copy) the delivery waits out the grace as before,
+  and later text waits behind a pending Return.
   If a different app is frontmost when the text is ready than when the
   recording stopped, it is copied instead of pasted (or sent) and the `copied`
   sound plays; focus is not moved back. Paste it where you meant with Cmd-V.
