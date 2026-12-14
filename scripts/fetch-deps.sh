@@ -26,6 +26,7 @@ if [ "$actual" != "$CHECKSUM" ]; then
 fi
 (cd "$ROOT/Vendor" && unzip -qo TranscribeCpp.xcframework.zip && rm TranscribeCpp.xcframework.zip)
 printf '%s\n' "$VERSION" >"$STAMP"
-# SwiftPM caches the old binary target; a clean build picks up the new one.
-rm -rf "$ROOT/.build/release" "$ROOT/.build/debug" "$ROOT/.build/arm64-apple-macosx" 2>/dev/null || true
+# SwiftPM keeps a copy of the old framework and modules built from its
+# headers; only a clean build picks up the new one.
+rm -rf "$ROOT/.build"
 echo "ok"

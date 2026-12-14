@@ -14,7 +14,13 @@ APP="$ROOT/dist/Dictate.app"
 
 # The xcframework is not in git: fetch it, or replace one from an older version.
 "$ROOT/scripts/fetch-deps.sh"
-swift build -c release 2>&1 | tail -1
+# Never package an old binary when this build fails.
+if ! out="$(swift build -c release 2>&1)"; then
+  printf '%s\n' "$out" | grep -E 'error' | head -20 >&2
+  echo "build failed" >&2
+  exit 1
+fi
+printf '%s\n' "$out" | tail -1
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp ".build/release/dictate" "$APP/Contents/MacOS/dictate"
