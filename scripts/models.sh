@@ -2,13 +2,16 @@
 # Sourced by setup.sh and fetch-model.sh; not run on its own.
 #
 # Cohere Transcribe is the model dictate is built and tuned for: the text
-# rules, chunking and seam checks were all tuned on its output. The others
-# load and run through the same transcribe.cpp, as an option, but get less
-# testing.
+# rules, chunking and seam checks were all tuned on its output. Version 2
+# (cohere2-*) is the default; the first version (cohere-*) is still offered.
+# The others load and run through the same transcribe.cpp, as an option,
+# but get less testing.
 #
 # id|file|repo|revision|sha256|bytes|name|summary
-MODELS='cohere-q8|cohere-transcribe-03-2026-Q8_0.gguf|handy-computer/cohere-transcribe-03-2026-gguf|7353b6040bdc1be9e5a3823d99d5fe12afe88264|931916663432fd895423a4291a8400221802b288967ca2d435fc5e3141c9e71e|2410655232|Cohere Transcribe Q8|best accuracy; 14 languages
-cohere-q4|cohere-transcribe-03-2026-Q4_K_M.gguf|handy-computer/cohere-transcribe-03-2026-gguf|7353b6040bdc1be9e5a3823d99d5fe12afe88264|0ea56826d8bd5d74b7143a4a04e022dc1bb75452cfae49d98b6acb0c1d16a1fb|1558162944|Cohere Transcribe Q4|close to Q8 with less memory; 14 languages
+MODELS='cohere2-q8|cohere-transcribe-2.0-Q8_0.gguf|handy-computer/cohere-transcribe-2.0-gguf|c5ee570b152bafdede71a08da15a10526d889209|5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca|2352361856|Cohere Transcribe 2 Q8|best accuracy; 14 languages
+cohere2-q4|cohere-transcribe-2.0-Q4_K_M.gguf|handy-computer/cohere-transcribe-2.0-gguf|c5ee570b152bafdede71a08da15a10526d889209|27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890|1404711296|Cohere Transcribe 2 Q4|close to Q8 with less memory; 14 languages
+cohere-q8|cohere-transcribe-03-2026-Q8_0.gguf|handy-computer/cohere-transcribe-03-2026-gguf|7353b6040bdc1be9e5a3823d99d5fe12afe88264|931916663432fd895423a4291a8400221802b288967ca2d435fc5e3141c9e71e|2410655232|Cohere Transcribe 1 Q8|the previous version; 14 languages
+cohere-q4|cohere-transcribe-03-2026-Q4_K_M.gguf|handy-computer/cohere-transcribe-03-2026-gguf|7353b6040bdc1be9e5a3823d99d5fe12afe88264|0ea56826d8bd5d74b7143a4a04e022dc1bb75452cfae49d98b6acb0c1d16a1fb|1558162944|Cohere Transcribe 1 Q4|the previous version, smaller; 14 languages
 parakeet-v3|parakeet-tdt-0.6b-v3-Q8_0.gguf|handy-computer/parakeet-tdt-0.6b-v3-gguf|d8d8c32cb2017c57e5307767343e97870f8a7f53|5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7|739508576|Parakeet TDT 0.6B v3|fastest and smallest; 25 European languages, detected automatically
 whisper-turbo|whisper-large-v3-turbo-Q8_0.gguf|handy-computer/whisper-large-v3-turbo-gguf|18ada752005f5fddef499256f9a458d0b37a203a|257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220|886381728|Whisper large-v3-turbo|99 languages'
 

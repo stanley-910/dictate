@@ -112,7 +112,12 @@ ram_gb=$(( $(sysctl -n hw.memsize) / 1073741824 ))
 chip="$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo Mac)"
 arm=0; [ "$(uname -m)" = arm64 ] && arm=1
 cur_model="$(config_get model)"
-[ -n "$cur_model" ] || cur_model="$(model_path cohere-q8)"
+if [ -z "$cur_model" ]; then
+  # No model key: dictate uses Transcribe 2, or Transcribe 1 when only that
+  # is downloaded (an install from before 2 was the default).
+  cur_model="$(model_path cohere2-q8)"
+  [ -f "$cur_model" ] || [ ! -f "$(model_path cohere-q8)" ] || cur_model="$(model_path cohere-q8)"
+fi
 cur_model_abs="${cur_model/#\~/$HOME}"
 cur_hotkey="$(config_get hotkey)"; [ -n "$cur_hotkey" ] || cur_hotkey="control+space"
 cur_language="$(config_get language)"
@@ -165,8 +170,8 @@ step "Speech model"
 # Intel, where everything runs on the CPU; Whisper for other languages.
 if [ "$cohere_lang" = 0 ]; then rec=whisper-turbo
 elif [ "$arm" = 0 ]; then rec=parakeet-v3
-elif [ "$ram_gb" -le 8 ]; then rec=cohere-q4
-else rec=cohere-q8; fi
+elif [ "$ram_gb" -le 8 ]; then rec=cohere2-q4
+else rec=cohere2-q8; fi
 
 model_line() { printf '%-22s %7s   %s' "$(model_field "$1" 7)" "$(model_size "$1")" "$(model_field "$1" 8)"; }
 
@@ -181,7 +186,7 @@ else
     have_current=1
     opts+=("Keep the current model     ${D}$(basename "$cur_model_abs")${N}"); ids+=(keep)
   fi
-  for id in cohere-q8 cohere-q4; do
+  for id in cohere2-q8 cohere2-q4; do
     tag=""; [ "$id" = "$rec" ] && tag="  ${G}← recommended${N}"
     opts+=("$(model_line "$id")$tag"); ids+=("$id")
   done
@@ -189,7 +194,7 @@ else
   opts+=("A model file I already have"); ids+=(file)
   def=1
   if [ "$have_current" = 0 ]; then
-    case "$rec" in cohere-q8) def=1 ;; cohere-q4) def=2 ;; *) def=3 ;; esac
+    case "$rec" in cohere2-q8) def=1 ;; cohere2-q4) def=2 ;; *) def=3 ;; esac
   fi
   [ "$ram_gb" -le 8 ] && [ "$arm" = 1 ] && dim "With ${ram_gb} GB of memory, Q4 leaves more room for your other apps."
   choose "$def" "${opts[@]}"
@@ -200,8 +205,9 @@ else
       note "These also run on transcribe.cpp. dictate's text rules were tuned on Cohere, so expect"
       note "a few more rough edges in punctuation and formatting."
       def=1; [ "$rec" = whisper-turbo ] && def=2
-      choose "$def" "$(model_line parakeet-v3)" "$(model_line whisper-turbo)"
-      [ "$CHOICE" = 1 ] && model_id=parakeet-v3 || model_id=whisper-turbo ;;
+      others=(parakeet-v3 whisper-turbo cohere-q8)
+      choose "$def" "$(model_line parakeet-v3)" "$(model_line whisper-turbo)" "$(model_line cohere-q8)"
+      model_id="${others[$((CHOICE - 1))]}" ;;
     file)
       note "A transcribe.cpp GGUF (Cohere, Parakeet, Whisper, Canary, Qwen3-ASR, Granite, …)."
       dim "More at https://huggingface.co/handy-computer"
@@ -324,7 +330,7 @@ set_key() {
   fi
   "$BUILT" config set "$1" "$2" >>"$SETUP_LOG" 2>&1
 }
-{ set_key model "$model_value" "$(model_path cohere-q8)" && set_key language "$language_value" en \
+{ set_key model "$model_value" "$HOME/.local/share/dictate/models/cohere-transcribe-2.0-Q8_0.gguf" && set_key language "$language_value" en \
   && set_key hotkey "$hotkey" control+space; } || die "Could not write $CONFIG."
 ok "Settings saved to ${CONFIG/#$HOME/~}"
 

@@ -12,6 +12,8 @@ cd "$ROOT"
 IDENTITY="${DICTATE_SIGN_IDENTITY:-dictate-dev}"
 APP="$ROOT/dist/Dictate.app"
 
+# The xcframework is not in git: fetch it, or replace one from an older version.
+"$ROOT/scripts/fetch-deps.sh"
 swift build -c release 2>&1 | tail -1
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"

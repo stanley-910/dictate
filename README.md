@@ -1,7 +1,7 @@
 # dictate
 
 Minimal offline dictation for macOS: press a hotkey, talk, press again, and the
-transcript is pasted at the cursor. Runs Cohere Transcribe (GGUF) on Metal via
+transcript is pasted at the cursor. Runs Cohere Transcribe 2 (GGUF) on Metal via
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). No cloud, no
 account, no settings UI. Configuration lives in `~/.config/dictate/config.json`
 (or `$XDG_CONFIG_HOME/dictate/config.json`).
@@ -24,10 +24,11 @@ source to `~/.local/share/dictate/src`, then asks a few questions:
 
 - **Language.** Any of the 14 Cohere Transcribe knows; another language
   gets Whisper recommended instead.
-- **Speech model.** Cohere Transcribe Q8 (2.4 GB) is what dictate is built
-  and tuned for, and the default; Q4 (1.6 GB) is recommended on 8 GB Macs.
-  "Other models" offers Parakeet TDT 0.6B v3 (fastest, European languages)
-  and Whisper large-v3-turbo (99 languages); or point it at any
+- **Speech model.** Cohere Transcribe 2 Q8 (2.4 GB) is what dictate is
+  built and tuned for, and the default; Q4 (1.4 GB) is recommended on 8 GB
+  Macs. "Other models" offers Parakeet TDT 0.6B v3 (fastest, European
+  languages), Whisper large-v3-turbo (99 languages) and the first Cohere
+  Transcribe; or point it at any
   transcribe.cpp GGUF you already have. Downloads are pinned and
   SHA-256 checked, and resume if interrupted.
 - **Hotkey.** Control+Space, Option+Space, Right Command, Fn or your own.
@@ -58,8 +59,8 @@ From a checkout, `./install.sh` runs the same guided setup on it. The steps
 it runs are also scripts of their own:
 
 ```sh
-scripts/fetch-deps.sh          # transcribe.cpp v0.4.1 xcframework into Vendor/, SHA-256 checked
-scripts/fetch-model.sh         # Cohere Q8 into ~/.local/share/dictate/models (or: q4, parakeet-v3, whisper-turbo)
+scripts/fetch-deps.sh          # transcribe.cpp v0.6.0 xcframework into Vendor/, SHA-256 checked
+scripts/fetch-model.sh         # Cohere Transcribe 2 Q8 into ~/.local/share/dictate/models (or: q4, cohere-q8, parakeet-v3, whisper-turbo)
 scripts/make-cert.sh           # one-time self-signed "dictate-dev" identity
 scripts/install.sh             # build dist/Dictate.app, copy to ~/Applications
 open ~/Applications/Dictate.app
@@ -323,7 +324,9 @@ recordings and history, the signing certificate and the downloaded source.
   from the end of the last recording or decode, cancelled and too-short
   recordings included; it never unloads under a recording or a queued
   decode. Under memory pressure an idle model goes at once. A new `model`
-  path takes effect after the decodes in flight.
+  path takes effect after the decodes in flight. Left unset, `model` is
+  Cohere Transcribe 2 Q8, or the first Cohere Transcribe when only that is
+  downloaded (an install from before 2 was the default).
 - `dictionary` is a list of correct spellings (names, tools, jargon). Each
   is matched fuzzily against the transcript after recognition, ignoring
   case, spaces and punctuation, so `"Neovim"` fixes "neo vim" and "Neo-Vim",
@@ -562,9 +565,14 @@ Logs: `~/.local/state/dictate/dictate.log` when not started from a terminal.
 
 ## Model
 
-[`handy-computer/cohere-transcribe-03-2026-gguf`](https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf)
+[`handy-computer/cohere-transcribe-2.0-gguf`](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf)
 on Hugging Face, converted from Cohere's Apache-2.0 release
-([`CohereLabs/cohere-transcribe-03-2026`](https://huggingface.co/CohereLabs/cohere-transcribe-03-2026)).
+([`CohereLabs/cohere-transcribe-2.0`](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)).
+It needs transcribe.cpp 0.5.1 or later. On 200 FLEURS English clips it made
+about a quarter fewer word errors than the first version
+([`cohere-transcribe-03-2026`](https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf),
+3.9% against 5.2%) and decoded about 10% faster; the first version is still
+offered by the installer.
 The installer pins the revision and verifies SHA-256 for every model it
 offers (`scripts/models.sh`). Other transcribe.cpp GGUFs load too (Parakeet,
 Whisper and more under [`handy-computer`](https://huggingface.co/handy-computer));

@@ -1,13 +1,22 @@
 #!/bin/sh
 # Download the prebuilt transcribe.cpp xcframework (Metal embedded) into Vendor/.
+# The Swift wrapper in Vendor/TranscribeCpp matches this version, so an
+# xcframework from another version (a checkout updated past a bump) is
+# replaced, not kept.
 set -eu
-VERSION="${TRANSCRIBE_CPP_VERSION:-v0.4.1}"
-CHECKSUM="fb5646e564036a6c49659e3efcf72eb567af20da31b8569045c9a08181d35126"
+VERSION="${TRANSCRIBE_CPP_VERSION:-v0.6.0}"
+CHECKSUM="f28118bb9223a5165319fff039af5ba0c8d645b55840ea9644c7d9ca88363ccd"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DIR="$ROOT/Vendor/TranscribeCpp.xcframework"
+STAMP="$DIR/.dictate-version"
 ZIP="$ROOT/Vendor/TranscribeCpp.xcframework.zip"
 URL="https://github.com/handy-computer/transcribe.cpp/releases/download/$VERSION/TranscribeCpp.xcframework.zip"
-if [ -d "$ROOT/Vendor/TranscribeCpp.xcframework" ]; then
-  echo "xcframework already present"; exit 0
+if [ -d "$DIR" ]; then
+  if [ "$(cat "$STAMP" 2>/dev/null || true)" = "$VERSION" ]; then
+    echo "xcframework $VERSION already present"; exit 0
+  fi
+  echo "replacing xcframework $(cat "$STAMP" 2>/dev/null || echo "(unknown version)") with $VERSION"
+  rm -rf "$DIR"
 fi
 echo "fetching $URL"
 curl -fL --progress-bar -o "$ZIP" "$URL"
@@ -16,4 +25,7 @@ if [ "$actual" != "$CHECKSUM" ]; then
   echo "checksum mismatch: $actual" >&2; exit 1
 fi
 (cd "$ROOT/Vendor" && unzip -qo TranscribeCpp.xcframework.zip && rm TranscribeCpp.xcframework.zip)
+printf '%s\n' "$VERSION" >"$STAMP"
+# SwiftPM caches the old binary target; a clean build picks up the new one.
+rm -rf "$ROOT/.build/release" "$ROOT/.build/debug" "$ROOT/.build/arm64-apple-macosx" 2>/dev/null || true
 echo "ok"

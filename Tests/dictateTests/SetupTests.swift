@@ -57,3 +57,29 @@ struct SetupTests {
         #expect(Setup.logState(lines.map { Substring($0) }) == state)
     }
 }
+
+struct ModelDefaultTests {
+    static let v2 = (Config.defaultModel as NSString).expandingTildeInPath
+    static let v1 = (Config.previousDefaultModel as NSString).expandingTildeInPath
+
+    @Test(arguments: [
+        // Transcribe 2 there: it.
+        ([v2, v1], v2),
+        // An install from before 2, with no model key: keeps the old model.
+        ([v1], v1),
+        // Neither: the default, so the missing-model message names 2.
+        ([], v2),
+    ])
+    func defaultFallsBackToThePreviousModel(_ present: [String], _ expected: String) {
+        let url = Config.resolveModel(Config.defaultModel) { present.contains($0) }
+        #expect(url.path == expected)
+    }
+
+    @Test func aModelSetInTheConfigIsNeverSwapped() {
+        let mine = "~/models/mine.gguf"
+        let url = Config.resolveModel(mine) { $0 == ModelDefaultTests.v1 }
+        #expect(url.path == ("~/models/mine.gguf" as NSString).expandingTildeInPath)
+        // Naming the old default explicitly keeps it even when 2 is there.
+        #expect(Config.resolveModel(Config.previousDefaultModel) { _ in true }.path == ModelDefaultTests.v1)
+    }
+}

@@ -15,7 +15,10 @@ struct Config: Codable {
     /// push-to-talk; a shorter tap toggles. 0 = always toggle.
     var holdToTalkAfterSeconds: Double = 0.4
     /// Path to the GGUF. "~" is expanded.
-    var model: String = "~/.local/share/dictate/models/cohere-transcribe-03-2026-Q8_0.gguf"
+    var model: String = Config.defaultModel
+    static let defaultModel = "~/.local/share/dictate/models/cohere-transcribe-2.0-Q8_0.gguf"
+    /// The default before Transcribe 2.
+    static let previousDefaultModel = "~/.local/share/dictate/models/cohere-transcribe-03-2026-Q8_0.gguf"
     /// BCP-47 language hint passed to the model; nil = auto.
     var language: String? = "en"
     /// Seconds of inactivity before the model is dropped from memory. 0 = never.
@@ -455,8 +458,18 @@ struct Config: Codable {
         (try? FileManager.default.attributesOfItem(atPath: path.resolvingSymlinksInPath().path))?[.modificationDate] as? Date
     }
 
-    var modelURL: URL {
-        URL(fileURLWithPath: (model as NSString).expandingTildeInPath)
+    /// The model file. With `model` left at the default and only the
+    /// previous default downloaded (an install from before Transcribe 2),
+    /// that one, so an update does not leave dictate without a model.
+    var modelURL: URL { Config.resolveModel(model) }
+
+    static func resolveModel(_ model: String, exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> URL {
+        let path = (model as NSString).expandingTildeInPath
+        if model == defaultModel, !exists(path) {
+            let previous = (previousDefaultModel as NSString).expandingTildeInPath
+            if exists(previous) { return URL(fileURLWithPath: previous) }
+        }
+        return URL(fileURLWithPath: path)
     }
 }
 
