@@ -4,6 +4,51 @@ import Testing
 
 /// Where a rewind's cut may land, and what it keeps.
 struct RewindTests {
+    /// Four words 20 points wide with 4 between, their middles at 100...400 of 500 samples.
+    static let caption = Rewind.Caption((0..<4).map { Rewind.Word(text: "w", start: $0 * 100 + 50, end: $0 * 100 + 150) },
+                                        widths: [20, 20, 20, 20], space: 4, end: 500)
+
+    @Test func captionLayout() {
+        let c = RewindTests.caption
+        #expect(c.starts == [0, 24, 48, 72])
+        #expect(c.width == 92)
+        // A word is kept when its middle is left of the line.
+        #expect([0, 100, 101, 250, 400, 401, 500].map(c.kept) == [0, 0, 1, 2, 3, 4, 4])
+    }
+
+    /// The line's place in the row has no steps: word middles map to word
+    /// middles, evenly between, and the take's ends to the row's ends.
+    @Test func captionPlaceIsContinuous() {
+        let c = RewindTests.caption
+        #expect(c.place(line: 0) == 0)
+        #expect(c.place(line: 100) == 10)
+        #expect(c.place(line: 150) == 22)
+        #expect(c.place(line: 200) == 34)
+        #expect(c.place(line: 400) == 82)
+        #expect(c.place(line: 500) == 92)
+        var last: CGFloat = -1
+        for line in stride(from: 0, through: 500, by: 5) {
+            let x = c.place(line: line)
+            #expect(x >= last && x - last <= 1.3)
+            last = x
+        }
+    }
+
+    @Test func captionMovesOnlyPastItsEdge() {
+        let c = RewindTests.caption
+        // It fits: it ends at the right whatever the line does.
+        for line in [0, 250, 500] { #expect(c.origin(line: line, left: 0, right: 200, lead: 30) == 108) }
+        // Too long for a view 60 wide: at rest its end shows.
+        #expect(c.origin(line: 500, left: 0, right: 60, lead: 30) == -32)
+        // Still while the line's place is further than the lead from the left edge.
+        #expect(c.origin(line: 350, left: 0, right: 60, lead: 30) == -32)
+        // Then it slides, keeping the lead of kept words in view,
+        #expect(c.origin(line: 200, left: 0, right: 60, lead: 30) == -4)
+        // and stops once its start shows.
+        #expect(c.origin(line: 100, left: 0, right: 60, lead: 30) == 0)
+        #expect(c.origin(line: 0, left: 0, right: 60, lead: 30) == 0)
+    }
+
     static let rate = AudioTests.rate
     static func quiet(_ seconds: Double) -> [Float] { AudioTests.noise(seconds, amplitude: 0.001) }
     static func talk(_ seconds: Double) -> [Float] { AudioTests.tone(seconds, amplitude: 0.2) }

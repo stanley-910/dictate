@@ -299,9 +299,11 @@ security delete-identity -c dictate-dev                                 # if you
   pill. It widens to show the whole take, and the red line follows your
   fingers, gliding and coasting like any Mac scroll; the cut itself settles
   into a pause or quiet moment right by it. The greyed part to its right is
-  what goes. Under it, the words you said run either side of the line, kept
-  ones white and the ones to cut grey, so you can see where you are cutting;
-  the part not yet transcribed is transcribed when the pill widens, about a
+  what goes. Under it are the words you said, ending under the end of the
+  take. They hold still while the line moves: the ones the cut takes turn
+  grey where they are, so you can see where you are cutting. When there are
+  more words than fit, they glide along once the cut goes back past the
+  ones in view. The part not yet transcribed is transcribed when the pill widens, about a
   second. The model gives no word timings, so each word's place is estimated
   from where you were speaking. It holds as long as your fingers stay on the
   trackpad. Lift them and the cut is made 0.9 s after any coasting ends

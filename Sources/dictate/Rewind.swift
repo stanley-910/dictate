@@ -66,6 +66,56 @@ enum Rewind {
         let start: Int, end: Int
     }
 
+    /// The row of words under a rewind, laid out once so it holds still while
+    /// the line moves: only which words are grey changes. It ends under the
+    /// end of the take, and slides only when the cut goes back past what fits.
+    struct Caption: Equatable {
+        /// Where each word starts, from the row's own left end.
+        let starts: [CGFloat]
+        let widths: [CGFloat]
+        /// The middle of each word in the take, in samples.
+        let mids: [Int]
+        /// Samples in the take.
+        let end: Int
+        var width: CGFloat { (starts.last ?? 0) + (widths.last ?? 0) }
+
+        init(_ words: [Word], widths: [CGFloat], space: CGFloat, end: Int) {
+            var x: CGFloat = 0
+            starts = widths.map { w in defer { x += w + space }; return x }
+            self.widths = widths
+            mids = words.map { ($0.start + $0.end) / 2 }
+            self.end = end
+        }
+
+        /// How many words a line at sample `line` keeps: a word is kept when
+        /// most of it is left of the line.
+        func kept(line: Int) -> Int { mids.firstIndex { $0 >= line } ?? mids.count }
+
+        /// Where in the row a line at sample `line` falls: on a word's middle
+        /// when it is at that word's middle in the take, and evenly between.
+        /// Unlike `kept` it has no steps, so a row that follows it glides.
+        func place(line: Int) -> CGFloat {
+            guard !mids.isEmpty else { return 0 }
+            // The take's start and end, then each word's middle, as (sample, x).
+            let i = kept(line: line)
+            let before = i == 0 ? (0, CGFloat(0)) : (mids[i - 1], starts[i - 1] + widths[i - 1] / 2)
+            let after = i == mids.count ? (max(end, before.0), width) : (mids[i], starts[i] + widths[i] / 2)
+            guard after.0 > before.0 else { return after.1 }
+            let t = CGFloat(min(max(line, before.0), after.0) - before.0) / CGFloat(after.0 - before.0)
+            return before.1 + (after.1 - before.1) * t
+        }
+
+        /// The row's left end in a view showing it from `left` to `right`,
+        /// for a line at sample `line`. A row that fits never moves: it ends
+        /// at `right`. A longer one also ends there until the line's place
+        /// comes within `lead` of `left`; then it slides right to keep that
+        /// much of the kept words in view, stopping once its start shows.
+        func origin(line: Int, left: CGFloat, right: CGFloat, lead: CGFloat) -> CGFloat {
+            let rest = right - width
+            return min(max(rest, left), max(rest, left + lead - place(line: line)))
+        }
+    }
+
     /// Each word of `spans` (a piece's place in `pcm` and its text) with an
     /// estimated place: the model gives no timings, so a piece's words are
     /// laid along its speech in order, each taking time by its length, and

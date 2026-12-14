@@ -134,6 +134,33 @@ struct PillStyleTests {
         try png.write(to: url)
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
+
+    /// Opt-in: a scrub back through a long take, frame by frame, to the PNG
+    /// at the path in `DICTATE_REWIND_FRAMES`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["DICTATE_REWIND_FRAMES"] != nil))
+    @MainActor func scrubFrames() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["DICTATE_REWIND_FRAMES"])
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        try #require(PillRender().scrubFrames()).write(to: url)
+    }
+
+    /// The words under a rewind are laid out once: scrubbing changes which
+    /// are grey, not where they are, until the cut passes what is in view.
+    @Test @MainActor func rewindCaptionHoldsStill() throws {
+        let render = PillRender()
+        let near = try #require(render.rewind(back: 0.05, text: PillRender.longText).edit?.caption)
+        let lines = [0.05, 0.12, 0.2].map { back in
+            render.rewind(back: back, text: PillRender.longText).edit!.line
+        }
+        let left: CGFloat = 16, right: CGFloat = 16 + WaveView.editTrack(460)
+        #expect(near.width > right - left)
+        let origins = lines.map { near.origin(line: $0, left: left, right: right, lead: WaveView.captionLead) }
+        // Its end sits under the end of the take, and stays there.
+        #expect(origins.allSatisfy { $0 == right - near.width })
+        // Fewer words are kept the further back the line goes.
+        #expect(near.kept(line: lines[0]) > near.kept(line: lines[1]))
+        #expect(near.kept(line: lines[1]) > near.kept(line: lines[2]))
+    }
 }
 
 /// With Reduce Motion a decode does not sweep: it wakes once to show its
@@ -252,8 +279,39 @@ struct PillRender {
         return rep
     }
 
-    /// A rewind of a generated take, the line pulled back to 70%.
-    func rewind() -> WaveView {
+    /// A scrub back through a long take, a frame every few points, top to
+    /// bottom: the caption should hold still, then glide.
+    func scrubFrames(_ count: Int = 16) -> Data? {
+        let size = NSSize(width: 460, height: PillStyle.size.height + WaveView.captionHeight), gap: CGFloat = 8
+        let sheet = NSSize(width: size.width + 40, height: CGFloat(count) * (size.height + gap) + 40 - gap)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(sheet.width * 2), pixelsHigh: Int(sheet.height * 2),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        rep.size = sheet
+        let frames = (0..<count).compactMap { i in
+            bitmap(rewind(back: 0.92 * CGFloat(i) / CGFloat(count - 1), text: PillRender.longText), size: size)
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.cgContext.scaleBy(x: 2, y: 2)
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        PillStyle.srgb(0x2A2A2E).setFill()
+        NSRect(origin: .zero, size: sheet).fill()
+        for (i, frame) in frames.enumerated() {
+            frame.draw(in: NSRect(x: 20, y: sheet.height - 20 - size.height - CGFloat(i) * (size.height + gap),
+                                  width: size.width, height: size.height))
+        }
+        context.flushGraphics()
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    nonisolated static let shortText = "so the draft goes out after lunch and then we read it through together before Friday"
+    nonisolated static let longText = "so the draft goes out after lunch and then we read it through together before Friday "
+        + "and if anything is still unclear by then we push the review to Monday morning instead"
+
+    /// A rewind of a generated take, the line pulled back by `back` of it.
+    func rewind(back: CGFloat = 0.3, text: String = PillRender.shortText) -> WaveView {
         let rate = Int(Recorder.targetRate)
         var seed: UInt32 = 7
         // Words of tone shaped like syllables, short gaps between and two real pauses.
@@ -277,9 +335,8 @@ struct PillRender {
         wave.frozenNow = now
         var edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(460))
         let track = WaveView.editTrack(460)
-        edit.scrub(-0.3 * track, width: track)
-        edit.words = Rewind.place([(0..<pcm.count, "so the draft goes out after lunch and then we read it through together before Friday")],
-                                  in: pcm, rate: rate)
+        edit.scrub(-back * track, width: track)
+        edit.words = Rewind.place([(0..<pcm.count, text)], in: pcm, rate: rate)
         wave.edit = edit
         return wave
     }

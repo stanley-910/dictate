@@ -503,7 +503,17 @@ final class WaveView: NSView {
         /// The line is drawn exactly here; only the cut settles (`cut`).
         private(set) var position: CGFloat = 1
         /// The words said, once transcribed (`Rewind.place`).
-        var words: [Rewind.Word]?
+        var words: [Rewind.Word]? {
+            didSet {
+                caption = words.map { words in
+                    let attributes: [NSAttributedString.Key: Any] = [.font: WaveView.captionFont]
+                    return Rewind.Caption(words, widths: words.map { ceil(($0.text as NSString).size(withAttributes: attributes).width * 2) / 2 },
+                                          space: WaveView.captionSpace, end: end)
+                }
+            }
+        }
+        /// `words` laid out in a row, measured once.
+        private(set) var caption: Rewind.Caption?
         /// The sample under the line.
         var line: Int { Int(position * CGFloat(end)) }
         /// Where a cut at the line lands (`Rewind.snap`), worked out once it is made.
@@ -799,8 +809,9 @@ final class WaveView: NSView {
         }
 
         // The cut line in the recording light's coral, with a soft glow and a
-        // bead on top for the fingers to follow.
-        let top = h - 6, bottom: CGFloat = 6
+        // bead on top for the fingers to follow. It marks the waveform only:
+        // the words below hold still, so it stops short of them.
+        let top = h - 6, bottom: CGFloat = h - waveH + 5
         PillStyle.coral.withAlphaComponent(0.22).setFill()
         NSBezierPath(roundedRect: NSRect(x: cutX - 2.5, y: bottom, width: 5, height: top - bottom), xRadius: 2.5, yRadius: 2.5).fill()
         PillStyle.coral.setFill()
@@ -815,43 +826,57 @@ final class WaveView: NSView {
             let size = label.size()
             label.draw(at: NSPoint(x: bounds.width - WaveView.editInset - size.width, y: mid - size.height / 2))
         }
-        if h > waveH { drawCaption(edit, at: cutX, height: h - waveH) }
+        if h > waveH { drawCaption(edit, height: h - waveH) }
     }
 
     /// Words to be cut: present but plainly set aside.
     static let cutText = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.4)
 
-    /// The words kept, ending at the line, and the words to cut, starting
-    /// there, in a row `height` tall at the bottom.
-    private func drawCaption(_ edit: Edit, at x: CGFloat, height: CGFloat) {
-        let font = NSFont.systemFont(ofSize: 11.5)
+    static let captionFont = NSFont.systemFont(ofSize: 11.5)
+    static let captionSpace: CGFloat = 3.5
+    /// A long caption slides to keep this much of the kept words in view.
+    static let captionLead: CGFloat = 110
+
+    /// The words said, in a row `height` tall at the bottom, ending under the
+    /// end of the take. The row holds still as the line moves: the words the
+    /// cut takes turn grey where they are. Only a row too long to fit slides,
+    /// and only once the cut has gone back past its visible part.
+    private func drawCaption(_ edit: Edit, height: CGFloat) {
+        let font = WaveView.captionFont
         let y = ((height - font.capHeight) / 2 + font.descender).rounded()
-        let gap: CGFloat = 5
-        NSGraphicsContext.saveGraphicsState()
-        NSRect(x: WaveView.editInset, y: 0, width: bounds.width - WaveView.editInset * 2, height: height).clip()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        guard let words = edit.words else {
-            NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: WaveView.cutText])
-                .draw(at: NSPoint(x: x + gap, y: y))
+        let left = WaveView.editInset, right = left + WaveView.editTrack(bounds.width)
+        guard let words = edit.words, let caption = edit.caption else {
+            let dots = NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: WaveView.cutText])
+            dots.draw(at: NSPoint(x: right - dots.size().width, y: y))
             return
         }
-        // A word is kept when most of it is left of the line.
-        let split = words.firstIndex { ($0.start + $0.end) / 2 >= edit.line } ?? words.count
-        let kept = NSAttributedString(string: words[max(0, split - 30)..<split].map(\.text).joined(separator: " "),
-                                      attributes: [.font: font, .foregroundColor: PillStyle.primaryText])
-        let cut = NSAttributedString(string: words[split..<min(words.count, split + 30)].map(\.text).joined(separator: " "),
-                                     attributes: [.font: font, .foregroundColor: WaveView.cutText])
+        let origin = caption.origin(line: edit.line, left: left, right: right, lead: WaveView.captionLead)
+        let kept = caption.kept(line: edit.line)
         guard let cg = NSGraphicsContext.current?.cgContext else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSRect(x: left, y: 0, width: right - left, height: height).clip()
+        defer { NSGraphicsContext.restoreGraphicsState() }
         cg.beginTransparencyLayer(auxiliaryInfo: nil)
-        kept.draw(at: NSPoint(x: x - gap - kept.size().width, y: y))
-        cut.draw(at: NSPoint(x: x + gap, y: y))
-        // Fade the words out toward the pill's ends rather than clipping them.
+        for (i, word) in words.enumerated() {
+            let x = origin + caption.starts[i]
+            guard x + caption.widths[i] > left else { continue }
+            guard x < right else { break }
+            NSAttributedString(string: word.text, attributes: [
+                .font: font, .foregroundColor: i < kept ? PillStyle.primaryText : WaveView.cutText,
+            ]).draw(at: NSPoint(x: x, y: y))
+        }
+        // Words running off either end fade out rather than being clipped.
+        let fade: CGFloat = 28
+        let before = min(1, max(0, (left - origin) / fade)), after = min(1, max(0, (origin + caption.width - right) / fade))
         cg.setBlendMode(.destinationOut)
-        let fade: CGFloat = 28, inset = WaveView.editInset
-        NSGradient(starting: .black, ending: .clear)?
-            .draw(in: NSRect(x: inset, y: 0, width: fade, height: height), angle: 0)
-        NSGradient(starting: .clear, ending: .black)?
-            .draw(in: NSRect(x: bounds.width - inset - fade, y: 0, width: fade, height: height), angle: 0)
+        if before > 0 {
+            NSGradient(starting: NSColor.black.withAlphaComponent(before), ending: .clear)?
+                .draw(in: NSRect(x: left, y: 0, width: fade, height: height), angle: 0)
+        }
+        if after > 0 {
+            NSGradient(starting: .clear, ending: NSColor.black.withAlphaComponent(after))?
+                .draw(in: NSRect(x: right - fade, y: 0, width: fade, height: height), angle: 0)
+        }
         cg.endTransparencyLayer()
     }
 }
