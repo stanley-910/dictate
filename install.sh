@@ -10,11 +10,12 @@
 #
 # DICTATE_SRC     where to clone (default ~/.local/share/dictate/src)
 # DICTATE_REPO    what to clone (default https://github.com/stanley-910/dictate.git)
-# DICTATE_BRANCH  which branch (default main)
+# DICTATE_BRANCH  a branch to follow instead of releases (default: the
+#                 newest release tag, or main before there is one)
 set -eu
 
 REPO="${DICTATE_REPO:-https://github.com/stanley-910/dictate.git}"
-BRANCH="${DICTATE_BRANCH:-main}"
+BRANCH="${DICTATE_BRANCH:-}"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/dictate"
 SRC="${DICTATE_SRC:-$DATA/src}"
 
@@ -75,14 +76,26 @@ elif [ -d "$SRC/.git" ]; then
   say "Updating ${B}$SRC${N}"
   if [ -n "$(git -C "$SRC" status --porcelain --untracked-files=no)" ]; then
     say "${D}It has local changes, so it is left as it is.${N}"
-  else
-    git -C "$SRC" fetch -q origin "$BRANCH" && git -C "$SRC" merge -q --ff-only FETCH_HEAD \
+  elif [ -n "$BRANCH" ] || git -C "$SRC" symbolic-ref -q HEAD >/dev/null; then
+    # On a branch (an install from before releases, or DICTATE_BRANCH).
+    b="${BRANCH:-$(git -C "$SRC" symbolic-ref --short HEAD)}"
+    git -C "$SRC" fetch -q origin "$b" && git -C "$SRC" merge -q --ff-only FETCH_HEAD \
       || say "${D}Could not fast-forward; using it as it is.${N}"
   fi
+  # A release checkout is moved to the newest release by setup.sh.
 else
-  say "Downloading the source to ${B}$SRC${N}"
+  # The newest release, or main before the first one.
+  ref="$BRANCH"
+  if [ -z "$ref" ]; then
+    ref="$(git ls-remote --tags --refs "$REPO" 'v[0-9]*' 2>/dev/null | sed 's|.*refs/tags/||' \
+      | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+    [ -n "$ref" ] || ref=main
+  fi
+  say "Downloading dictate ${B}$ref${N} to ${B}$SRC${N}"
   mkdir -p "$(dirname "$SRC")"
-  git clone -q --depth 1 --branch "$BRANCH" "$REPO" "$SRC" || die "git clone $REPO failed."
+  # (A shallow clone of a tag warns that the tag "is not a commit"; it is fine.)
+  err="$(git -c advice.detachedHead=false clone -q --depth 1 --branch "$ref" "$REPO" "$SRC" 2>&1)" \
+    || { printf '%s\n' "$err" >&2; die "git clone $REPO failed."; }
 fi
 
 DICTATE_BOOTSTRAPPED=1 exec /bin/bash "$SRC/scripts/setup.sh"

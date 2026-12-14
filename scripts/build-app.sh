@@ -25,6 +25,14 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp ".build/release/dictate" "$APP/Contents/MacOS/dictate"
 cp "Resources/Info.plist" "$APP/Contents/Info.plist"
+# The version is the release tag this is built from (git describe: "0.2.0",
+# or "0.2.0-3-gabc1234" for commits after it); 0.0.0 with no tag at all.
+desc="$(git -C "$ROOT" describe --tags --match 'v[0-9]*' 2>/dev/null || true)"
+[ -n "$desc" ] || desc="v0.0.0-g$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+desc="${desc#v}"
+short="${desc%%-*}"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $short" -c "Set :CFBundleVersion $short" \
+  -c "Add :DictateVersion string $desc" "$APP/Contents/Info.plist"
 # CTranscribe ships as a dynamic framework inside the xcframework; bundle it.
 cp -R "Vendor/TranscribeCpp.xcframework/macos-arm64_x86_64/CTranscribe.framework" "$APP/Contents/Frameworks/"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/dictate" 2>/dev/null || true

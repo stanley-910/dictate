@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import Foundation
 
 /// The daemon: hotkey -> record -> transcribe -> paste, with a menu bar dot.
-final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDelegate {
     enum State { case idle, recording, transcribing }
 
     private var config: Config
@@ -11,6 +11,12 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let indicator = Indicator()
     private var listener: HotkeyListener?
     private var statusItem: NSStatusItem?
+    private lazy var updates = UpdateChecker { [weak self] in self?.config.checkForUpdates ?? false }
+    private let updateItem = NSMenuItem(title: "Check for Updates…", action: nil, keyEquivalent: "")
+    private var updatePopover: NSPopover?
+    /// The glyph and colour last set, so the update badge can be added to it.
+    private var iconGlyph = "○"
+    private var iconColor: NSColor = .labelColor
     private let micMenu = NSMenu(title: "Microphone")
     private let styleMenu = NSMenu(title: "Style")
     private let cheatMenu = NSMenu(title: "Cheat Sheet")
@@ -177,6 +183,91 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if alternate { self?.checkSecureInput() }
         }
         secureTimer?.tolerance = 0.04
+        updates.onAvailable = { [weak self] _, _ in
+            self?.refreshUpdateBadge()
+            self?.showUpdatePopoverWhenIdle()
+        }
+        updates.start()
+    }
+
+    // MARK: updates
+
+    /// The menu item and the dot on the icon follow `updates.available`.
+    private func refreshUpdateBadge() {
+        if let release = updates.available {
+            updateItem.title = "Update to \(release.version)…"
+        } else {
+            updateItem.title = "Check for Updates…"
+        }
+        setIcon(iconGlyph, color: iconColor)
+    }
+
+    /// Never over a recording or a decode: waits until dictate is idle.
+    private func showUpdatePopoverWhenIdle(tries: Int = 0) {
+        guard updates.available != nil, updatePopover == nil else { return }
+        guard state == .idle else {
+            if tries < 120 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                    self?.showUpdatePopoverWhenIdle(tries: tries + 1)
+                }
+            }
+            return
+        }
+        showUpdatePopover()
+    }
+
+    private func showUpdatePopover() {
+        guard let release = updates.available, let button = statusItem?.button else { return }
+        updatePopover?.close()
+        let content = UpdatePopover(release: release)
+        let popover = NSPopover()
+        popover.contentViewController = content
+        popover.behavior = .transient
+        popover.delegate = self
+        content.onUpdate = { [weak self] in
+            log("update: opening a terminal to update to \(release.tag)")
+            Update.openTerminal()
+            self?.updatePopover?.close()
+        }
+        content.onNotes = { [weak self] in
+            NSWorkspace.shared.open(release.url)
+            self?.updatePopover?.close()
+        }
+        content.onLater = { [weak self] in self?.updatePopover?.close() }
+        updatePopover = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        updatePopover = nil
+    }
+
+    @objc private func updatePicked() {
+        if updates.available != nil {
+            // After the menu has closed, or the popover closes with it.
+            DispatchQueue.main.async { [weak self] in self?.showUpdatePopover() }
+            return
+        }
+        updates.check(atLaunch: false) { [weak self] release in
+            guard let self else { return }
+            if self.updates.available != nil {
+                self.showUpdatePopover()
+                return
+            }
+            let alert = NSAlert()
+            if let release {
+                alert.messageText = "Dictate is up to date"
+                alert.informativeText = "\(Update.currentVersion.map { "\($0)" } ?? Update.current) is the latest; the newest release is \(release.version)."
+            } else if !self.config.checkForUpdates {
+                alert.messageText = "Update checks are off"
+                alert.informativeText = "checkForUpdates is false in the config file."
+            } else {
+                alert.messageText = "Could not check for updates"
+                alert.informativeText = "GitHub could not be reached. You can update any time with: dictate update"
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
     }
 
     /// Secure input (a password field, Terminal's Secure Keyboard Entry) is
@@ -874,7 +965,11 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
-        menu.addItem(withTitle: "Dictate", action: nil, keyEquivalent: "")
+        let version = Update.currentVersion.map { " \($0)" } ?? " (\(Update.current))"
+        menu.addItem(withTitle: "Dictate\(version)", action: nil, keyEquivalent: "")
+        updateItem.action = #selector(updatePicked)
+        updateItem.target = self
+        menu.addItem(updateItem)
         menu.addItem(NSMenuItem.separator())
         let micItem = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
         micMenu.delegate = self
@@ -1044,10 +1139,23 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func setIcon(_ glyph: String, color: NSColor = .labelColor) {
+        iconGlyph = glyph
+        iconColor = color
         guard let button = statusItem?.button else { return }
-        button.attributedTitle = NSAttributedString(
+        let title = NSMutableAttributedString(
             string: glyph,
             attributes: [.foregroundColor: color, .font: NSFont.systemFont(ofSize: 14)])
+        // A small dot beside the icon while an update is waiting, seen
+        // without opening the menu.
+        if updates.available != nil {
+            title.append(NSAttributedString(string: "•", attributes: [
+                .foregroundColor: NSColor.controlAccentColor,
+                .font: NSFont.systemFont(ofSize: 10, weight: .bold),
+                .baselineOffset: 6,
+            ]))
+        }
+        button.attributedTitle = title
+        statusItem?.length = updates.available != nil ? NSStatusItem.variableLength : NSStatusItem.squareLength
     }
 
     private func beep() { NSSound.beep() }

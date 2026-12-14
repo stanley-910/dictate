@@ -81,11 +81,30 @@ case "setup":
     // Runs the guided installer again from the checkout it was installed from.
     Setup.runScript("setup.sh", Array(args.dropFirst()))
 
+case "update":
+    // Rebuilds and reinstalls the newest release, keeping every setting.
+    // `dictate update --check` only says whether there is one.
+    if args.dropFirst().first == "--check" {
+        let sem = DispatchSemaphore(value: 0)
+        var latest: Update.Release?
+        DispatchQueue.global().async {
+            Update.fetchLatest { latest = $0; sem.signal() }
+        }
+        // fetchLatest answers on main; keep main running until it does.
+        while sem.wait(timeout: .now()) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        guard let latest else { fail("no release found at \(Update.feed.host ?? "GitHub") (offline, or none published yet)") }
+        print("this:   \(Update.current)")
+        print("latest: \(latest.tag)")
+        print(Update.isNewer(latest, than: Update.currentVersion) ? "update: dictate update" : "up to date")
+        exit(0)
+    }
+    Setup.runScript("update.sh", [])
+
 case "uninstall":
     Setup.runScript("uninstall.sh", Array(args.dropFirst()))
 
 case "version":
-    print("dictate 0.1.0, transcribe.cpp \(Transcribe.version())")
+    print("dictate \(Update.current), transcribe.cpp \(Transcribe.version())")
 
 case "stats":
     // dictate stats — stop-key-to-paste times from the history, and the budget check.
@@ -99,6 +118,8 @@ case "help", "-h", "--help":
     dictate                 run the hotkey daemon
     dictate transcribe FILE transcribe a WAV file (any rate; converted to 16 kHz mono)
     dictate setup           run the guided installer again (model, hotkey, update)
+    dictate update          rebuild and reinstall the newest release, keeping settings
+            [--check]       only say whether there is a newer release
     dictate uninstall       remove dictate, asking about models, settings and recordings
     dictate doctor          check model, permissions, daemon and microphone
     dictate model [PATH]    load a GGUF (default: the configured one) and say what it is

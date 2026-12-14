@@ -51,7 +51,8 @@ model, permissions, daemon and microphone and says how to fix what is off.
   transcription runs on the CPU and is slow.
 - 1-3 GB of disk for the model, and about 1 GB for the developer tools if
   they are not installed.
-- Network access during install only; after that it runs offline.
+- Network access during install only; after that it runs offline, except
+  for one update check a day (see Updates).
 
 ### Install by hand
 
@@ -84,6 +85,28 @@ First launch asks for Accessibility (hotkey tap and Cmd-V) and Microphone.
 Both grants are keyed to the `dictate-dev` signature, so rebuilds keep them.
 Until Accessibility is granted the menu bar dot is dimmed; the app retries
 every 2 s, so no restart is needed. No config file is required.
+
+### Updates
+
+dictate installs the newest release (a `vX.Y.Z` tag), and checks GitHub for
+a newer one when it starts and once a day. When there is one, a dot appears
+beside the menu bar icon, the menu offers **Update to X.Y.Z…**, and a popover
+under the icon shows what is new with **Update Now**, which opens your
+terminal running `dictate update`. It never updates without you.
+
+```sh
+dictate update           # get the newest release, rebuild, reinstall, restart
+dictate update --check   # only say whether there is one
+```
+
+Settings, models and recordings are kept. The check sends nothing about you
+(an anonymous request for the latest release); `"checkForUpdates": false` in
+the config turns it off. A checkout on a branch (working on dictate itself)
+follows its upstream instead of releases.
+
+Releases are cut from main with `scripts/release.sh X.Y.Z` (needs `gh`): it
+runs the tests, tags, and publishes notes made from the `feat:`/`fix:` lines
+since the last release.
 
 ### Uninstall
 
@@ -203,6 +226,8 @@ recordings and history, the signing certificate and the downloaded source.
   the same timings and no text: `stop key to paste, ms: handled +2, mic
   closed +9, decoded +412, on main +413, paste +415, return +520, modifier
   up +180; model warm, mic ready 95 ms after the start key`.
+- `checkForUpdates` (default true): look for a new release on launch and once
+  a day. dictate's only network call; false turns it off.
 - `latencyBudgetMs` (default 1000) is the slowest acceptable median latency
   over the last 20 dictations. Past it the log says so (and again when it is
   back under), and `dictate stats` exits 1. 0 turns the check off.
@@ -530,7 +555,8 @@ dictate config             # config path and effective values
 dictate config set hotkey option+space   # set one key (checked before it is written)
 dictate model [file.gguf]  # load a model and say what it is and where it runs
 dictate doctor             # check config, model, permissions, daemon and microphone
-dictate setup              # the guided installer again: model, hotkey, update
+dictate setup              # the guided installer again: model, hotkey
+dictate update             # get the newest release (--check: only say if there is one)
 dictate uninstall          # remove dictate, asking about models, settings and recordings
 ```
 

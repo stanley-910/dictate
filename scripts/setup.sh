@@ -13,6 +13,7 @@ set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/models.sh"
+. "$ROOT/scripts/tags.sh"
 # dictate itself finds its home with getpwuid, not $HOME; exported, these
 # make it read and write the same files this script does.
 export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -132,8 +133,19 @@ printf '\n%sSetting up dictate%s %s(%s, %d GB memory, macOS %s)%s\n' "$B" "$N" "
 if [ "$reinstall" = 1 ]; then dim "dictate is already installed; this updates it and keeps your settings unless you change them."; fi
 [ "$INTERACTIVE" = 1 ] || dim "No terminal to ask, so the recommended answers are used."
 
-# A re-run from `dictate setup`: offer what is new upstream.
-if [ -z "${DICTATE_BOOTSTRAPPED:-}" ] && [ -d "$ROOT/.git" ] && git -C "$ROOT" remote get-url origin >/dev/null 2>&1; then
+# A release checkout (what the installer makes): offer the newest release.
+if [ -d "$ROOT/.git" ] && follows_releases "$ROOT" && git -C "$ROOT" remote get-url origin >/dev/null 2>&1; then
+  have_tag="$(current_tag "$ROOT")"; want_tag="$(latest_tag "$ROOT")"
+  if tag_newer "$have_tag" "$want_tag"; then
+    if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
+      dim "dictate $want_tag is out, but $ROOT has local changes, so it stays as it is."
+    elif yes "dictate $want_tag is out (this is ${have_tag:-older}). Update to it?" y; then
+      move_to_tag "$ROOT" "$want_tag" && DICTATE_BOOTSTRAPPED=1 exec /bin/bash "$ROOT/scripts/setup.sh" "$@"
+      warn "Could not update; going on with this version."
+    fi
+  fi
+# A re-run from `dictate setup` on a branch: offer what is new upstream.
+elif [ -z "${DICTATE_BOOTSTRAPPED:-}" ] && [ -d "$ROOT/.git" ] && git -C "$ROOT" remote get-url origin >/dev/null 2>&1; then
   if git -C "$ROOT" fetch -q origin 2>/dev/null; then
     upstream="$(git -C "$ROOT" rev-parse -q --verify '@{u}' 2>/dev/null || true)"
     if [ -n "$upstream" ] && [ "$(git -C "$ROOT" rev-list --count "HEAD..$upstream")" -gt 0 ]; then
@@ -463,7 +475,8 @@ cat <<EOF
   ${B}Menu bar${N}     the dot: microphone, recent recordings, style, quit.
   ${B}Settings${N}     ${CONFIG/#$HOME/~}  ${D}(changes apply as you save)${N}
   ${B}Commands${N}     dictate doctor           check that everything works
-               dictate setup            change model or hotkey, or update
+               dictate setup            change model or hotkey
+               dictate update           get the newest release
                dictate transcribe FILE  transcribe an audio file
                dictate help             everything else
   ${B}Uninstall${N}    dictate uninstall

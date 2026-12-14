@@ -95,6 +95,9 @@ struct Config: Codable {
     /// that is too slow: past it the log says so and `dictate stats` fails.
     /// 0 = no check.
     var latencyBudgetMs: Int = 1000
+    /// Ask GitHub for the latest release on launch and once a day (the only
+    /// network call dictate makes; nothing about you is sent).
+    var checkForUpdates: Bool = true
     /// Recordings are transcribed in pieces no longer than this (seconds, after
     /// `maxPauseSeconds` shortens pauses), cut at the quietest moment in the
     /// last part of each piece. The model drifts and repeats itself on longer
@@ -314,6 +317,7 @@ struct Config: Codable {
         oxfordComma = try c.decodeIfPresent(Bool.self, forKey: .oxfordComma) ?? d.oxfordComma
         history = try c.decodeIfPresent(Bool.self, forKey: .history) ?? d.history
         latencyBudgetMs = try c.decodeIfPresent(Int.self, forKey: .latencyBudgetMs) ?? d.latencyBudgetMs
+        checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? d.checkForUpdates
         homophonePairs = try c.decodeIfPresent([HomophonePair].self, forKey: .homophonePairs) ?? d.homophonePairs
         pasteOrder = try c.decodeIfPresent(ClipboardHistory.Order.self, forKey: .pasteOrder) ?? d.pasteOrder
         profiles = Profile.table { try c.decodeIfPresent([String: Profile.Lenient].self, forKey: .profiles) }
