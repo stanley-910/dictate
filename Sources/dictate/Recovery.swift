@@ -192,13 +192,15 @@ enum Recovery {
 
         /// Skipped once the audio is gone: a recording pruned while it was
         /// still decoding (the next one started meanwhile) leaves no stray text.
-        func saveText(_ text: String) {
+        /// `newest: false` (an older recording edited or decoded again) leaves
+        /// `last.txt` on the latest recording.
+        func saveText(_ text: String, newest: Bool = true) {
             write {
                 let fm = FileManager.default
                 guard fm.fileExists(atPath: audioURL.path) || fm.fileExists(atPath: partialURL.path) else { return }
                 try Data(text.utf8).write(to: textURL, options: [.atomic])
                 try lock(textURL)
-                try link(textURL, as: Recovery.textURL)
+                if newest { try link(textURL, as: Recovery.textURL) }
             }
         }
 

@@ -115,6 +115,9 @@ final class HotkeyListener {
     private(set) var lastEventAt = Date()
     /// When the user last pressed or let go of a modifier.
     private(set) var lastFlagsChangeAt: Date?
+    /// The modifiers last let go, and when, timed here: main may see the
+    /// change later than it happened.
+    private(set) var lastLifted: (flags: CGEventFlags, at: Date)?
 
     init(hotkeys: [Hotkey], handler: @escaping (Event) -> Void) {
         self.hotkeys = hotkeys
@@ -195,13 +198,18 @@ final class HotkeyListener {
             return Unmanaged.passUnretained(event)
         }
         let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        let before = lastFlags
         lastFlags = event.flags
         if type == .keyDown { chord() }
         if type == .flagsChanged {
             lastFlagsChangeAt = Date()
+            let lifted = before.subtracting(event.flags).intersection([.maskControl, .maskAlternate, .maskCommand, .maskShift])
+            if !lifted.isEmpty { lastLifted = (lifted, Date()) }
             onFlagsChanged?(event.flags)
             if let control = ControlTaps.read(keyCode: Int(code), flags: event.flags), let take = controlTapTake() {
-                let t = event.timestamp > 0 ? Double(event.timestamp) / 1e9 : ProcessInfo.processInfo.systemUptime
+                // Timed as it reaches the tap (a userInteractive thread):
+                // `event.timestamp`'s unit is not nanoseconds everywhere.
+                let t = ProcessInfo.processInfo.systemUptime
                 if controlTaps.control(control.side, isDown: control.isDown, alone: control.alone, at: t, take: take) {
                     handler(.controlDoubleTap(take: take))
                 }

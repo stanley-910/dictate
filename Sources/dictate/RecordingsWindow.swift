@@ -326,7 +326,7 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
 
     @objc private func saveText() {
         guard let take = selected, let window else { return }
-        take.saveText(formatted.string)
+        take.saveText(formatted.string, newest: take.id == Recovery.recent().first?.id)
         previews[take.id] = formatted.string
         if let row = takes.firstIndex(where: { $0.id == take.id }) {
             table.reloadData(forRowIndexes: [row], columnIndexes: [0])

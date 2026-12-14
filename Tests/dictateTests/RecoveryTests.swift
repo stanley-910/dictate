@@ -32,6 +32,17 @@ import Testing
         #expect(mode == 0o600)
     }
 
+    @Test func editingAnOlderRecordingKeepsLastTextOnTheNewest() {
+        let a = Self.take(1), b = Self.take(2)
+        a.saveAudio([Float](repeating: 0.1, count: 16_000), done: true)
+        b.saveAudio([Float](repeating: 0.1, count: 16_000), done: true)
+        b.saveText("newest")
+        a.saveText("edited", newest: false)
+        Recovery.flush()
+        #expect(Recovery.lastText == "newest")
+        #expect(a.text == "edited")
+    }
+
     @Test func prunesTheOldest() {
         for n in 1...4 { Self.take(n).saveAudio([0.1], done: true) }
         Recovery.flush()

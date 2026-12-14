@@ -342,6 +342,11 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// the cursor again, whatever modifiers are held: never sent.
     private func pasteLast() {
         guard let text = lastDelivered ?? Recovery.lastText, !text.isEmpty else { return beep() }
+        // A Return still pending would follow this paste: it is input, so no send.
+        if pendingSend != nil {
+            pendingSend?.gate.withdraw(.input)
+            advanceSend()
+        }
         Paster.paste([.text(text)], restoreClipboard: config.restoreClipboard, restoreAfter: config.restoreClipboardAfterSeconds)
         log("pasted the last transcript again")
     }
@@ -645,7 +650,12 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if (listener?.inputCount ?? 0) != p.typed { p.gate.withdraw(.input) }
         if NSWorkspace.shared.frontmostApplication?.processIdentifier != p.target { p.gate.withdraw(.focus) }
         let now = Date().timeIntervalSinceReferenceDate
-        let step = p.gate.step(now: now, held: !p.own.isDisjoint(with: currentFlags))
+        let held = !p.own.isDisjoint(with: currentFlags)
+        // Let go while main was busy: when it happened, as the tap timed it.
+        if !held, let lift = listener?.lastLifted, !lift.flags.isDisjoint(with: p.own) {
+            p.gate.released(at: lift.at.timeIntervalSinceReferenceDate)
+        }
+        let step = p.gate.step(now: now, held: held)
         pendingSend = p
         switch step {
         case .wait(let until):
@@ -802,7 +812,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 log("no speech in recording \(take.id)")
                 return
             }
-            take.saveText(text)
+            take.saveText(text, newest: take.id == Recovery.recent().first?.id)
             if config.history {
                 var t = transcript
                 t.recording = take.id
@@ -811,7 +821,14 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Paster.copy(text)
             playSound(config.soundPack.stop)
             log("copied recording \(take.id)")
-            recordingsWindow?.reload()
+            if let window = recordingsWindow {
+                // Reload once the new text and history line are on disk.
+                DispatchQueue.global(qos: .userInitiated).async {
+                    Recovery.flush()
+                    History.flush()
+                    DispatchQueue.main.async { window.reload() }
+                }
+            }
         case (_, .failure(let error)):
             log("transcribe failed: \(error)")
             beep()
