@@ -498,7 +498,12 @@ Logs: `~/.local/state/dictate/dictate.log` when not started from a terminal.
 - `Vendor/TranscribeCpp/` — upstream Swift binding, vendored verbatim (Apache 2.0).
 - `Vendor/TranscribeCpp.xcframework/` — prebuilt native library, not tracked; `scripts/fetch-deps.sh`.
 - `Resources/Info.plist` — bundle metadata and the microphone usage string.
-- `scripts/` — fetch deps, fetch model, make signing cert, build bundle, install.
+- `scripts/` — fetch deps, fetch model, make signing cert, build bundle,
+  install, and `benchmark.sh`: speech made with `say`, decoded whole and
+  `--live`, the text compared byte for byte with saved baselines and the
+  times printed (`--baseline` saves them; `--daemon-log` adds the daemon's
+  paste and Return timings, numbers only). Synthetic speech has no room
+  noise, so it checks speed and the text pipeline, not the speech gate.
 
 ## Model
 
