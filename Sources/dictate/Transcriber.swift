@@ -17,6 +17,8 @@ final class Transcriber {
     private var model: Model?
     private var session: Session?
     private var loadedPath: String?
+    /// Whether the loaded model takes `transcriptStyle`. On `queue` only.
+    private var takesStyle = false
     fileprivate let queue = DispatchQueue(label: "dictate.transcriber")
     private var pressure: DispatchSourceMemoryPressure?
 
@@ -64,6 +66,10 @@ final class Transcriber {
         model = m
         session = s
         loadedPath = path
+        takesStyle = m.supports(.transcriptStyle)
+        if config.transcriptStyle != .default, !takesStyle {
+            log("transcriptStyle \(config.transcriptStyle.rawValue) is ignored: \(m.arch) has no transcript styles")
+        }
         lock.lock(); loadedFlag = true; lock.unlock()
         log("model loaded in \(Int(Date().timeIntervalSince(t0) * 1000)) ms on \(m.backend) (\((try? m.device.name) ?? "?"))")
     }
@@ -83,6 +89,7 @@ final class Transcriber {
         session = nil
         model = nil
         loadedPath = nil
+        takesStyle = false
         lock.lock(); loadedFlag = false; lock.unlock()
         log("model unloaded")
     }
@@ -162,6 +169,7 @@ final class Transcriber {
         guard let session else { throw DictateError.notLoaded }
         var options = RunOptions()
         options.language = config.language
+        if takesStyle { options.transcriptStyle = config.transcriptStyle.option }
         return try run(audio, session: session, options: options, halvings: halvings)
     }
 

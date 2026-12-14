@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import TranscribeCpp
 
 /// User configuration, read from ~/.config/dictate/config.json.
 /// Every field has a default so an empty file is valid.
@@ -21,6 +22,9 @@ struct Config: Codable {
     static let previousDefaultModel = "~/.local/share/dictate/models/cohere-transcribe-03-2026-Q8_0.gguf"
     /// BCP-47 language hint passed to the model; nil = auto.
     var language: String? = "en"
+    /// "verbatim" keeps fillers, repetitions and false starts; "clean"
+    /// drops them. Only models that support it (Cohere Transcribe 2) read it.
+    var transcriptStyle: TranscriptStyleName = .default
     /// Seconds of inactivity before the model is dropped from memory. 0 = never.
     var unloadAfterSeconds: Double = 300
     /// Input device UID or name. The menu bar pick overrides this; nil = system default.
@@ -181,6 +185,16 @@ struct Config: Codable {
 
     enum Delivery: String, Codable { case paste, copy, send }
     enum Casing: String, Codable { case model, lower, sentence }
+    enum TranscriptStyleName: String, Codable {
+        case `default`, verbatim, clean
+        var option: TranscriptStyle {
+            switch self {
+            case .default: .default
+            case .verbatim: .verbatim
+            case .clean: .clean
+            }
+        }
+    }
 
     /// Menu presets over `casing` and `endPeriod`.
     enum Style: String, CaseIterable {
@@ -270,6 +284,7 @@ struct Config: Codable {
         restoreClipboard = try c.decodeIfPresent(Bool.self, forKey: .restoreClipboard) ?? d.restoreClipboard
         restoreClipboardAfterSeconds = try c.decodeIfPresent(Double.self, forKey: .restoreClipboardAfterSeconds) ?? d.restoreClipboardAfterSeconds
         casing = try c.decodeIfPresent(Casing.self, forKey: .casing) ?? d.casing
+        transcriptStyle = try c.decodeIfPresent(TranscriptStyleName.self, forKey: .transcriptStyle) ?? d.transcriptStyle
         endPeriod = try c.decodeIfPresent(Bool.self, forKey: .endPeriod) ?? d.endPeriod
         muteSpeakersWhileRecording = try c.decodeIfPresent(Bool.self, forKey: .muteSpeakersWhileRecording) ?? d.muteSpeakersWhileRecording
         indicator = try c.decodeIfPresent(Bool.self, forKey: .indicator) ?? d.indicator

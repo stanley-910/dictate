@@ -327,6 +327,10 @@ recordings and history, the signing certificate and the downloaded source.
   path takes effect after the decodes in flight. Left unset, `model` is
   Cohere Transcribe 2 Q8, or the first Cohere Transcribe when only that is
   downloaded (an install from before 2 was the default).
+- `transcriptStyle` (default `default`, the model's own): `clean` has the
+  model leave out fillers ("um", "uh") and some repetitions and false
+  starts; `verbatim` keeps them. Only models with transcript styles read it
+  (Cohere Transcribe 2); for others it is ignored, with a line in the log.
 - `dictionary` is a list of correct spellings (names, tools, jargon). Each
   is matched fuzzily against the transcript after recognition, ignoring
   case, spaces and punctuation, so `"Neovim"` fixes "neo vim" and "Neo-Vim",

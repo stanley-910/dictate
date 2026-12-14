@@ -82,4 +82,13 @@ struct ModelDefaultTests {
         // Naming the old default explicitly keeps it even when 2 is there.
         #expect(Config.resolveModel(Config.previousDefaultModel) { _ in true }.path == ModelDefaultTests.v1)
     }
+
+    @Test func transcriptStyleIsReadAndDefaultsToTheModels() throws {
+        #expect(Config().transcriptStyle == .default)
+        let c = try JSONDecoder().decode(Config.self, from: Data(#"{"transcriptStyle": "clean"}"#.utf8))
+        #expect(c.transcriptStyle == .clean)
+        #expect(throws: (any Error).self) {
+            try JSONDecoder().decode(Config.self, from: Data(#"{"transcriptStyle": "tidy"}"#.utf8))
+        }
+    }
 }
