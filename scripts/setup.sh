@@ -196,14 +196,22 @@ else
   if [ "$have_current" = 0 ]; then
     case "$rec" in cohere2-q8) def=1 ;; cohere2-q4) def=2 ;; *) def=3 ;; esac
   fi
+  # On Transcribe 1 from before 2 was the default: suggest moving up.
+  if [ "$have_current" = 1 ]; then
+    case "$(model_id_for_path "$cur_model_abs")" in cohere-q8 | cohere-q4)
+      note "You are on Cohere Transcribe 1. Version 2 makes about a quarter fewer mistakes"
+      note "and is a little faster; the old file stays on disk, so you can switch back."
+      case "$rec" in cohere2-q8) def=2 ;; cohere2-q4) def=3 ;; esac ;;
+    esac
+  fi
   [ "$ram_gb" -le 8 ] && [ "$arm" = 1 ] && dim "With ${ram_gb} GB of memory, Q4 leaves more room for your other apps."
   choose "$def" "${opts[@]}"
   pick="${ids[$((CHOICE - 1))]}"
   case "$pick" in
     keep) model_file="$cur_model_abs" ;;
     other)
-      note "These also run on transcribe.cpp. dictate's text rules were tuned on Cohere, so expect"
-      note "a few more rough edges in punctuation and formatting."
+      note "Parakeet and Whisper also run on transcribe.cpp. dictate's text rules were tuned on"
+      note "Cohere, so expect a few more rough edges in punctuation and formatting with them."
       def=1; [ "$rec" = whisper-turbo ] && def=2
       others=(parakeet-v3 whisper-turbo cohere-q8)
       choose "$def" "$(model_line parakeet-v3)" "$(model_line whisper-turbo)" "$(model_line cohere-q8)"
@@ -326,7 +334,7 @@ set_key() {
     if [ "$type" = null ]; then now=null; else now="$(config_get "$1")"; fi
     [ "${now/#\~/$HOME}" = "${2/#\~/$HOME}" ] && return 0
   else
-    [ "$2" = "$3" ] && return 0
+    [ "${2/#\~/$HOME}" = "${3/#\~/$HOME}" ] && return 0
   fi
   "$BUILT" config set "$1" "$2" >>"$SETUP_LOG" 2>&1
 }
