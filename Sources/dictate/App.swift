@@ -110,8 +110,9 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The recording was started by a press (not a lone key's release), so
     /// holding that press past `holdToTalkAfterSeconds` makes it push-to-talk.
     private var pressStarted = false
-    /// The last delivery found no speech: the pill shows it before hiding.
-    private var heardNothing = false
+    /// The last delivery found no speech (`.nothing`) or was copied because
+    /// focus moved (`.copied`): the pill shows it before hiding.
+    private var lastOutcome: Indicator.Mode?
     /// `config.deliveryModifierFlags`, kept apart for the tap's thread.
     private var deliveryFlags: CGEventFlags = []
 
@@ -405,6 +406,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 log("\(Int(self.config.maximumWarnSeconds)) s to maximumSeconds")
                 self.nearMaximum = true
                 self.playSound(self.config.soundPack.warn)
+                self.indicator.endsAt = (self.dictation.recorder.startedAt ?? Date()).addingTimeInterval(self.config.maximumSeconds)
                 if !self.cancelArmed {
                     self.setIcon("●", color: .systemPurple)
                     self.indicator.mode = .ending
@@ -417,6 +419,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         maxTimer?.invalidate()
         warnTimer?.invalidate()
         nearMaximum = false
+        indicator.endsAt = nil
     }
 
     /// Short recordings cancel on one Escape; long ones arm on the first press
@@ -536,13 +539,15 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             break
         case .transcribing:
             setIcon("◐", color: .systemOrange)
-            indicator.mode = .transcribing
+            // Only a Return left to decide: say so rather than look busy.
+            let onlySend = pendingSend != nil && deliveries.isEmpty && ready.isEmpty
+            indicator.mode = onlySend ? .sendArmed : .transcribing
         case .idle:
             if reloadPending { reloadIfChanged() }
             setIdleIcon()
-            guard heardNothing else { return indicator.hide() }
-            heardNothing = false
-            indicator.mode = .nothing
+            guard let note = lastOutcome else { return indicator.hide() }
+            lastOutcome = nil
+            indicator.mode = note
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                 guard let self, self.state == .idle else { return }
                 self.indicator.hide()
@@ -639,7 +644,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// `gate`: paste now and leave the Return to `SendGate` (`flushReady`).
     private func deliver(_ job: Job, _ result: Result<Transcript, Error>, gate: SendGate? = nil) {
-        heardNothing = false
+        lastOutcome = nil
         switch (job, result) {
         case (.dictation(let stopFlags, let ownFlags, _, let target, let pastedByHand, let timing), .success(let transcript)):
             var text = transcript.text
@@ -647,7 +652,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // Silence, or speech too quiet for the gate: say so rather
                 // than leave the user waiting for text that is not coming.
                 playSound(config.soundPack.nothing)
-                heardNothing = !recording
+                lastOutcome = recording ? nil : .nothing
                 log(timing.line("no speech", pasted: Date(), returned: nil, released: nil))
                 return
             }
@@ -677,6 +682,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Paster.copy(text)
                 let copiedAt = Date()
                 lastDelivered = text
+                lastOutcome = recording ? nil : .copied
                 record("copied", at: copiedAt)
                 playSound(config.soundPack.copied)
                 log("copied: recorded for \(target?.localizedName ?? "?"), \(front?.localizedName ?? "?") is frontmost now")

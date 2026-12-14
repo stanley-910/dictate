@@ -1,7 +1,9 @@
 import AppKit
 
 /// Floating pill: a status dot and a scrolling waveform of the live input
-/// level. Draggable, on every Space, never takes focus.
+/// level, with a short label beside the dot when the state needs one.
+/// Draggable, on every Space, never takes focus. It redraws only while
+/// something moves (`PillClock.tick`): a still pill costs nothing.
 ///
 /// Swiping left on it while recording widens it into the whole take so far,
 /// with a cut line that follows the fingers (`Rewind.snap`); what is
@@ -9,12 +11,27 @@ import AppKit
 /// fingers (or the mouse button) let go and any coasting ends, or at the
 /// stop; swiping back to the end makes none.
 final class Indicator {
+    /// `recording`: the live waveform. `armed`: one Escape pressed on a long
+    /// take. `ending`: near the safety stop, counting down to `endsAt`.
+    /// `micIssue`: the input is silent or switching; shows `note` if set.
+    /// `transcribing`: the frozen waveform, swept once the decode is not instant.
     /// `nothing`: the recording held no speech, shown briefly before hiding.
-    enum Mode { case recording, armed, ending, transcribing, nothing }
+    /// `sendArmed`: Return follows the paste. `copied`: focus moved, so the
+    /// text was copied instead of pasted.
+    enum Mode { case recording, armed, ending, micIssue, transcribing, nothing, sendArmed, copied }
 
     private let panel: NSPanel
     private let wave = WaveView()
     private var timer: Timer?
+    /// What `timer` does, so a reschedule that wants the same keeps it.
+    private var running: PillClock.Tick = .idle
+    /// Read on the audio thread: whether a level has to wake the timer.
+    private var framesRunning = false
+    private var shown = false
+    /// When the pill entered its current mode.
+    private var since = Date()
+    /// The accessibility label last set.
+    private var spoken = ""
     private var placing = false
     private static let size = NSSize(width: 220, height: 44)
     private static let editWidth: CGFloat = 460
@@ -89,40 +106,129 @@ final class Indicator {
         }
     }
 
+    /// Setting the mode it already has changes nothing, so a decode keeps its clock.
     var mode: Mode = .recording {
-        didSet { wave.mode = mode; wave.needsDisplay = true }
+        didSet { if mode != oldValue { enter() } }
+    }
+
+    /// When the safety stop comes, counted down in `.ending`. nil: no countdown.
+    var endsAt: Date? {
+        didSet { wave.endsAt = endsAt; changed(realign: true) }
+    }
+
+    /// Shown in `.micIssue` in place of `PillClock.noInput`.
+    var note: String? {
+        didSet { wave.note = note; changed(realign: false) }
     }
 
     func show(_ mode: Mode) {
         endRewind(apply: false)
-        self.mode = mode
         wave.reset()
+        shown = true
+        // A new mode enters itself; the same one starts its clock over here.
+        if self.mode == mode { enter() } else { self.mode = mode }
         place()
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.15
             panel.animator().alphaValue = 1
         }
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [wave] _ in wave.tick() }
-        RunLoop.main.add(timer!, forMode: .common)
     }
 
     /// Feed a linear RMS level (0...1) from the audio thread or main.
     func push(level: Float) {
         wave.target = level
+        // A still pill has no timer; the first audible level starts it.
+        guard !framesRunning, WaveView.normalize(level) > 0 else { return }
+        DispatchQueue.main.async { [weak self] in self?.reschedule() }
     }
 
     func hide() {
         endRewind(apply: false)
-        timer?.invalidate()
-        timer = nil
+        shown = false
+        stopTimer()
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.2
             panel.animator().alphaValue = 0
         }, completionHandler: { [panel] in
             if panel.alphaValue == 0 { panel.orderOut(nil) }
         })
+    }
+
+    // MARK: Redraw
+
+    /// The mode changed, or the pill was shown: its clock starts over.
+    private func enter() {
+        since = Date()
+        wave.mode = mode
+        wave.since = since
+        if mode == .transcribing { wave.startSweep() }
+        changed(realign: true)
+    }
+
+    /// Something drawn changed outside a tick.
+    private func changed(realign: Bool) {
+        wave.needsDisplay = true
+        speak()
+        reschedule(realign: realign)
+    }
+
+    /// One timer fire: move what moves, then check the timer is still wanted.
+    private func step() {
+        // A still waveform under a countdown: only the label changes.
+        if !wave.tick(), mode == .ending, endsAt != nil { wave.needsDisplay = true }
+        speak()
+        reschedule()
+    }
+
+    /// Keeps the timer to what `PillClock.tick` wants now. `realign` restarts
+    /// a countdown so it turns over on the second.
+    private func reschedule(realign: Bool = false) {
+        guard shown else { return stopTimer() }
+        let want = PillClock.tick(mode, elapsed: Date().timeIntervalSince(since), moving: wave.moving,
+                                  remaining: endsAt?.timeIntervalSinceNow)
+        let live = timer?.isValid == true
+        switch (want, running) {
+        case (.idle, _):
+            return stopTimer()
+        case (.frames, .frames) where live:
+            break
+        case (.countdown, .countdown) where live && !realign:
+            break
+        case (.frames, _):
+            start(every: PillClock.frame, first: PillClock.frame)
+        case (.countdown(let first), _):
+            start(every: 1, first: first)
+        case (.wake(let after), _):
+            start(every: nil, first: after)
+        }
+        running = want
+        framesRunning = want == .frames
+    }
+
+    /// `every`: nil fires once.
+    private func start(every interval: TimeInterval?, first: TimeInterval) {
+        timer?.invalidate()
+        let t = Timer(fire: Date().addingTimeInterval(first), interval: interval ?? 0,
+                      repeats: interval != nil) { [weak self] _ in self?.step() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func stopTimer() {
+        timer?.invalidate()
+        timer = nil
+        running = .idle
+        framesRunning = false
+    }
+
+    /// VoiceOver reads the pill's state.
+    private func speak() {
+        let text = PillClock.spoken(mode, elapsed: Date().timeIntervalSince(since),
+                                    remaining: endsAt?.timeIntervalSinceNow, note: note)
+        guard text != spoken else { return }
+        spoken = text
+        panel.setAccessibilityLabel(text)
     }
 
     // MARK: Rewind
@@ -132,7 +238,7 @@ final class Indicator {
     /// `dx`: points the fingers moved, left negative.
     private func scrolled(_ dx: CGFloat) {
         if !rewinding {
-            guard dx < 0, [.recording, .armed, .ending].contains(mode), let recorded else { return }
+            guard dx < 0, [.recording, .armed, .ending, .micIssue].contains(mode), let recorded else { return }
             let pcm = recorded()
             let rate = Int(Recorder.targetRate)
             guard pcm.count >= rate else { return }
@@ -217,10 +323,115 @@ final class Indicator {
     }
 }
 
-/// Draws the dot and the bars. Levels enter on the right and scroll left.
-/// Mid-rewind it draws the whole take instead, with the cut line.
+/// When the pill redraws and what it says, from its mode and how long it has
+/// been in it. No AppKit, so it is table-tested.
+enum PillClock {
+    /// What the redraw timer should do.
+    enum Tick: Equatable {
+        /// Nothing moves: no timer.
+        case idle
+        /// Every `frame` (30 fps).
+        case frames
+        /// Every second, first after `first` seconds, so the count turns over on time.
+        case countdown(first: TimeInterval)
+        /// Once, after this long, to look again.
+        case wake(after: TimeInterval)
+    }
+
+    static let frame: TimeInterval = 1.0 / 30
+    /// A decode this quick keeps the frozen wave still: no sweep flashes by.
+    static let settle: TimeInterval = 0.15
+    /// A decode this slow shows its elapsed seconds, so it is visibly alive.
+    static let slow: TimeInterval = 0.6
+    /// After `settle`, the frozen wave dims to `dimAlpha` over this long.
+    static let dimSeconds: TimeInterval = 0.2
+    static let dimAlpha: CGFloat = 0.3
+
+    static let escAgain = "Esc again"
+    static let noInput = "No input"
+    static let noSpeech = "No speech"
+    static let copied = "Copied"
+    static let send = "⏎"
+
+    /// How the pill should redraw. `moving`: the waveform has something to
+    /// animate (an audible level, or bars not yet flat). `remaining`: seconds
+    /// to `endsAt`.
+    static func tick(_ mode: Indicator.Mode, elapsed: TimeInterval, moving: Bool, remaining: TimeInterval?) -> Tick {
+        switch mode {
+        case .recording, .armed, .micIssue, .nothing:
+            return moving ? .frames : .idle
+        case .ending:
+            if moving { return .frames }
+            guard let remaining, remaining > 0 else { return .idle }
+            return .countdown(first: untilTurnover(remaining))
+        case .transcribing:
+            return elapsed < settle ? .wake(after: settle - elapsed) : .frames
+        case .sendArmed, .copied:
+            return .idle
+        }
+    }
+
+    /// Seconds until `countdown(remaining)` shows the next number.
+    static func untilTurnover(_ remaining: TimeInterval) -> TimeInterval {
+        let part = remaining - remaining.rounded(.down)
+        // Just past the turn, so the new number is what gets drawn.
+        return (part == 0 ? 1 : part) + 0.01
+    }
+
+    /// m:ss, rounded up as countdowns are: 29.4 s left is "0:30", and
+    /// "0:00" shows only once the time is up.
+    static func countdown(_ remaining: TimeInterval) -> String {
+        let s = max(0, Int(remaining.rounded(.up)))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    /// Whole seconds of a slow decode, at least 1: "1s", "2s".
+    static func elapsed(_ seconds: TimeInterval) -> String { "\(max(1, Int(seconds)))s" }
+
+    /// The text drawn beside the dot; nil draws only the waveform.
+    static func label(_ mode: Indicator.Mode, elapsed: TimeInterval, remaining: TimeInterval?, note: String?) -> String? {
+        switch mode {
+        case .recording: return nil
+        case .armed: return escAgain
+        case .ending: return remaining.map(countdown)
+        case .micIssue: return note ?? noInput
+        case .transcribing: return elapsed >= slow ? self.elapsed(elapsed) : nil
+        case .nothing: return noSpeech
+        case .sendArmed: return send
+        case .copied: return copied
+        }
+    }
+
+    /// The pill's accessibility label.
+    static func spoken(_ mode: Indicator.Mode, elapsed: TimeInterval, remaining: TimeInterval?, note: String?) -> String {
+        switch mode {
+        case .recording: return "Recording"
+        case .armed: return "Press Escape again to cancel"
+        case .ending: return remaining.map { "Stops in \(countdown($0))" } ?? "Stopping soon"
+        case .micIssue: return note ?? noInput
+        case .transcribing: return "Transcribing"
+        case .nothing: return noSpeech
+        case .sendArmed: return "Will send"
+        case .copied: return copied
+        }
+    }
+
+    /// The frozen wave's alpha in a decode: full while it settles, then
+    /// dimming to `dimAlpha` as the sweep starts.
+    static func dim(_ elapsed: TimeInterval) -> CGFloat {
+        let t = min(1, max(0, (elapsed - settle) / dimSeconds))
+        return 1 - (1 - dimAlpha) * CGFloat(t)
+    }
+}
+
+/// Draws the dot, the label and the bars. Levels enter on the right and
+/// scroll left. Mid-rewind it draws the whole take instead, with the cut line.
 final class WaveView: NSView {
     var mode: Indicator.Mode = .recording
+    /// When `mode` began, for the decode's settle and elapsed time.
+    var since = Date()
+    var endsAt: Date?
+    var note: String?
     /// Fingers moved this many points (left negative) on a swipe over it.
     var onScroll: ((CGFloat) -> Void)?
     /// Fingers on the trackpad, a swipe coasting or the button down (true),
@@ -331,12 +542,31 @@ final class WaveView: NSView {
         phase = 0
     }
 
-    func tick() {
+    /// The highlight starts off the left end and sweeps in.
+    func startSweep() { phase = -0.6 }
+
+    private var flat: Bool { current == 0 && history.allSatisfy { $0 == 0 } }
+
+    /// Whether a tick would change anything drawn.
+    var moving: Bool {
         switch mode {
-        case .recording, .armed, .ending:
+        case .recording, .armed, .ending, .micIssue: return !flat || WaveView.normalize(target) > 0
+        case .nothing: return !flat
+        case .transcribing: return true
+        case .sendArmed, .copied: return false
+        }
+    }
+
+    /// Advances one frame. false: nothing changed, so nothing is redrawn.
+    @discardableResult
+    func tick() -> Bool {
+        switch mode {
+        case .recording, .armed, .ending, .micIssue:
             // Fast attack, slow release, then scroll.
             let t = WaveView.normalize(target)
+            if t == 0, flat { return false }
             current = t > current ? t : max(t, current * 0.82)
+            if current < 0.01 { current = t }
             history.removeFirst()
             history.append(current)
         case .transcribing:
@@ -344,9 +574,15 @@ final class WaveView: NSView {
             if phase > 1.6 { phase = -0.6 }
         case .nothing:
             // Flatten what was drawn.
-            history = history.map { $0 * 0.8 }
+            guard !flat else { return false }
+            current = 0
+            history = history.map { $0 < 0.01 ? 0 : $0 * 0.8 }
+        case .sendArmed, .copied:
+            return false
         }
-        needsDisplay = true
+        // Mid-rewind the take is drawn instead; the waveform carries on unseen.
+        if edit == nil { needsDisplay = true }
+        return true
     }
 
     /// Map RMS to 0...1 on a dB scale so quiet speech still moves.
@@ -359,32 +595,57 @@ final class WaveView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         if let edit { return draw(edit) }
         let h = bounds.height
+        let now = Date()
+        let elapsed = now.timeIntervalSince(since)
         let dotColor: NSColor
         let barColor: NSColor
+        var textColor = NSColor.labelColor
         switch mode {
         case .recording: dotColor = .systemRed; barColor = .labelColor
         case .armed: dotColor = .systemYellow; barColor = .systemYellow
         case .ending: dotColor = .systemPurple; barColor = .systemPurple
-        case .transcribing: dotColor = .systemOrange; barColor = .labelColor
-        case .nothing: dotColor = .systemGray; barColor = .systemGray
+        case .micIssue: dotColor = .systemOrange; barColor = .secondaryLabelColor
+        case .transcribing: dotColor = .systemOrange; barColor = .labelColor; textColor = .secondaryLabelColor
+        case .nothing: dotColor = .systemGray; barColor = .systemGray; textColor = .secondaryLabelColor
+        case .sendArmed: dotColor = .systemGreen; barColor = .labelColor
+        case .copied: dotColor = .controlAccentColor; barColor = .labelColor
         }
 
         let dotR: CGFloat = 4.5
         dotColor.setFill()
         NSBezierPath(ovalIn: NSRect(x: 16, y: h / 2 - dotR, width: dotR * 2, height: dotR * 2)).fill()
 
+        // A label sits right of the dot; the bars give way to it from the left.
+        var start: CGFloat = 34
+        if let text = PillClock.label(mode, elapsed: elapsed, remaining: endsAt?.timeIntervalSince(now), note: note) {
+            let font = mode == .sendArmed ? NSFont.systemFont(ofSize: 15, weight: .semibold)
+                : NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: textColor])
+            let size = label.size()
+            label.draw(at: NSPoint(x: 31, y: (h - size.height) / 2))
+            start = 31 + size.width + 8
+        }
+
         let left: CGFloat = 34, right = bounds.width - 16
         let gap: CGFloat = 1.5
         let w = (right - left - gap * CGFloat(bars - 1)) / CGFloat(bars)
         let maxH = h - 18
+        let base: CGFloat
+        switch mode {
+        case .transcribing: base = PillClock.dim(elapsed)
+        case .sendArmed, .copied: base = PillClock.dimAlpha
+        default: base = 1
+        }
+        let sweeping = mode == .transcribing && elapsed >= PillClock.settle
         for (i, level) in history.enumerated() {
             let x = left + CGFloat(i) * (w + gap)
+            guard x >= start else { continue }
             let bh = max(2, CGFloat(level) * maxH)
-            var alpha: CGFloat = 1
-            if mode == .transcribing {
+            var alpha = base
+            if sweeping {
                 // Dim the frozen waveform and sweep a highlight across it.
                 let d = abs(CGFloat(i) / CGFloat(bars) - phase)
-                alpha = 0.3 + 0.7 * max(0, 1 - d * 6)
+                alpha = base + (1 - base) * max(0, 1 - d * 6)
             }
             barColor.withAlphaComponent(alpha).setFill()
             NSBezierPath(roundedRect: NSRect(x: x, y: h / 2 - bh / 2, width: w, height: bh),

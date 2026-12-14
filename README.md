@@ -219,7 +219,8 @@ security delete-identity -c dictate-dev                                 # if you
   the Return waits: it goes at the end of the grace if the modifier is
   still down, and never sooner than 0.12 s after the paste. Letting go
   before then, typing or clicking, starting another recording or another app
-  coming to the front means no Return. This applies only to plain text going to the app it was recorded
+  coming to the front means no Return. The pill shows ⏎ while a Return is
+  pending. This applies only to plain text going to the app it was recorded
   for, with nothing else pasting; otherwise (a spoken "paste" filling in
   copies, Shift held for a copy) the delivery waits out the grace as before,
   and later text waits behind a pending Return.
@@ -263,7 +264,14 @@ security delete-identity -c dictate-dev                                 # if you
   (`start`, `stop`, `cancel`, `arm`, `warn`, `copied`, `nothing`), each a name from /System/Library/Sounds
   or a file path; `null` skips that one.
 - A floating pill above the Dock shows a live waveform while recording
-  (`indicator: false` hides it).
+  (`indicator: false` hides it). Its dot and a word or symbol say what is
+  going on: "Esc again" after a first Escape on a long recording, a
+  countdown in the last `maximumWarnSeconds`, ⏎ while a send waits on
+  Control, "Copied" when
+  focus moved and the text went to the clipboard, and "No speech". After a
+  stop it holds still for 0.15 s before the busy sweep, so a quick decode
+  never flashes it, and from 0.6 s it counts the seconds. It redraws only
+  while something moves.
 - To take back the last thing you said without stopping, swipe left on the
   pill. It widens to show the whole take, and the red line follows your
   fingers, gliding and coasting like any Mac scroll; the cut itself settles
