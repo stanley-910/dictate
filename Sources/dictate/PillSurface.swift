@@ -1,7 +1,7 @@
 import AppKit
 
 /// The pill's body: native HUD blur clipped to a capsule, a graphite glass
-/// tint with a fine rim and a soft top highlight over it, and the waveform on
+/// tint with a uniform fine rim, and the waveform on
 /// top. The glass redraws only when the pill changes size, so it adds nothing
 /// to a frame.
 final class PillSurface: NSView {
@@ -58,7 +58,7 @@ final class PillSurface: NSView {
     }
 }
 
-/// The glass over the blur: tint, highlight and rim, all static.
+/// The glass over the blur: tint and rim, all static.
 final class PillGlass: NSView {
     var standIn = false
     var highContrast = false
@@ -80,26 +80,8 @@ final class PillGlass: NSView {
         (highContrast ? PillStyle.tintHighContrast : PillStyle.tint).setFill()
         shape.fill()
 
-        NSGraphicsContext.saveGraphicsState()
-        shape.addClip()
-        // Soft light falling on the upper half.
-        NSGradient(colors: [.init(white: 1, alpha: 0.085), .init(white: 1, alpha: 0.02), .init(white: 1, alpha: 0)],
-                   atLocations: [0, 0.45, 1], colorSpace: .sRGB)?
-            .draw(in: NSRect(x: b.minX, y: b.midY - 2, width: b.width, height: b.height / 2 + 2), angle: -90)
-
-        // A fine inner rim, brighter along the top edge, as on lit glass.
-        let inner = NSBezierPath(roundedRect: b.insetBy(dx: 1, dy: 1), xRadius: r - 1, yRadius: r - 1)
-        let ring = NSBezierPath(roundedRect: b.insetBy(dx: 0.5, dy: 0.5), xRadius: r - 0.5, yRadius: r - 0.5)
-        ring.append(inner)
-        ring.windingRule = .evenOdd
-        ring.addClip()
-        let top: CGFloat = highContrast ? 0.42 : 0.24, bottom: CGFloat = highContrast ? 0.2 : 0.06
-        NSGradient(starting: NSColor(white: 1, alpha: top), ending: NSColor(white: 1, alpha: bottom))?
-            .draw(in: b, angle: -90)
-        NSGraphicsContext.restoreGraphicsState()
-
-        // A dark hairline at the very edge holds the shape on a light desktop.
-        NSColor(white: 0, alpha: highContrast ? 0.6 : 0.28).setStroke()
+        // A single even outline keeps the edge visible on dark backgrounds.
+        NSColor(white: 1, alpha: highContrast ? 0.34 : 0.12).setStroke()
         let edge = NSBezierPath(roundedRect: b.insetBy(dx: 0.25, dy: 0.25), xRadius: r - 0.25, yRadius: r - 0.25)
         edge.lineWidth = 0.5
         edge.stroke()

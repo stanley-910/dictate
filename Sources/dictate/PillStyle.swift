@@ -21,7 +21,7 @@ enum PillStyle {
     /// The tallest bar leaves this much glass above and below it.
     static let barPad: CGFloat = 7
     static let barWidth: CGFloat = 2.4, barGap: CGFloat = 2
-    /// The return keycap shown while a send waits.
+    /// The flat ⎋ badge shown after a first Escape.
     static let keycap = NSSize(width: 28, height: 19)
 
     static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
@@ -63,14 +63,22 @@ enum PillStyle {
         return next < 0.01 ? target : next
     }
 
-    // MARK: Light
+    // MARK: Send
 
-    /// The recording light's halo for a smoothed level 0...1: a faint glow at
-    /// rest that widens and brightens a little with the voice.
-    static func halo(_ level: Float) -> (radius: CGFloat, alpha: CGFloat) {
-        let l = CGFloat(min(1, max(0, level)))
-        return (lightRadius + 2.5 + 4 * l, 0.16 + 0.34 * l)
+    /// While a Return waits, a band of mint crosses the bars. For a bar
+    /// `distance` from the band's centre (in pill-track widths): how far
+    /// toward mint it is tinted and how bright it is drawn. Bars away from
+    /// the band stay dim and faintly green, so the pill never looks idle.
+    static func sendWash(_ distance: CGFloat) -> (mint: CGFloat, alpha: CGFloat) {
+        let t = max(0, 1 - abs(distance) / sendBand)
+        let s = t * t * (3 - 2 * t)
+        return (sendRest.mint + (1 - sendRest.mint) * s, sendRest.alpha + (1 - sendRest.alpha) * s)
     }
+    /// Half the band's width, and a bar's tint and brightness outside it.
+    static let sendBand: CGFloat = 0.3
+    static let sendRest: (mint: CGFloat, alpha: CGFloat) = (0.35, 0.4)
+    /// With Reduce Motion the bars hold one even mint instead.
+    static let sendStill: (mint: CGFloat, alpha: CGFloat) = (0.8, 0.8)
 
     // MARK: Palette
 

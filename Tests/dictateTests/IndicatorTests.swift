@@ -28,8 +28,8 @@ struct IndicatorTests {
         // No speech flattens what was drawn, then stops.
         (.nothing, 0, true, nil, .frames),
         (.nothing, 0.5, false, nil, .idle),
-        // Static modes never tick.
-        (.sendArmed, 0, true, nil, .idle),
+        // A pending send sweeps; a copy is static.
+        (.sendArmed, 0, true, nil, .frames),
         (.copied, 0, true, nil, .idle),
     ] as [(Indicator.Mode, TimeInterval, Bool, TimeInterval?, Tick)])
     func tick(_ mode: Indicator.Mode, _ elapsed: TimeInterval, _ moving: Bool, _ remaining: TimeInterval?, _ want: Tick) {
@@ -58,7 +58,7 @@ struct IndicatorTests {
 
     @Test(arguments: [
         (Indicator.Mode.recording, 0.0, nil, nil, nil),
-        (.armed, 0, nil, nil, "Esc again"),
+        (.armed, 0, nil, nil, "⎋"),
         (.ending, 0, 29.4, nil, "0:30"),
         (.ending, 0, nil, nil, nil),
         (.micIssue, 0, nil, nil, "No input"),
@@ -68,7 +68,7 @@ struct IndicatorTests {
         (.transcribing, 0.6, nil, nil, "1s"),
         (.transcribing, 2.7, nil, nil, "2s"),
         (.nothing, 0, nil, nil, "No speech"),
-        (.sendArmed, 0, nil, nil, "⏎"),
+        (.sendArmed, 0, nil, nil, nil),
         (.copied, 0, nil, nil, "Copied"),
         // The note is for a mic issue only.
         (.recording, 0, nil, "Switching mic", nil),

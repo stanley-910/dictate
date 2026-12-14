@@ -3,7 +3,7 @@ import Testing
 @testable import dictate
 
 /// The pill's look: its width for a label, the waveform's taper and motion,
-/// the light's halo, label contrast, and a real render of the views.
+/// the send wash, label contrast, and a real render of the views.
 struct PillStyleTests {
     @Test func restingSize() {
         #expect(PillStyle.size == NSSize(width: 192, height: 36))
@@ -49,12 +49,16 @@ struct PillStyleTests {
         #expect(frames < 40)
     }
 
-    @Test func haloGrowsWithTheVoice() {
-        let rest = PillStyle.halo(0), loud = PillStyle.halo(1), over = PillStyle.halo(3)
-        #expect(rest.radius > PillStyle.lightRadius && rest.alpha > 0)
-        #expect(loud.radius > rest.radius && loud.alpha > rest.alpha)
-        #expect(loud.alpha <= 0.5)
-        #expect(over.radius == loud.radius && over.alpha == loud.alpha)
+    /// A pending send's mint is full at the band's centre, eases off evenly
+    /// either side, and leaves the rest of the bars dim but still tinted.
+    @Test func sendWashPeaksAtTheBand() {
+        let centre = PillStyle.sendWash(0), near = PillStyle.sendWash(0.15), far = PillStyle.sendWash(0.6)
+        #expect(centre.mint == 1 && centre.alpha == 1)
+        #expect(near.mint < centre.mint && near.mint > far.mint)
+        #expect(near.alpha < centre.alpha && near.alpha > far.alpha)
+        #expect(far.mint == PillStyle.sendRest.mint && far.alpha == PillStyle.sendRest.alpha)
+        #expect(PillStyle.sendWash(-0.15).mint == near.mint)
+        #expect(PillStyle.sendWash(PillStyle.sendBand).alpha == PillStyle.sendRest.alpha)
     }
 
     /// Every label stays readable on the glass over a white or black desktop,
@@ -82,7 +86,41 @@ struct PillStyleTests {
         #expect(light.redComponent > 0.75 && light.redComponent > light.blueComponent + 0.2)
         // Between the light and the bars: graphite glass, not empty.
         let glass = try #require(rep.colorAt(x: Int(PillStyle.labelX * 2) - 6, y: 10)?.usingColorSpace(.sRGB))
+        // The graphite surface has the same tint above and below the waveform.
+        let lower = try #require(rep.colorAt(x: Int(PillStyle.labelX * 2) - 6, y: rep.pixelsHigh - 11)?.usingColorSpace(.sRGB))
+        #expect(abs(glass.redComponent - lower.redComponent) < 0.005)
         #expect(glass.alphaComponent > 0.8 && glass.redComponent < 0.3)
+        // The light is a flat dot: no glow on the glass just outside it.
+        let beside = try #require(rep.colorAt(x: Int((PillStyle.lightX + PillStyle.lightRadius + 1.5) * 2),
+                                              y: Int(PillStyle.size.height))?.usingColorSpace(.sRGB))
+        #expect(abs(beside.redComponent - glass.redComponent) < 0.005)
+        #expect(abs(beside.blueComponent - glass.blueComponent) < 0.005)
+    }
+
+    /// A pending send turns the bars mint: brightest under the band, and one
+    /// even mint with Reduce Motion.
+    @Test @MainActor func rendersTheSendSweep() throws {
+        let render = PillRender()
+        let levels = [Float](repeating: 1, count: PillStyle.bars)
+        let track = PillStyle.size.width - PillStyle.labelX - PillStyle.rightInset
+        let step = PillStyle.barWidth + PillStyle.barGap
+        let x0 = PillStyle.labelX + (track - (CGFloat(PillStyle.bars) * step - PillStyle.barGap)) / 2
+        func bar(_ rep: NSBitmapImageRep, _ j: Int) throws -> NSColor {
+            let x = ((x0 + CGFloat(j) * step) * 2).rounded() / 2 + PillStyle.barWidth / 2
+            return try #require(rep.colorAt(x: Int(x * 2), y: Int(PillStyle.size.height))?.usingColorSpace(.sRGB))
+        }
+        let mid = PillStyle.bars / 2
+        let swept = try #require(render.bitmap(render.wave(.sendArmed, levels: levels, level: 0, sweep: 0.5), size: PillStyle.size))
+        let under = try bar(swept, mid), away = try bar(swept, 4)
+        #expect(under.greenComponent > under.redComponent + 0.25 && under.greenComponent > 0.75)
+        #expect(away.greenComponent < under.greenComponent - 0.2)
+        #expect(away.greenComponent > away.redComponent)
+
+        let still = try #require(render.bitmap(render.wave(.sendArmed, levels: levels, level: 0, sweep: 0.5, reduceMotion: true),
+                                               size: PillStyle.size))
+        let a = try bar(still, mid), b = try bar(still, mid + 8)
+        #expect(a.greenComponent > a.redComponent + 0.15)
+        #expect(abs(a.greenComponent - b.greenComponent) < 0.01)
     }
 
     /// Opt-in: renders every state, on a light and a dark desktop, to one
@@ -134,6 +172,23 @@ struct PillMotionTests {
         #expect(wave.tick())
     }
 
+    /// A pending send sweeps, except with Reduce Motion, where it holds still.
+    @Test @MainActor func sendSweepsUnlessMotionIsReduced() {
+        #expect(PillClock.tick(.sendArmed, elapsed: 0, moving: true, remaining: nil, reduceMotion: false) == .frames)
+        #expect(PillClock.tick(.sendArmed, elapsed: 0, moving: false, remaining: nil, reduceMotion: true) == .idle)
+        let wave = WaveView()
+        wave.mode = .sendArmed
+        wave.reduceMotion = true
+        #expect(!wave.moving)
+        #expect(!wave.tick())
+        wave.reduceMotion = false
+        #expect(wave.moving)
+        #expect(wave.tick())
+        // One pass takes about a third of a second, inside the send's grace.
+        let frames = (PillClock.sendEnd - PillClock.sendStart) / PillClock.sendStep
+        #expect(Double(frames) * PillClock.frame < 0.5)
+    }
+
     /// Only a label too long for the resting pill widens it.
     @Test @MainActor func labelWidth() {
         let wave = WaveView()
@@ -141,6 +196,8 @@ struct PillMotionTests {
         wave.mode = .recording
         #expect(wave.labelWidth(at: now) == 0)
         wave.mode = .sendArmed
+        #expect(wave.labelWidth(at: now) == 0)
+        wave.mode = .armed
         #expect(wave.labelWidth(at: now) == PillStyle.keycap.width)
         for mode in [Indicator.Mode.armed, .nothing, .copied] {
             wave.mode = mode
@@ -170,9 +227,11 @@ struct PillRender {
     }
 
     func wave(_ mode: Indicator.Mode, levels: [Float], level: Float, elapsed: TimeInterval = 1,
-              remaining: TimeInterval? = nil, note: String? = nil, sweep: CGFloat? = nil) -> WaveView {
+              remaining: TimeInterval? = nil, note: String? = nil, sweep: CGFloat? = nil,
+              reduceMotion: Bool = false) -> WaveView {
         let wave = WaveView()
         wave.mode = mode
+        wave.reduceMotion = reduceMotion
         wave.frozenNow = now
         wave.since = now.addingTimeInterval(-elapsed)
         wave.endsAt = remaining.map { now.addingTimeInterval($0) }
@@ -239,12 +298,13 @@ struct PillRender {
         let mic = wave(.micIssue, levels: [Float](repeating: 0, count: 6) + quiet.prefix(8), level: 0, note: note)
         return [
             Sample(title: "Recording", wave: wave(.recording, levels: speech, level: 0.75)),
-            Sample(title: "Esc again", wave: wave(.armed, levels: speech, level: 0.45)),
+            Sample(title: "Escape armed", wave: wave(.armed, levels: speech, level: 0.45)),
             Sample(title: "Countdown", wave: wave(.ending, levels: speech, level: 0.6, remaining: 27.6)),
             Sample(title: "Mic issue", wave: mic, width: PillStyle.width(label: mic.labelWidth(at: now))),
             Sample(title: "Processing", wave: wave(.transcribing, levels: speech, level: 0, elapsed: 2.4, sweep: 0.42)),
             Sample(title: "No speech", wave: wave(.nothing, levels: [], level: 0)),
-            Sample(title: "Send armed", wave: wave(.sendArmed, levels: speech, level: 0)),
+            Sample(title: "Send pending", wave: wave(.sendArmed, levels: speech, level: 0, sweep: 0.45)),
+            Sample(title: "Send, Reduce Motion", wave: wave(.sendArmed, levels: speech, level: 0, reduceMotion: true)),
             Sample(title: "Copied", wave: wave(.copied, levels: speech, level: 0)),
             Sample(title: "Rewind", wave: rewind(), height: PillStyle.size.height + WaveView.captionHeight, width: 460),
         ]
@@ -272,7 +332,7 @@ struct PillRender {
         NSRect(origin: .zero, size: size).fill()
         text("Dictate pill", size: 17, weight: .semibold, color: PillStyle.srgb(0x1D1D1F))
             .draw(at: NSPoint(x: margin, y: size.height - 44))
-        text("Production views rendered offscreen from generated levels. The HUD blur is approximated; the window shadow is drawn by the sheet.",
+        text("Production views rendered offscreen from generated levels. The HUD blur is approximated.",
              size: 11.5, weight: .regular, color: PillStyle.srgb(0x6E6E73))
             .draw(at: NSPoint(x: margin, y: size.height - 62))
 
@@ -296,14 +356,7 @@ struct PillRender {
             for (rect, _) in panes {
                 let frame = NSRect(x: (rect.midX - pillSize.width / 2).rounded(), y: (rowMid - pillSize.height / 2).rounded(),
                                    width: pillSize.width, height: pillSize.height)
-                NSGraphicsContext.saveGraphicsState()
-                let shadow = NSShadow()
-                shadow.shadowColor = NSColor(white: 0, alpha: 0.3)
-                shadow.shadowBlurRadius = 12
-                shadow.shadowOffset = NSSize(width: 0, height: -4)
-                shadow.set()
                 pill.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
-                NSGraphicsContext.restoreGraphicsState()
             }
         }
         context.flushGraphics()

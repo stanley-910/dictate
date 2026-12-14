@@ -5,7 +5,7 @@ import AppKit
 /// dark graphite glass (`PillSurface`, `PillStyle`). It widens only for a
 /// label that would not fit. Draggable, on every Space, never takes focus. It
 /// redraws only while something moves (`PillClock.tick`): a still pill costs
-/// nothing. With Reduce Motion the decode does not sweep.
+/// nothing. With Reduce Motion neither the decode nor a pending send sweeps.
 ///
 /// Swiping left on it while recording widens it into the whole take so far,
 /// with a cut line that follows the fingers (`Rewind.snap`); what is
@@ -18,7 +18,7 @@ final class Indicator {
     /// `micIssue`: the input is silent or switching; shows `note` if set.
     /// `transcribing`: the frozen waveform, swept once the decode is not instant.
     /// `nothing`: the recording held no speech, shown briefly before hiding.
-    /// `sendArmed`: Return follows the paste. `copied`: focus moved, so the
+    /// `sendArmed`: Return follows the paste; the bars are swept with mint. `copied`: focus moved, so the
     /// text was copied instead of pasted.
     enum Mode { case recording, armed, ending, micIssue, transcribing, nothing, sendArmed, copied }
 
@@ -69,7 +69,7 @@ final class Indicator {
         p.level = .statusBar
         p.isOpaque = false
         p.backgroundColor = .clear
-        p.hasShadow = true
+        p.hasShadow = false
         p.ignoresMouseEvents = false
         p.isMovableByWindowBackground = true
         p.hidesOnDeactivate = false
@@ -163,7 +163,7 @@ final class Indicator {
         wave.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         wave.mode = mode
         wave.since = since
-        if mode == .transcribing { wave.startSweep() }
+        if mode == .transcribing || mode == .sendArmed { wave.startSweep() }
         changed(realign: true)
     }
 
@@ -373,16 +373,19 @@ enum PillClock {
     static let dimSeconds: TimeInterval = 0.2
     static let dimAlpha: CGFloat = 0.3
 
-    static let escAgain = "Esc again"
+    /// Drawn in a flat badge after a first Escape.
+    static let escape = "⎋"
     static let noInput = "No input"
     static let noSpeech = "No speech"
     static let copied = "Copied"
-    static let send = "⏎"
+    /// A pending send's mint band starts this far off the left end, moves
+    /// this much of the track a frame, and comes round again past the right.
+    static let sendStart: CGFloat = -0.25, sendStep: CGFloat = 0.11, sendEnd: CGFloat = 1.25
 
     /// How the pill should redraw. `moving`: the waveform has something to
     /// animate (an audible level, or bars not yet flat). `remaining`: seconds
     /// to `endsAt`. `reduceMotion`: a decode holds still, waking only for its
-    /// seconds.
+    /// seconds, and a pending send holds its mint still.
     static func tick(_ mode: Indicator.Mode, elapsed: TimeInterval, moving: Bool, remaining: TimeInterval?,
                      reduceMotion: Bool = false) -> Tick {
         switch mode {
@@ -397,7 +400,9 @@ enum PillClock {
                 return elapsed < slow ? .wake(after: slow - elapsed) : .countdown(first: untilNextSecond(elapsed))
             }
             return elapsed < settle ? .wake(after: settle - elapsed) : .frames
-        case .sendArmed, .copied:
+        case .sendArmed:
+            return reduceMotion ? .idle : .frames
+        case .copied:
             return .idle
         }
     }
@@ -428,12 +433,12 @@ enum PillClock {
     static func label(_ mode: Indicator.Mode, elapsed: TimeInterval, remaining: TimeInterval?, note: String?) -> String? {
         switch mode {
         case .recording: return nil
-        case .armed: return escAgain
+        case .armed: return escape
         case .ending: return remaining.map(countdown)
         case .micIssue: return note ?? noInput
         case .transcribing: return elapsed >= slow ? self.elapsed(elapsed) : nil
         case .nothing: return noSpeech
-        case .sendArmed: return send
+        case .sendArmed: return nil
         case .copied: return copied
         }
     }
@@ -469,7 +474,7 @@ final class WaveView: NSView {
     var since = Date()
     var endsAt: Date?
     var note: String?
-    /// With Reduce Motion a decode holds still instead of sweeping.
+    /// With Reduce Motion a decode and a pending send hold still instead of sweeping.
     var reduceMotion = false
     /// Draw as of this moment rather than now, for a sample render.
     var frozenNow: Date?
@@ -588,7 +593,7 @@ final class WaveView: NSView {
     }
 
     /// The highlight starts off the left end and sweeps in.
-    func startSweep() { phase = -0.6 }
+    func startSweep() { phase = mode == .sendArmed ? PillClock.sendStart : -0.6 }
 
     /// Sets what the waveform shows, for a sample render: `levels` (0...1,
     /// oldest first, the newest at the right), the light's `level`, and where
@@ -607,8 +612,8 @@ final class WaveView: NSView {
         switch mode {
         case .recording, .armed, .ending, .micIssue: return !flat || WaveView.normalize(target) > 0
         case .nothing: return !flat
-        case .transcribing: return !reduceMotion
-        case .sendArmed, .copied: return false
+        case .transcribing, .sendArmed: return !reduceMotion
+        case .copied: return false
         }
     }
 
@@ -627,12 +632,16 @@ final class WaveView: NSView {
             guard !reduceMotion else { return false }
             phase += 0.045
             if phase > 1.6 { phase = -0.6 }
+        case .sendArmed:
+            guard !reduceMotion else { return false }
+            phase += PillClock.sendStep
+            if phase > PillClock.sendEnd { phase = PillClock.sendStart }
         case .nothing:
             // Flatten what was drawn.
             guard !flat else { return false }
             current = 0
             history = history.map { $0 < 0.01 ? 0 : $0 * 0.8 }
-        case .sendArmed, .copied:
+        case .copied:
             return false
         }
         // Mid-rewind the take is drawn instead; the waveform carries on unseen.
@@ -653,12 +662,11 @@ final class WaveView: NSView {
         let elapsed = now.timeIntervalSince(since)
         let tone = PillStyle.tone(mode)
         let mid = bounds.midY
-        let live: Set<Indicator.Mode> = [.recording, .armed, .ending, .micIssue]
-        drawLight(tone.light, at: NSPoint(x: PillStyle.lightX, y: mid), level: live.contains(mode) ? current : 0)
+        drawLight(tone.light, at: NSPoint(x: PillStyle.lightX, y: mid))
 
         // A label sits right of the light; the bars give way to it from the left.
         var start = PillStyle.labelX
-        if mode == .sendArmed {
+        if mode == .armed {
             start = drawKeycap(at: PillStyle.labelX, mid: mid) + PillStyle.labelGap
         } else if let label = styledLabel(at: now, color: tone.text) {
             let room = bounds.width - PillStyle.labelX - PillStyle.labelGap - PillStyle.minWave - PillStyle.rightInset
@@ -686,35 +694,27 @@ final class WaveView: NSView {
         ])
     }
 
-    /// Points the label (or the return keycap) takes beside the light; 0: none.
+    /// Points the label (or the ⎋ badge) takes beside the light; 0: none.
     func labelWidth(at now: Date) -> CGFloat {
-        if mode == .sendArmed { return PillStyle.keycap.width }
+        if mode == .armed { return PillStyle.keycap.width }
         return styledLabel(at: now, color: .white).map { ceil($0.size().width) } ?? 0
     }
 
-    /// A bead of light with a soft halo that swells a little with the voice.
-    private func drawLight(_ color: NSColor, at c: NSPoint, level: Float) {
-        let halo = PillStyle.halo(level)
-        NSGradient(colors: [color.withAlphaComponent(halo.alpha), color.withAlphaComponent(halo.alpha * 0.35),
-                            color.withAlphaComponent(0)], atLocations: [0, 0.5, 1], colorSpace: .sRGB)?
-            .draw(fromCenter: c, radius: 0, toCenter: c, radius: halo.radius, options: [])
+    /// A flat dot in the mode's colour.
+    private func drawLight(_ color: NSColor, at c: NSPoint) {
         let r = PillStyle.lightRadius
         let bead = NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-        // Lit from above: a touch paler at the top.
-        NSGradient(starting: PillStyle.mix(color, .white, 0.4), ending: color)?
-            .draw(in: bead, relativeCenterPosition: NSPoint(x: 0, y: 0.6))
+        color.setFill()
+        bead.fill()
     }
 
-    /// A small light return key, raised on a darker lip, holding ⏎. Returns its right edge.
+    /// A flat ⎋ badge: Escape once more cancels.
     private func drawKeycap(at x: CGFloat, mid: CGFloat) -> CGFloat {
         let k = PillStyle.keycap
-        let face = NSRect(x: x, y: (mid - k.height / 2 + 1).rounded(), width: k.width, height: k.height - 1.5)
-        let radius: CGFloat = 5
-        PillStyle.srgb(0x8E8E96).setFill()
-        NSBezierPath(roundedRect: face.offsetBy(dx: 0, dy: -1.5), xRadius: radius, yRadius: radius).fill()
-        let shape = NSBezierPath(roundedRect: face, xRadius: radius, yRadius: radius)
-        NSGradient(starting: PillStyle.srgb(0xFBFBFC), ending: PillStyle.srgb(0xDCDCE2))?.draw(in: shape, angle: -90)
-        let glyph = NSAttributedString(string: PillClock.send, attributes: [
+        let face = NSRect(x: x, y: mid - k.height / 2, width: k.width, height: k.height)
+        PillStyle.srgb(0xEBEBEF).setFill()
+        NSBezierPath(roundedRect: face, xRadius: 5, yRadius: 5).fill()
+        let glyph = NSAttributedString(string: PillClock.escape, attributes: [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
             .foregroundColor: PillStyle.srgb(0x1C1C20),
         ])
@@ -736,7 +736,7 @@ final class WaveView: NSView {
         let base: CGFloat
         switch mode {
         case .transcribing: base = reduceMotion ? 0.5 : PillClock.dim(elapsed)
-        case .sendArmed, .copied: base = PillClock.dimAlpha
+        case .copied: base = PillClock.dimAlpha
         default: base = 1
         }
         let sweeping = mode == .transcribing && !reduceMotion && elapsed >= PillClock.settle
@@ -750,15 +750,16 @@ final class WaveView: NSView {
                 let d = abs(CGFloat(j) / CGFloat(n) - phase)
                 alpha = base + (1 - base) * max(0, 1 - d * 6)
             }
+            var color = color
+            if mode == .sendArmed {
+                // Mint passing through the frozen wave, as the text goes out.
+                let wash = reduceMotion ? PillStyle.sendStill : PillStyle.sendWash(CGFloat(j) / CGFloat(n) - phase)
+                color = PillStyle.mix(color, PillStyle.mint, wash.mint)
+                alpha = wash.alpha
+            }
             alpha *= ink * (0.35 + 0.65 * taper)
             let bh = w + (maxH - w) * level * taper
             let rect = NSRect(x: x0 + CGFloat(j) * step, y: mid - bh / 2, width: w, height: bh)
-            if level > 0.3 {
-                // A faint bloom around the loud bars, so the wave reads as light.
-                color.withAlphaComponent(alpha * 0.14 * level).setFill()
-                let bloom = rect.insetBy(dx: -1.2, dy: -1.2)
-                NSBezierPath(roundedRect: bloom, xRadius: bloom.width / 2, yRadius: bloom.width / 2).fill()
-            }
             color.withAlphaComponent(alpha).setFill()
             NSBezierPath(roundedRect: rect, xRadius: w / 2, yRadius: w / 2).fill()
         }
