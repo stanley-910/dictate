@@ -59,12 +59,12 @@ final class ClipboardHistory {
     /// with `pasted` pastes by hand in it.
     func remaining(after pasted: Int) -> [Item] { Array(items.dropFirst(pasted)) }
     private var seen = NSPasteboard.general.changeCount
-    private var timer: Timer?
+    private var monitoring = false
 
     /// Polls the pasteboard on the main run loop; a change count read is cheap.
     func start() {
         seen = NSPasteboard.general.changeCount
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.check() }
+        monitoring = true
     }
 
     private static let skipped: Set<NSPasteboard.PasteboardType> = [
@@ -84,7 +84,7 @@ final class ClipboardHistory {
     /// image still being read, for callers that need the history complete now.
     func check(wait: Bool = false) {
         let pb = NSPasteboard.general
-        let changed = timer != nil && pb.changeCount != seen
+        let changed = monitoring && pb.changeCount != seen
         // An image still being read is older than whatever comes next.
         if wait || changed { lock.lock(); let busy = reading > 0; lock.unlock(); if busy { reader.sync {} } }
         takeRead()
@@ -136,6 +136,25 @@ final class ClipboardHistory {
         guard items.first != item else { return }
         items.insert(item, at: 0)
         if items.count > Self.limit { items.removeLast() }
+        trim()
+    }
+
+    var budgetMiB = 192 { didSet { trim() } }
+
+    private func trim() {
+        Self.trim(&items, bytes: min(1280, max(0, budgetMiB)) << 20)
+    }
+
+    static func trim(_ items: inout [Item], bytes: Int) {
+        var remaining = bytes
+        // Keep the newest rich copies that fit, preserving the order of text.
+        items.removeAll { item in
+            guard case .rich(let snapshot) = item else { return false }
+            let size = snapshot.reduce(0) { $0 + $1.values.reduce(0) { $0 + $1.count } }
+            guard size <= remaining else { return true }
+            remaining -= size
+            return false
+        }
     }
 
     /// Clears the pasteboard for one of dictate's own writes, which then

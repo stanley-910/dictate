@@ -80,3 +80,14 @@ struct PasteTests {
         #expect(history.remaining(after: history.takePastedByHand()).isEmpty)
     }
 }
+
+struct ClipboardBudgetTests {
+    @Test func preservesTextAndCountsAllRepresentations() {
+        let first = ClipboardHistory.Item.rich([[.png: Data([1]), .tiff: Data([2,3])]])
+        var copies = [first, .text("a"), .rich([[.png: Data([1,2])]]), .text("b")]
+        ClipboardHistory.trim(&copies, bytes: 4)
+        #expect(copies == [first, .text("a"), .text("b")])
+        ClipboardHistory.trim(&copies, bytes: 0)
+        #expect(copies == [.text("a"), .text("b")])
+    }
+}

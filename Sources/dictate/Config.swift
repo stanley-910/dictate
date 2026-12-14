@@ -35,6 +35,9 @@ struct Config: Codable {
     var modifiers: [String: Delivery] = ["shift": .copy, "option": .send]
     /// Put the previous clipboard back after pasting.
     var restoreClipboard: Bool = true
+    /// Memory the clipboard history may hold in images and files, in MiB
+    /// (at most 1280); the oldest go first. Text copies are always kept.
+    var clipboardRichMiB = 192
     /// How long the transcript stays on the clipboard before the previous
     /// contents come back. Raise it so a clipboard history manager records it.
     var restoreClipboardAfterSeconds: Double = 0.25
@@ -244,6 +247,7 @@ struct Config: Codable {
         sounds = try c.decodeIfPresent(Bool.self, forKey: .sounds) ?? d.sounds
         soundPack = try c.decodeIfPresent(SoundPack.self, forKey: .soundPack) ?? d.soundPack
         modifiers = try c.decodeIfPresent([String: Delivery].self, forKey: .modifiers) ?? d.modifiers
+        clipboardRichMiB = try c.decodeIfPresent(Int.self, forKey: .clipboardRichMiB) ?? d.clipboardRichMiB
         restoreClipboard = try c.decodeIfPresent(Bool.self, forKey: .restoreClipboard) ?? d.restoreClipboard
         restoreClipboardAfterSeconds = try c.decodeIfPresent(Double.self, forKey: .restoreClipboardAfterSeconds) ?? d.restoreClipboardAfterSeconds
         casing = try c.decodeIfPresent(Casing.self, forKey: .casing) ?? d.casing

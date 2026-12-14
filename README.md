@@ -410,7 +410,8 @@ security delete-identity -c dictate-dev                                 # if you
   the copy before the one you pasted, unless you copy something new.
   The copy goes in as it was, after every other rule. The history is the
   daemon's own (macOS has none to read): the last 20 copies since launch
-  (text, images, files; none over 64 MB), in memory only, skipping items password managers mark
+  (text, images, files; none over 64 MB, and images and files together
+  under `clipboardRichMiB`, default 192, dropping the oldest), in memory only, skipping items password managers mark
   concealed or transient and dictate's own pastes; the log gives counts,
   never contents. With fewer copies than commands the extra ones insert
   nothing. An image or file is pasted on its own between the text around

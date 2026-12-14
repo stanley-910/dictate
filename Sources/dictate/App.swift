@@ -78,10 +78,16 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startListening()
         ClipboardHistory.shared.start()
         configModified = Config.modified
+        ClipboardHistory.shared.budgetMiB = config.clipboardRichMiB
         watcher = ConfigWatcher { [weak self] in self?.reloadIfChanged() }
-        secureTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            self?.checkSecureInput()
+        // One timer for both polls: the clipboard every 0.5 s, secure input every 1 s.
+        var alternate = false
+        secureTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            ClipboardHistory.shared.check()
+            alternate.toggle()
+            if alternate { self?.checkSecureInput() }
         }
+        secureTimer?.tolerance = 0.04
     }
 
     /// Secure input (a password field, Terminal's Secure Keyboard Entry) is
@@ -138,6 +144,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configModified = now
         let old = config
         config = Config.load()
+        ClipboardHistory.shared.budgetMiB = config.clipboardRichMiB
         dictation.config = config.withMenuPicks
         deliveryFlags = config.deliveryModifierFlags
         dictation.recorder.onLevel = config.indicator ? { [indicator] level, _ in indicator.push(level: level) } : nil
