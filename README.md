@@ -430,8 +430,9 @@ security delete-identity -c dictate-dev                                 # if you
   units), each run through the post-processing now; groups whose flag is
   off drop out.
 - Config keys that are missing take their defaults, so `{}` is valid.
-  The file is watched: edits apply within about 2 s without a restart, and
-  hotkey changes rebind. A recording in progress is never interrupted.
+  The file is watched (also through a symlink into a dotfiles repo): edits
+  apply as soon as it is saved, without a restart, and hotkey changes
+  rebind. An edit made while recording or decoding applies once that is done.
 
 Commands:
 

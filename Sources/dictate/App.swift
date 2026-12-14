@@ -39,7 +39,8 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var warnTimer: Timer?
     /// Inside `maximumWarnSeconds` of the safety stop.
     private var nearMaximum = false
-    private var reloadTimer: Timer?
+    private var watcher: ConfigWatcher?
+    private var reloadPending = false
     private var configModified: Date?
     /// Index of the hotkey that started the current recording.
     private var activeHotkey = 0
@@ -77,9 +78,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startListening()
         ClipboardHistory.shared.start()
         configModified = Config.modified
-        reloadTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            self?.reloadIfChanged()
-        }
+        watcher = ConfigWatcher { [weak self] in self?.reloadIfChanged() }
         secureTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             self?.checkSecureInput()
         }
@@ -130,10 +129,12 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Re-reads the config when the file changes. Hotkeys rebind; everything
-    /// else is read at the next use. A recording in progress is left alone.
+    /// else is read at the next use. A change while recording or decoding
+    /// waits for idle (`showState`).
     private func reloadIfChanged() {
         let now = Config.modified
-        guard now != configModified, state == .idle else { return }
+        reloadPending = state != .idle
+        guard !reloadPending, now != configModified else { return }
         configModified = now
         let old = config
         config = Config.load()
@@ -415,6 +416,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             setIcon("◐", color: .systemOrange)
             indicator.mode = .transcribing
         case .idle:
+            if reloadPending { reloadIfChanged() }
             setIdleIcon()
             guard heardNothing else { return indicator.hide() }
             heardNothing = false
