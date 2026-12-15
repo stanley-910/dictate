@@ -110,6 +110,12 @@ final class SettingsModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
     }
 
+    /// Writes anything still waiting, now.
+    func flush() {
+        let work = pending.values
+        work.forEach { $0.perform(); $0.cancel() }
+    }
+
     func setColor(_ key: WritableKeyPath<PillLook.Colors, String?>, _ color: NSColor?) {
         var draft = look
         draft.colors[keyPath: key] = color.map(PillLook.hex)

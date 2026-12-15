@@ -61,6 +61,16 @@ struct SettingsModelTests {
         #expect(try read(url2)["pillTransparency"] == nil)
     }
 
+    @Test func aColourResetsOnItsOwn() throws {
+        let (m, url) = try model(##"{"pillColors": {"waveform": "#FFD9A0", "recording": "#112233"}}"##)
+        m.setColor(\.waveform, nil)
+        m.flush()
+        guard case .object(let o) = try read(url)["pillColors"] else { Issue.record("colours gone"); return }
+        if let w = o["waveform"], case .string = w { Issue.record("waveform still set") }
+        guard case .string("#112233") = o["recording"] else { Issue.record("other colour lost: \(o)"); return }
+        #expect(m.look.colors.waveform == nil)
+    }
+
     @Test func noColoursIsNull() {
         guard case .null = SettingsModel.json(PillLook.Colors()) else { Issue.record("empty set"); return }
         var c = PillLook.Colors()

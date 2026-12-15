@@ -269,15 +269,23 @@ final class ShortcutRecorder: NSView {
 /// A colour row: the hex, and a plain swatch with no frame that opens the colour panel.
 struct PillColorWell: View {
     let title: String
-    let color: NSColor
-    let set: (NSColor) -> Void
+    let key: WritableKeyPath<PillLook.Colors, String?>
+    let look: PillLook
+    let model: SettingsModel
     @Environment(\.humTheme) private var theme
 
     var body: some View {
+        let color = look.colors.color(key)
+        let custom = look.colors[keyPath: key] != nil
         LabeledContent(title) {
             HStack(spacing: 10) {
+                if custom {
+                    Button { model.setColor(key, nil) } label: { Image(systemName: "arrow.counterclockwise") }
+                        .buttonStyle(.borderless).foregroundStyle(.secondary)
+                        .help("Reset \(title.lowercased())")
+                }
                 Text(PillLook.hex(color)).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
-                Button { ColorPanelLink.shared.open(color, title: title, set) } label: {
+                Button { ColorPanelLink.shared.open(color, title: title) { model.setColor(key, $0) } } label: {
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(Color(nsColor: color))
                         .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(theme.border, lineWidth: 0.5))

@@ -311,13 +311,13 @@ struct AppearancePage: View {
                 Text("Pill")
             }
             Section {
-                PillColorWell(title: "Background", color: look.colors.color(\.background)) { model.setColor(\.background, $0) }
-                PillColorWell(title: "Waveform", color: look.colors.color(\.waveform)) { model.setColor(\.waveform, $0) }
-                PillColorWell(title: "Recording light", color: look.colors.color(\.recording)) { model.setColor(\.recording, $0) }
-                PillColorWell(title: "Transcribing light", color: look.colors.color(\.transcribing)) { model.setColor(\.transcribing, $0) }
-                PillColorWell(title: "Copied light", color: look.colors.color(\.copied)) { model.setColor(\.copied, $0) }
-                PillColorWell(title: "Cancel armed", color: look.colors.color(\.cancelArmed)) { model.setColor(\.cancelArmed, $0) }
-                PillColorWell(title: "Send armed", color: look.colors.color(\.sendArmed)) { model.setColor(\.sendArmed, $0) }
+                PillColorWell(title: "Background", key: \.background, look: look, model: model)
+                PillColorWell(title: "Waveform", key: \.waveform, look: look, model: model)
+                PillColorWell(title: "Recording light", key: \.recording, look: look, model: model)
+                PillColorWell(title: "Transcribing light", key: \.transcribing, look: look, model: model)
+                PillColorWell(title: "Copied light", key: \.copied, look: look, model: model)
+                PillColorWell(title: "Cancel armed", key: \.cancelArmed, look: look, model: model)
+                PillColorWell(title: "Send armed", key: \.sendArmed, look: look, model: model)
             } header: {
                 HStack {
                     Text("Colours")
