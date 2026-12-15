@@ -25,6 +25,8 @@ final class SettingsModel: ObservableObject {
     }
 
     @Published var page: Page
+    /// A section of the page to bring into view once it shows ("cheat").
+    @Published var scrollTarget: String?
 
     // What the pages hold while open. Kept here, not in SwiftUI's @State:
     // that is a macro the Command Line Tools cannot expand, and Hum builds with them.

@@ -589,8 +589,25 @@ struct DictionaryPage: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
+        ScrollViewReader { proxy in
+            page
+                .onAppear { scroll(proxy) }
+                .onChange(of: model.scrollTarget) { _ in scroll(proxy) }
+        }
+    }
+
+    /// Menu bar › Cheat Sheet… lands on it, not on the words above.
+    private func scroll(_ proxy: ScrollViewProxy) {
+        guard let target = model.scrollTarget else { return }
+        DispatchQueue.main.async {
+            withAnimation { proxy.scrollTo(target, anchor: .top) }
+            model.scrollTarget = nil
+        }
+    }
+
+    private var page: some View {
         let c = model.config
-        Form {
+        return Form {
             PageTitle(model.page.title)
             Section("Words") {
                 if c.dictionary.isEmpty {
@@ -658,7 +675,11 @@ struct DictionaryPage: View {
                         action: { EmptyView() }
                     ForEach(model.cheatSheet, id: \.self) { p in
                         TableRow { Text(p).foregroundStyle(.secondary) }
-                            right: { Text(model.result(p)).textSelection(.enabled) }
+                            right: {
+                                // Click to copy, as the built-in rows' Copy button does.
+                                Button { Paster.copy(model.result(p)) } label: { Text(model.result(p)) }
+                                    .buttonStyle(.plain).help("Copy")
+                            }
                             action: {
                                 Button { model.removePhrase(p) } label: { Image(systemName: "trash") }
                                     .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
@@ -675,7 +696,7 @@ struct DictionaryPage: View {
                     }
                 }
             } header: {
-                Text("Cheat sheet")
+                Text("Cheat sheet").id("cheat")
             } footer: {
                 Text("What you can say. The right side follows your current settings.").font(.callout).foregroundStyle(.secondary)
             }

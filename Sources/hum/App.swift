@@ -1304,6 +1304,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     }
 
     @objc private func showCheatSheet() {
+        settingsWindow.model.scrollTarget = "cheat"
         settingsWindow.show(.dictionary)
     }
 
