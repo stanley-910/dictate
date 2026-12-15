@@ -79,7 +79,7 @@ final class KeyHints {
 
         /// The font's ␣ is a hairline beside ⌃: the space bar is drawn instead,
         /// at the stroke the other symbols have.
-        private static let spaceWidth: CGFloat = 10, spaceGap: CGFloat = 1.5
+        private static let spaceWidth: CGFloat = 7, spaceGap: CGFloat = 1.5
 
         private func keyWidth(_ s: String) -> CGFloat {
             key(s).size().width + (s.contains("␣") ? HintsView.spaceGap + HintsView.spaceWidth : 0)
@@ -87,12 +87,12 @@ final class KeyHints {
 
         private func drawSpace(at x: CGFloat, mid: CGFloat) {
             let bar = NSBezierPath()
-            let top = mid + 1, bottom = mid - 3
+            let top = mid + 0.5, bottom = mid - 2.5
             bar.move(to: NSPoint(x: x, y: top))
             bar.line(to: NSPoint(x: x, y: bottom))
             bar.line(to: NSPoint(x: x + HintsView.spaceWidth, y: bottom))
             bar.line(to: NSPoint(x: x + HintsView.spaceWidth, y: top))
-            bar.lineWidth = 1.4
+            bar.lineWidth = 1.2
             bar.lineCapStyle = .round
             bar.lineJoinStyle = .round
             NSColor.white.setStroke()
