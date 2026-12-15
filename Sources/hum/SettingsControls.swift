@@ -75,6 +75,8 @@ final class PillPreviewView: NSView {
         // A decode a moment in; a paste or send already landed.
         started = Date().addingTimeInterval(state == .transcribing ? -0.42 : state == .pasted || state == .sent ? -1 : 0)
         wave.since = started
+        // What a quick decode holds on Pasted and Sent.
+        wave.decodedIn = state == .pasted ? 0.38 : state == .sent ? 0.52 : nil
         wave.reset()
         wave.preview(levels: PillPreviewView.voice(PillStyle.bars, from: 0), level: 0.6,
                      sweep: state.sweeps ? 0.45 : nil)

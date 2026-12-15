@@ -42,10 +42,19 @@ final class Indicator {
     /// When the decode began: kept while a held send comes and goes, so the
     /// clock does not start over.
     private var decodeStart = Date()
+    /// From the stop to the text landing, held on Pasted and Sent; nil when
+    /// the pill did not see the decode.
+    private var decodedIn: TimeInterval?
 
-    /// Seconds the clock for `mode` has run: the take's for a recording.
+    /// Seconds the clock for `mode` has run: the take's for a recording, and
+    /// the decode's, stopped where the text landed, on Pasted and Sent.
     private func clockElapsed(_ now: Date = Date()) -> TimeInterval {
-        now.timeIntervalSince(mode == .recording ? takeStart : mode == .transcribing ? decodeStart : since)
+        switch mode {
+        case .recording: return now.timeIntervalSince(takeStart)
+        case .transcribing: return now.timeIntervalSince(decodeStart)
+        case .pasted, .sent: return decodedIn ?? 0
+        default: return now.timeIntervalSince(since)
+        }
     }
     /// The accessibility label last set.
     private var spoken = ""
@@ -204,6 +213,12 @@ final class Indicator {
         if mode == .transcribing && old != .sendArmed {
             decodeStart = since
             wave.decodeStart = since
+        }
+        if mode == .pasted || mode == .sent {
+            // A send after its paste keeps counting to the Return.
+            let decoding: Set<Mode?> = [.transcribing, .sendArmed, .pasted]
+            decodedIn = decoding.contains(old) ? since.timeIntervalSince(decodeStart) : nil
+            wave.decodedIn = decodedIn
         }
         wave.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         wave.mode = mode
@@ -579,7 +594,7 @@ enum PillClock {
         case .silent: return noSpeech
         case .sendArmed: return nil
         case .copied: return copied
-        case .pasted, .sent: return nil
+        case .pasted, .sent: return self.elapsed(elapsed)
         }
     }
 
@@ -619,6 +634,8 @@ final class WaveView: NSView {
     var takeStart = Date()
     /// When the decode began, for its clock (`Indicator.decodeStart`).
     var decodeStart = Date()
+    /// The decode's time, held on Pasted and Sent (`Indicator.decodedIn`).
+    var decodedIn: TimeInterval?
     var endsAt: Date?
     var note: String?
     /// With Reduce Motion a decode and a pending send hold still instead of sweeping.
@@ -872,7 +889,11 @@ final class WaveView: NSView {
 
     /// The label for the mode at `now`, set in the pill's font; nil: none.
     private func styledLabel(at now: Date, color: NSColor) -> NSAttributedString? {
-        guard let text = PillClock.label(mode, elapsed: now.timeIntervalSince(mode == .recording ? takeStart : mode == .transcribing ? decodeStart : since),
+        if (mode == .pasted || mode == .sent) && decodedIn == nil { return nil }
+        let clock = mode == .recording ? now.timeIntervalSince(takeStart)
+            : mode == .transcribing ? now.timeIntervalSince(decodeStart)
+            : mode == .pasted || mode == .sent ? decodedIn ?? 0 : now.timeIntervalSince(since)
+        guard let text = PillClock.label(mode, elapsed: clock,
                                          remaining: endsAt?.timeIntervalSince(now), note: note) else { return nil }
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail

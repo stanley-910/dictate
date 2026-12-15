@@ -120,7 +120,7 @@ struct InputNoteTests {
     /// holds it at full strength for half a second, then the pill fades.
     @Test func pastedHoldsABeatOfGreen() {
         #expect(PillStyle.tone(.pasted).light == PillStyle.tone(.sendArmed).light)
-        #expect(PillClock.label(.pasted, elapsed: 0, remaining: nil, note: nil) == nil)
+        #expect(PillClock.label(.pasted, elapsed: 0.42, remaining: nil, note: nil) == "0.42s")
         #expect(PillClock.spoken(.pasted, elapsed: 0, remaining: nil, note: nil) == "Pasted")
         // Green fills in from the left over a beat, then holds still for half a second.
         #expect(PillClock.tick(.pasted, elapsed: 0, moving: false, remaining: nil) == .frames)
@@ -138,7 +138,7 @@ struct InputNoteTests {
     @Test func sentLightsTheBorder() {
         #expect(PillStyle.tone(.sent).light == PillStyle.tone(.pasted).light)
         #expect(PillStyle.tone(.sent).bars == PillStyle.tone(.pasted).bars)
-        #expect(PillClock.label(.sent, elapsed: 0, remaining: nil, note: nil) == nil)
+        #expect(PillClock.label(.sent, elapsed: 0.61, remaining: nil, note: nil) == "0.61s")
         #expect(PillClock.spoken(.sent, elapsed: 0, remaining: nil, note: nil) == "Sent")
         #expect(PillClock.tick(.sent, elapsed: 0, moving: false, remaining: nil) == .frames)
         #expect(PillClock.tick(.sent, elapsed: PillClock.litIn + 0.1, moving: false, remaining: nil) == .idle)

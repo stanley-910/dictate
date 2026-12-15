@@ -352,8 +352,9 @@ recordings and history, the signing certificate and the downloaded source.
   it back); with Reduce Motion the bars
   hold an even mint instead. Once the paste has gone, green fills the
   waveform from the left and holds for half a second; once a send's Return
-  has gone, the waveform is green and the pill's edge lights green too. It
-  redraws only while something moves.
+  has gone, the waveform is green and the pill's edge lights green too. Both
+  keep the decode clock stopped where the text landed. It redraws only while
+  something moves.
 - To take back the last thing you said without stopping, swipe left on the
   pill. It widens to show the whole take, and the red line follows your
   fingers, gliding and coasting like any Mac scroll; the cut itself settles
