@@ -1167,7 +1167,9 @@ final class WaveView: NSView {
             var line = Batch(color: color, send: send)
             for a in range {
                 let x = CGFloat(a) * pitch - shift, X = CGFloat(a) * pitch, tp = taper(x)
-                let e = (0.1 + 0.9 * level(x)) * tp
+                // A flat 1.35× lift, so speech fills more of the pill; loud speech
+                // stops at the edge rather than bending the curve.
+                let e = min(1, PillStyle.silkGain * (0.1 + 0.9 * level(x))) * tp
                 let (mint, alpha) = ink((x - start) / span, tp)
                 for (f1, p1, a1, f2, p2, a2) in ribbons {
                     let y1 = mid + e * a1 * (half - 0.8) * sin(X * f1 + p1), y2 = mid + e * a2 * (half - 0.8) * sin(X * f2 + p2)

@@ -21,6 +21,8 @@ enum PillStyle {
     /// The tallest bar leaves this much glass above and below it.
     static let barPad: CGFloat = 7
     static let barWidth: CGFloat = 2.4, barGap: CGFloat = 2
+    /// Silk's lift on its envelope: flat, so quiet stays quiet and speech fills more.
+    static let silkGain: CGFloat = 1.35
     /// The flat ⎋ badge shown after a first Escape.
     static let keycap = NSSize(width: 24, height: 18)
 

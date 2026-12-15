@@ -682,3 +682,33 @@ extension PillLook {
         return look
     }
 }
+
+@Suite struct SilkLiftTests {
+    /// How many pixel rows the wave inks at a steady `level`, at 2x.
+    @MainActor static func inkedRows(_ level: Float) -> Int {
+        var look = PillLook()
+        look.wave = .silk
+        let render = PillRender()
+        let wave = render.wave(.recording, levels: Array(repeating: level, count: PillStyle.bars), level: level, look: look)
+        guard let rep = render.bitmap(wave, size: PillStyle.size) else { return 0 }
+        let x = rep.pixelsWide / 2 + 40
+        var rows = 0
+        for y in 0..<rep.pixelsHigh {
+            var lit = false
+            for dx in -30...30 {
+                if let c = rep.colorAt(x: x + dx, y: y)?.usingColorSpace(.sRGB), c.redComponent + c.greenComponent + c.blueComponent > 1.2 { lit = true; break }
+            }
+            if lit { rows += 1 }
+        }
+        return rows
+    }
+
+    /// Middling speech rises 1.35× what it did (16 rows at 2x before), and
+    /// loud speech stops at the same edge rather than past it.
+    @Test @MainActor func speechRisesHigherButNotPastTheEdge() {
+        let quiet = Self.inkedRows(0.3), middle = Self.inkedRows(0.5), loud = Self.inkedRows(1)
+        #expect(quiet < middle && middle < loud)
+        #expect(middle >= 20)
+        #expect(loud <= 32)
+    }
+}
