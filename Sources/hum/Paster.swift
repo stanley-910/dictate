@@ -44,7 +44,10 @@ enum Paster {
                 pasted?(Date())
                 if thenReturn {
                     // Let the paste land before submitting.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + SendGate.returnDelay) { returned?(pressReturn()) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + SendGate.returnDelay) {
+                        let at = pressReturn()  // pressed whether or not anyone wants to know when
+                        returned?(at)
+                    }
                 }
                 guard restoreClipboard else { return }
                 // Give the target app (and any clipboard history manager) time to
