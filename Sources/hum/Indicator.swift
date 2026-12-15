@@ -46,13 +46,19 @@ final class Indicator {
     /// the pill did not see the decode.
     private var decodedIn: TimeInterval?
 
-    /// Seconds the clock for `mode` has run: the take's for a recording, and
-    /// the decode's, stopped where the text landed, on Pasted and Sent.
+    /// Seconds `mode`'s animation has run, for `PillClock.tick`.
     private func clockElapsed(_ now: Date = Date()) -> TimeInterval {
+        Indicator.animationAge(mode, now: now, since: since, takeStart: takeStart, decodeStart: decodeStart)
+    }
+
+    /// The take's time for a recording, the decode's while it runs, and
+    /// otherwise time in the mode. Pasted and Sent count from when the text
+    /// landed, so their green has frames to fill or light in: their label's
+    /// frozen decode time is the label's alone.
+    static func animationAge(_ mode: Mode, now: Date, since: Date, takeStart: Date, decodeStart: Date) -> TimeInterval {
         switch mode {
         case .recording: return now.timeIntervalSince(takeStart)
         case .transcribing, .sendArmed: return now.timeIntervalSince(decodeStart)
-        case .pasted, .sent: return decodedIn ?? 0
         default: return now.timeIntervalSince(since)
         }
     }

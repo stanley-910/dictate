@@ -126,6 +126,13 @@ struct InputNoteTests {
         #expect(PillClock.tick(.pasted, elapsed: 0, moving: false, remaining: nil) == .frames)
         #expect(PillClock.tick(.pasted, elapsed: 0.3, moving: false, remaining: nil) == .idle)
         #expect(Indicator.pastedHold == PillClock.fillIn + 0.5)
+        // After a 0.4 s decode, the green still gets its frames from when it landed.
+        let landed = Date(), decoded = landed.addingTimeInterval(-0.4)
+        for mode in [Indicator.Mode.pasted, .sent] {
+            let age = Indicator.animationAge(mode, now: landed.addingTimeInterval(0.01), since: landed,
+                                             takeStart: decoded.addingTimeInterval(-5), decodeStart: decoded)
+            #expect(PillClock.tick(mode, elapsed: age, moving: false, remaining: nil) == .frames)
+        }
         // A second idle while the green holds leaves it be; with nothing holding, the pill goes.
         #expect(!Indicator.hidesAtIdle(outcome: nil, holding: true))
         #expect(Indicator.hidesAtIdle(outcome: nil, holding: false))
