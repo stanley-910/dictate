@@ -656,7 +656,9 @@ struct TableRow<Left: View, Right: View, Action: View>: View {
             left.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5).padding(.trailing, 10)
             Rectangle().fill(theme.border).frame(width: 0.5)
             right.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5).padding(.leading, 10)
-            action.frame(width: 28, alignment: .trailing)
+            // Always its width, even empty (a header): a frame on EmptyView
+            // takes no space, which would shift the header's divider.
+            ZStack(alignment: .trailing) { Color.clear; action }.frame(width: 28)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
