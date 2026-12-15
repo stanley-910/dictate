@@ -88,23 +88,50 @@ enum Seam {
     static func splice(_ left: String, _ combined: String) -> (left: String, rest: String)? {
         let lt = tokens(left), ct = tokens(combined)
         let lw = lt.indices.filter { !lt[$0].key.isEmpty }, cw = ct.indices.filter { !ct[$0].key.isEmpty }
-        guard let last = lw.last else { return nil }
-        // Left's last words, newest first, against combined's from each place.
-        let need = min(2, lw.count)
-        var best: (at: Int, hits: Int)?
-        var tied = false
-        for (n, at) in cw.enumerated() {
-            var hits = 0
-            while hits < min(anchorWords, lw.count), n - hits >= 0,
-                  ct[cw[n - hits]].key == lt[lw[lw.count - 1 - hits]].key { hits += 1 }
-            guard hits >= need else { continue }
-            if let b = best, b.hits == hits { tied = true }
-            if best == nil || hits > best!.hits { best = (at, hits); tied = false }
+        guard !lw.isEmpty else { return nil }
+        // Exactly first; then allowing a letter off in a longer word and a
+        // last word only the piece heard (often half a word at the cut).
+        for loose in [false, true] {
+            var best: (at: Int, skip: Int, hits: Int)?
+            var tied = false
+            for skip in 0...(loose ? 1 : 0) where lw.count - skip >= 1 {
+                let need = min(2, lw.count - skip)
+                for (n, at) in cw.enumerated() {
+                    var hits = 0
+                    while hits < min(anchorWords, lw.count - skip), n - hits >= 0,
+                          same(ct[cw[n - hits]].key, lt[lw[lw.count - 1 - skip - hits]].key, loose: loose) { hits += 1 }
+                    guard hits >= need else { continue }
+                    // A skipped word costs a match, so the closer reading wins.
+                    let score = hits - skip
+                    if let b = best, b.hits - b.skip == score { tied = true }
+                    if best == nil || score > best!.hits - best!.skip { best = (at, skip, hits); tied = false }
+                }
+            }
+            guard let best else { continue }
+            if tied { return nil }
+            let last = lw[lw.count - 1 - best.skip]
+            var head = lt[..<last].map(\.text)
+            // A word heard a little differently is taken as the context heard it.
+            head.append(lt[last].key == ct[best.at].key ? stripped(lt[last].text) + trailing(ct[best.at].text) : ct[best.at].text)
+            return (head.joined(separator: " "), ct[(best.at + 1)...].map(\.text).joined(separator: " "))
         }
-        guard let best, !tied else { return nil }
-        var head = lt[..<last].map(\.text)
-        head.append(stripped(lt[last].text) + trailing(ct[best.at].text))
-        return (head.joined(separator: " "), ct[(best.at + 1)...].map(\.text).joined(separator: " "))
+        return nil
+    }
+
+    /// Whether two word keys are the same word; `loose`, also one letter
+    /// off in a word of four or more.
+    static func same(_ a: String, _ b: String, loose: Bool) -> Bool {
+        if a == b { return true }
+        guard loose, min(a.count, b.count) >= 4, abs(a.count - b.count) <= 1 else { return false }
+        let x = Array(a), y = Array(b)
+        var i = 0, j = 0, edits = 0
+        while i < x.count && j < y.count {
+            if x[i] == y[j] { i += 1; j += 1; continue }
+            edits += 1
+            if edits > 1 { return false }
+            if x.count > y.count { i += 1 } else if y.count > x.count { j += 1 } else { i += 1; j += 1 }
+        }
+        return edits + (x.count - i) + (y.count - j) <= 1
     }
 
     /// Every whitespace-separated token, with its key (empty for bare punctuation).

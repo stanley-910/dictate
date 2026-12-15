@@ -100,6 +100,23 @@ struct SeamTests {
         #expect(Seam.splice("one two three.", "two three.")?.rest == "")
     }
 
+    /// Lined up when the piece heard its last words a little differently.
+    @Test func splicesAcrossSmallDifferences() throws {
+        // A letter off.
+        let a = try #require(Seam.splice("We need two answer.", "we need two answers for this one"))
+        #expect(a.left == "We need two answers")
+        #expect(a.rest == "for this one")
+        // A half word at the cut that only the piece has: dropped, the context's reading kept.
+        let b = try #require(Seam.splice("Send it to the team wh.", "send it to the team when it is done"))
+        #expect(b.left == "Send it to the team")
+        #expect(b.rest == "when it is done")
+        // Exact still wins over loose.
+        #expect(Seam.splice("go to the store.", "go to the store, then home")?.rest == "then home")
+        #expect(Seam.same("answer", "answers", loose: true))
+        #expect(!Seam.same("cat", "cot", loose: true))
+        #expect(!Seam.same("answer", "answers", loose: false))
+    }
+
     /// No sure place to join: the words are not there, or are there twice.
     @Test func splicesOnlyWhenSure() {
         #expect(Seam.splice("the cat sat.", "a dog ran off") == nil)
