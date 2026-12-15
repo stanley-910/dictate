@@ -1,0 +1,97 @@
+import AppKit
+import Foundation
+import Testing
+@testable import hum
+
+/// The Settings window writes through this model; each test gets its own config file.
+struct SettingsModelTests {
+    func model(_ json: String) throws -> (SettingsModel, URL) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("hum-settings-\(UUID().uuidString)/config.json")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: url)
+        return (SettingsModel(file: url), url)
+    }
+
+    func read(_ url: URL) throws -> [String: JSONValue] {
+        guard case .object(let o) = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url)) else { return [:] }
+        return o
+    }
+
+    @Test func writesOneKeyAndKeepsTheRest() throws {
+        let (m, url) = try model(#"{"futureKey": 1, "hotkey": "control+space", "modifiers": {"control": "send"}}"#)
+        m.set("sounds", false)
+        let o = try read(url)
+        guard case .bool(false) = o["sounds"], case .number(1) = o["futureKey"], case .string("control+space") = o["hotkey"],
+              case .object = o["modifiers"] else { Issue.record("\(o)"); return }
+        #expect(m.config.sounds == false)
+        #expect(m.problem == nil)
+    }
+
+    @Test func aRefusedValueLeavesTheFile() throws {
+        let (m, url) = try model(#"{"pillWave": "silk"}"#)
+        let before = try Data(contentsOf: url)
+        m.set("pillWave", "sparkles")
+        #expect(try Data(contentsOf: url) == before)
+        #expect(m.problem != nil)
+        #expect(m.config.pillWave == .silk)
+    }
+
+    @Test func aModifierDoesOneThing() throws {
+        let (m, _) = try model(#"{"modifiers": {"control": "send", "shift": "copy"}}"#)
+        #expect(m.modifier(for: .send) == "control")
+        m.setModifier("control", for: .copy)
+        #expect(m.modifier(for: .copy) == "control")
+        #expect(m.modifier(for: .send) == nil)
+        m.setModifier("option", for: .send)
+        m.setModifier(nil, for: .copy)
+        #expect(m.config.modifiers == ["option": .send])
+    }
+
+    @Test func transparencyWritesOnlyWhenLetGo() throws {
+        let (m, url) = try model("{}")
+        m.dragTransparency(50)
+        #expect(m.look.transparency == 50)
+        #expect(try read(url)["pillTransparency"] == nil)
+        m.commitTransparency()
+        guard case .number(50) = try read(url)["pillTransparency"] else { Issue.record("not written"); return }
+        // Let go where it started: nothing new is written.
+        let (m2, url2) = try model("{}")
+        m2.dragTransparency(PillLook().transparency)
+        m2.commitTransparency()
+        #expect(try read(url2)["pillTransparency"] == nil)
+    }
+
+    @Test func noColoursIsNull() {
+        guard case .null = SettingsModel.json(PillLook.Colors()) else { Issue.record("empty set"); return }
+        var c = PillLook.Colors()
+        c.waveform = "#FFD9A0"
+        guard case .object(let o) = SettingsModel.json(c), case .string("#FFD9A0") = o["waveform"] else { Issue.record("one colour"); return }
+    }
+
+    @Test func cheatSheetStartsWithExamples() throws {
+        let (m, _) = try model("{}")
+        #expect(m.cheatSheet == SettingsModel.starterPhrases)
+        let (m2, _) = try model(#"{"cheatSheet": ["hello world"]}"#)
+        #expect(m2.cheatSheet == ["hello world"])
+    }
+
+    @Test(arguments: [
+        ("cohere-transcribe-2-q8_0.gguf", "Cohere Transcribe 2"),
+        ("cohere-transcribe-2-q4_k.gguf", "Cohere Transcribe 2 Q4"),
+        ("cohere-transcribe-03-2026-q8_0.gguf", "Cohere Transcribe 1"),
+        ("my-model.gguf", "my-model"),
+    ])
+    func modelNames(file: String, name: String) {
+        #expect(SettingsModel.modelName(file) == name)
+    }
+
+    @Test(arguments: [
+        ("control+space", "⌃ Space"),
+        ("right_command", "Right ⌘"),
+        ("fn", "fn"),
+        ("control+option+d", "⌃ ⌥ D"),
+    ])
+    func shortcutsShowAsMacOSWritesThem(spec: String, shown: String) {
+        #expect(ShortcutRecorder.display(spec) == shown)
+    }
+}

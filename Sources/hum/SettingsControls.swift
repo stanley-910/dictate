@@ -1,0 +1,460 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+
+// MARK: Pill preview
+
+/// The real pill views, drawn over a small stand-in desktop so the
+/// transparency shows. Hovering plays it: the waveform follows a voice made
+/// up on the spot, a decode sweeps, a send washes mint. Each state shows only
+/// as much waveform as its label leaves room for, as the pill does.
+struct PillPreview: NSViewRepresentable {
+    enum State: String, CaseIterable, Identifiable {
+        case recording, transcribing, copied
+        var id: String { rawValue }
+        var title: String { rawValue.capitalized }
+        var mode: Indicator.Mode {
+            switch self {
+            case .recording: .recording
+            case .transcribing: .transcribing
+            case .copied: .copied
+            }
+        }
+    }
+
+    var look: PillLook
+    var state: State
+
+    func makeNSView(context: Context) -> PillPreviewView { PillPreviewView() }
+
+    func updateNSView(_ view: PillPreviewView, context: Context) {
+        view.show(look: look, state: state)
+    }
+}
+
+final class PillPreviewView: NSView {
+    private let wave = WaveView()
+    private lazy var surface = PillSurface(frame: NSRect(origin: .zero, size: PillStyle.size), wave: wave, standIn: true)
+    private var timer: Timer?
+    private var tracking: NSTrackingArea?
+    private var state: PillPreview.State = .recording
+    private var frameCount = 0
+    private var started = Date()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        addSubview(surface)
+        rest()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 96) }
+
+    func show(look: PillLook, state: PillPreview.State) {
+        let changed = state != self.state
+        surface.look = look
+        self.state = state
+        if changed { rest() }
+        layoutPill()
+        needsDisplay = true
+    }
+
+    /// A still frame: a take mid-sentence.
+    private func rest() {
+        wave.mode = state.mode
+        wave.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        started = Date().addingTimeInterval(state == .transcribing ? -2.4 : 0)
+        wave.since = started
+        wave.reset()
+        wave.preview(levels: PillPreviewView.voice(PillStyle.bars, from: 0), level: 0.6,
+                     sweep: state == .transcribing ? 0.45 : nil)
+        frameCount = PillStyle.bars
+        layoutPill()
+    }
+
+    /// Made-up speech: syllables, words and a breath now and then.
+    static func voice(_ count: Int, from start: Int) -> [Float] {
+        (start..<start + count).map { i in
+            let x = Float(i)
+            let syllable = abs(sin(x * 0.55)) * (0.6 + 0.4 * sin(x * 0.13 + 1.1))
+            let breath: Float = (i % 46) > 38 ? 0.05 : 1
+            return min(1, 0.05 + 0.9 * syllable * breath)
+        }
+    }
+
+    private func layoutPill() {
+        let width = PillStyle.width(label: wave.labelWidth(at: Date()))
+        surface.frame = NSRect(x: ((bounds.width - width) / 2).rounded(), y: ((bounds.height - PillStyle.size.height) / 2).rounded(),
+                               width: width, height: PillStyle.size.height)
+    }
+
+    override func layout() {
+        super.layout()
+        layoutPill()
+    }
+
+    // MARK: Hover plays it
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+        addTrackingArea(t)
+        tracking = t
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard timer == nil else { return }
+        wave.startSweep()
+        let t = Timer(timeInterval: PillClock.frame, repeats: true) { [weak self] _ in self?.step() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        timer?.invalidate()
+        timer = nil
+        rest()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { timer?.invalidate(); timer = nil }
+    }
+
+    private func step() {
+        frameCount += 1
+        if state == .recording {
+            // As loud as the made-up voice is now, in the RMS the recorder would report.
+            let level = PillPreviewView.voice(1, from: frameCount)[0]
+            wave.target = level <= 0.06 ? 0 : pow(10, (level * 40 - 50) / 20)
+        }
+        if wave.tick() { wave.needsDisplay = true }
+    }
+
+    deinit { timer?.invalidate() }
+}
+
+// MARK: Shortcut recorder
+
+/// A field that records a shortcut as hum writes it ("control+space",
+/// "right_command"). Click it, press the keys; Escape cancels, Delete clears.
+struct ShortcutField: NSViewRepresentable {
+    var spec: String?
+    var placeholder = "Set shortcut"
+    var onChange: (String?) -> Void
+    var onRecording: (Bool) -> Void
+
+    func makeNSView(context: Context) -> ShortcutRecorder {
+        let v = ShortcutRecorder()
+        v.onChange = onChange
+        v.onRecording = onRecording
+        return v
+    }
+
+    func updateNSView(_ v: ShortcutRecorder, context: Context) {
+        v.onChange = onChange
+        v.onRecording = onRecording
+        v.placeholder = placeholder
+        v.spec = spec
+    }
+}
+
+final class ShortcutRecorder: NSView {
+    var spec: String? { didSet { if spec != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } } }
+    var placeholder = "Set shortcut"
+    var onChange: (String?) -> Void = { _ in }
+    var onRecording: (Bool) -> Void = { _ in }
+    private var recording = false { didSet { if recording != oldValue { onRecording(recording); needsDisplay = true } } }
+    /// Modifiers seen while recording, to catch a lone modifier tapped on its own.
+    private var loneCandidate: UInt16?
+
+    override var acceptsFirstResponder: Bool { true }
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: max(90, ceil(text.size().width) + 22), height: 22)
+    }
+
+    /// Shown as macOS writes shortcuts: ⌃ Space, Right ⌘.
+    static func display(_ spec: String) -> String {
+        let names: [String: String] = ["control": "⌃", "ctrl": "⌃", "option": "⌥", "alt": "⌥", "command": "⌘", "cmd": "⌘", "shift": "⇧",
+                                       "space": "Space", "escape": "esc", "esc": "esc", "return": "↩", "tab": "⇥", "grave": "`",
+                                       "fn": "fn", "slash": "/", "period": ".", "comma": ",", "semicolon": ";", "quote": "'"]
+        return spec.lowercased().split(separator: "+").map { part -> String in
+            let p = String(part)
+            if let n = names[p] { return n }
+            if p.hasPrefix("right_") || p.hasPrefix("left_") {
+                let side = p.hasPrefix("right_") ? "Right " : "Left "
+                return side + (names[String(p.split(separator: "_").last ?? "")] ?? p)
+            }
+            return p.uppercased()
+        }.joined(separator: " ")
+    }
+
+    private var text: NSAttributedString {
+        let s = recording ? "Press keys…" : spec.map(ShortcutRecorder.display) ?? placeholder
+        let color: NSColor = recording || spec == nil ? .secondaryLabelColor : .labelColor
+        return NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: spec == nil ? .regular : .medium),
+                                                          .foregroundColor: color])
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let box = NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5)
+        (recording ? NSColor.controlAccentColor.withAlphaComponent(0.12) : NSColor.controlBackgroundColor).setFill()
+        box.fill()
+        (recording ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
+        box.lineWidth = 1
+        box.stroke()
+        let t = text, size = t.size()
+        t.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        recording.toggle()
+        if recording { window?.makeFirstResponder(self) }
+    }
+
+    override func resignFirstResponder() -> Bool {
+        recording = false
+        return super.resignFirstResponder()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard recording else { return super.keyDown(with: event) }
+        loneCandidate = nil
+        let code = Int(event.keyCode)
+        let flags = event.modifierFlags.intersection([.control, .option, .command, .shift])
+        if flags.isEmpty && code == kVK_Escape { recording = false; return }
+        if flags.isEmpty && (code == kVK_Delete || code == kVK_ForwardDelete) {
+            recording = false
+            onChange(nil)
+            return
+        }
+        guard let name = Hotkey.keyCodes.first(where: { Int($0.value) == code && $0.key != "esc" })?.key else { NSSound.beep(); return }
+        var parts: [String] = []
+        if flags.contains(.control) { parts.append("control") }
+        if flags.contains(.option) { parts.append("option") }
+        if flags.contains(.command) { parts.append("command") }
+        if flags.contains(.shift) { parts.append("shift") }
+        // A bare letter would fire while typing.
+        guard !parts.isEmpty || name.hasPrefix("f") && name.count > 1 else { NSSound.beep(); return }
+        parts.append(name)
+        finish(parts.joined(separator: "+"))
+    }
+
+    /// A modifier pressed and let go with nothing else is a lone-modifier shortcut (Right ⌘, fn).
+    override func flagsChanged(with event: NSEvent) {
+        guard recording else { return super.flagsChanged(with: event) }
+        let code = event.keyCode
+        let names = Hotkey.modifierKeyCodes
+        guard let name = names.first(where: { $0.value == code })?.key else { return }
+        let down = event.modifierFlags.intersection([.control, .option, .command, .shift, .function]).isEmpty == false
+        if down {
+            loneCandidate = loneCandidate == nil ? code : UInt16.max
+        } else if loneCandidate == code {
+            finish(name)
+        }
+    }
+
+    private func finish(_ spec: String) {
+        recording = false
+        guard Hotkey.parse(spec) != nil else { NSSound.beep(); return }
+        onChange(spec)
+    }
+}
+
+// MARK: Colour well
+
+/// A colour row: the hex, and a plain swatch with no frame that opens the colour panel.
+struct PillColorWell: View {
+    let title: String
+    let color: NSColor
+    let set: (NSColor) -> Void
+    @Environment(\.humTheme) private var theme
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 10) {
+                Text(PillLook.hex(color)).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                Button { ColorPanelLink.shared.open(color, title: title, set) } label: {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color(nsColor: color))
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(theme.border, lineWidth: 0.5))
+                        .frame(width: 34, height: 20)
+                }
+                .buttonStyle(.plain)
+                .help("Choose \(title.lowercased())")
+                .accessibilityLabel(title)
+            }
+        }
+    }
+}
+
+/// The shared colour panel, pointed at whichever swatch was clicked last.
+final class ColorPanelLink: NSObject {
+    static let shared = ColorPanelLink()
+    private var apply: ((NSColor) -> Void)?
+
+    func open(_ color: NSColor, title: String, _ apply: @escaping (NSColor) -> Void) {
+        let panel = NSColorPanel.shared
+        self.apply = nil
+        panel.showsAlpha = false
+        panel.color = color
+        panel.title = title
+        self.apply = apply
+        panel.setTarget(self)
+        panel.setAction(#selector(changed(_:)))
+        panel.isContinuous = true
+        panel.orderFront(nil)
+    }
+
+    @objc private func changed(_ panel: NSColorPanel) {
+        apply?(panel.color.usingColorSpace(.sRGB) ?? panel.color)
+    }
+}
+
+// MARK: The design's palette, switch and icons
+
+/// Settings in Hum's own greys: graphite where macOS would use the accent blue.
+struct HumTheme {
+    let dark: Bool
+    private func c(_ light: UInt32, _ dark: UInt32, _ alpha: CGFloat = 1) -> Color {
+        Color(nsColor: PillStyle.srgb(self.dark ? dark : light, alpha))
+    }
+    var window: Color { c(0xECECEE, 0x1E1E20) }
+    var sidebar: Color { c(0xE3E3E6, 0x232326) }
+    var border: Color { dark ? Color.white.opacity(0.12) : Color.black.opacity(0.10) }
+    var selected: Color { dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08) }
+    var strong: Color { dark ? Color.white.opacity(0.42) : Color.black.opacity(0.38) }
+    var inset: Color { dark ? Color.white.opacity(0.04) : Color.black.opacity(0.025) }
+    /// A switch that is on, a slider's fill, the picked radio.
+    var on: Color { c(0x4A4A4F, 0x8E8E93) }
+    var off: Color { c(0xDADADE, 0x3A3A3D) }
+}
+
+extension EnvironmentValues {
+    var humTheme: HumTheme { HumTheme(dark: colorScheme == .dark) }
+}
+
+/// The design's switch: a squared track that flips a squared knob across.
+struct FlipToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View { FlipToggle(configuration: configuration) }
+}
+
+struct FlipToggle: View {
+    let configuration: ToggleStyleConfiguration
+    @Environment(\.humTheme) private var theme
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            configuration.label
+            Spacer(minLength: 0)
+            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(configuration.isOn ? theme.on : theme.off)
+                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                    .fill(Color.white)
+                    .frame(width: 14, height: 14)
+                    .shadow(color: .black.opacity(0.3), radius: 0.75, y: 0.5)
+                    .padding(2)
+            }
+            .frame(width: 30, height: 18)
+            .opacity(enabled ? 1 : 0.45)
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(.easeOut(duration: 0.12)) { configuration.isOn.toggle() } }
+            .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+        }
+    }
+}
+
+/// The sidebar's line icons, drawn as in the design: 16 pt, 1.3 pt strokes.
+struct PageIcon: View {
+    let page: SettingsModel.Page
+
+    var body: some View {
+        Canvas { ctx, size in
+            ctx.scaleBy(x: size.width / 16, y: size.height / 16)
+            let line = StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round)
+            let ink = GraphicsContext.Shading.foreground
+            func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> Path {
+                Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+            }
+            func segment(_ a: CGPoint, _ b: CGPoint) -> Path { Path { $0.move(to: a); $0.addLine(to: b) } }
+            switch page {
+            case .general:
+                ctx.stroke(circle(8, 8, 2.5), with: ink, style: line)
+                ctx.stroke(circle(8, 8, 6), with: ink, style: StrokeStyle(lineWidth: 1.3, dash: [2.4, 1.6]))
+            case .appearance:
+                ctx.stroke(circle(8, 8, 6), with: ink, style: line)
+                ctx.fill(Path { p in
+                    p.addArc(center: CGPoint(x: 8, y: 8), radius: 6, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
+                    p.closeSubpath()
+                }, with: ink)
+            case .shortcuts:
+                ctx.stroke(Path(roundedRect: CGRect(x: 1.5, y: 4, width: 13, height: 8), cornerRadius: 2), with: ink, style: line)
+                ctx.stroke(segment(CGPoint(x: 5, y: 9.5), CGPoint(x: 11, y: 9.5)), with: ink, style: line)
+            case .transcription:
+                let bars: [(CGFloat, CGFloat, CGFloat, Double)] = [(1.5, 6, 4, 0.55), (4.9, 3.5, 9, 1), (8.3, 1.5, 13, 1), (11.7, 4.5, 7, 1)]
+                for (x, y, h, o) in bars {
+                    var c = ctx
+                    c.opacity = o
+                    c.fill(Path(roundedRect: CGRect(x: x, y: y, width: 1.8, height: h), cornerRadius: 0.9), with: ink)
+                }
+            case .dictionary:
+                ctx.stroke(Path { p in
+                    p.move(to: CGPoint(x: 3, y: 2.5))
+                    p.addLine(to: CGPoint(x: 11.5, y: 2.5))
+                    p.addArc(tangent1End: CGPoint(x: 13, y: 2.5), tangent2End: CGPoint(x: 13, y: 4), radius: 1.5)
+                    p.addLine(to: CGPoint(x: 13, y: 13.5))
+                    p.addLine(to: CGPoint(x: 4.5, y: 13.5))
+                    p.addArc(tangent1End: CGPoint(x: 3, y: 13.5), tangent2End: CGPoint(x: 3, y: 12), radius: 1.5)
+                    p.closeSubpath()
+                }, with: ink, style: line)
+                ctx.stroke(segment(CGPoint(x: 6, y: 6), CGPoint(x: 10, y: 6)), with: ink, style: line)
+            case .recordings:
+                ctx.stroke(Path(roundedRect: CGRect(x: 2, y: 3, width: 12, height: 10), cornerRadius: 2), with: ink, style: line)
+                ctx.fill(circle(8, 8, 2), with: ink)
+            case .updates:
+                ctx.stroke(Path { p in
+                    p.move(to: CGPoint(x: 8, y: 2.5)); p.addLine(to: CGPoint(x: 8, y: 10.5))
+                    p.move(to: CGPoint(x: 4.5, y: 7)); p.addLine(to: CGPoint(x: 8, y: 10.5)); p.addLine(to: CGPoint(x: 11.5, y: 7))
+                    p.move(to: CGPoint(x: 3, y: 13.5)); p.addLine(to: CGPoint(x: 13, y: 13.5))
+                }, with: ink, style: line)
+            }
+        }
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The design's segmented control: a hairline outline, each choice as wide as
+/// its word, the chosen one filled graphite.
+struct Segments<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    @Environment(\.humTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.0) { value, title in
+                let on = value == selection
+                Button { selection = value } label: {
+                    Text(title)
+                        .font(.system(size: 12))
+                        .foregroundStyle(on ? Color.white : Color.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(on ? theme.on : .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(2)
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(theme.strong, lineWidth: 0.5))
+        .fixedSize()
+    }
+}

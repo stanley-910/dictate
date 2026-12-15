@@ -1,0 +1,725 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// Menu bar › Settings…: one window for everything in the config file a
+/// person would change, in the system's grouped-form style. While it is
+/// open Hum shows in the Dock (with the icon Appearance picks), as a normal
+/// app with a window does.
+final class SettingsWindow: NSObject, NSWindowDelegate {
+    let model: SettingsModel
+    private var window: NSWindow?
+
+    init(actions: SettingsModel.Actions) {
+        model = SettingsModel(actions: actions)
+    }
+
+    func show(_ page: SettingsModel.Page? = nil) {
+        model.reload()
+        if let page { model.page = page }
+        if window == nil { build() }
+        applyAppearance()
+        NSApp.setActivationPolicy(.regular)
+        applyIcon()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    var isOpen: Bool { window?.isVisible == true }
+
+    /// The config file changed: show it, and follow a new theme or icon.
+    func configChanged() {
+        guard window != nil else { return }
+        model.reload()
+        applyAppearance()
+        if isOpen { applyIcon() }
+    }
+
+    private func build() {
+        let host = NSHostingController(rootView: SettingsView(model: model))
+        let w = NSWindow(contentViewController: host)
+        w.title = "Hum Settings"
+        w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        w.toolbarStyle = .unified
+        w.isReleasedWhenClosed = false
+        w.setContentSize(NSSize(width: 820, height: 620))
+        w.minSize = NSSize(width: 700, height: 460)
+        w.center()
+        w.setFrameAutosaveName("HumSettings")
+        w.delegate = self
+        window = w
+        // The Dock icon follows the system's light and dark when Appearance says to.
+        // A theme or icon picked here applies at once, not at the daemon's next reload.
+        configObservation = model.$config.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.applyAppearance()
+            if self?.isOpen == true { self?.applyIcon() }
+        }
+        appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async { if self?.isOpen == true { self?.applyIcon() } }
+        }
+    }
+    private var appearanceObservation: NSKeyValueObservation?
+    private var configObservation: AnyCancellable?
+
+    private func applyAppearance() {
+        window?.appearance = switch model.config.appearance {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+
+    /// The Dock icon: paper or night, or whichever matches the window's look.
+    private func applyIcon() {
+        let night: Bool = switch model.config.appIcon {
+        case .paper: false
+        case .night: true
+        case .system:
+            (window?.effectiveAppearance ?? NSApp.effectiveAppearance).bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        }
+        let name = night ? "AppIconNight" : "AppIcon"
+        NSApp.applicationIconImage = Bundle.main.image(forResource: name) ?? NSApp.applicationIconImage
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        model.actions.suspendHotkeys(false)
+        // Back to a menu bar app: no Dock icon.
+        NSApp.setActivationPolicy(.accessory)
+    }
+}
+
+// MARK: Layout
+
+struct SettingsView: View {
+    @ObservedObject var model: SettingsModel
+    @Environment(\.humTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Sidebar(model: model)
+                .frame(width: 210)
+                .background(theme.sidebar)
+            Rectangle().fill(theme.border).frame(width: 0.5)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(model.page.title)
+                    .font(.system(size: 20, weight: .semibold))
+                    .padding(.horizontal, 28)
+                    .padding(.top, 36)
+                if let problem = model.problem {
+                    Text(problem).font(.callout).foregroundStyle(.red).padding(.horizontal, 28).padding(.top, 6)
+                }
+                Group {
+                    switch model.page {
+                    case .general: GeneralPage(model: model)
+                    case .appearance: AppearancePage(model: model)
+                    case .shortcuts: ShortcutsPage(model: model)
+                    case .transcription: TranscriptionPage(model: model)
+                    case .dictionary: DictionaryPage(model: model)
+                    case .recordings: RecordingsPage(model: model)
+                    case .updates: UpdatesPage(model: model)
+                    }
+                }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.window)
+        }
+        .toggleStyle(FlipToggleStyle())
+        .tint(theme.on)
+        .ignoresSafeArea()
+    }
+}
+
+/// The design's sidebar: its own line icons, and a grey wash for the page you are on.
+struct Sidebar: View {
+    @ObservedObject var model: SettingsModel
+    @Environment(\.humTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(SettingsModel.Page.allCases) { page in
+                Button { model.page = page } label: {
+                    HStack(spacing: 9) {
+                        PageIcon(page: page)
+                        Text(page.title)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.system(size: 13))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(model.page == page ? theme.selected : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .accessibilityAddTraits(model.page == page ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+            SidebarFooter().padding(.horizontal, -10).padding(.bottom, -14)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 44)
+        .padding(.bottom, 14)
+    }
+}
+
+/// The name links to the source, the version beside it, and the bird.
+struct SidebarFooter: View {
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Link("Hum", destination: URL(string: "https://github.com/\(Update.repo)")!)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .help("Source code on GitHub")
+                    Text(Update.currentVersion?.description ?? Update.current)
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+                Text("© 2026 Stanley Wang").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+            }
+            Spacer(minLength: 0)
+            Image(nsImage: MenuBarIcon.bird)
+                .renderingMode(.template)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(height: 24)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+/// A row title with a line of explanation under it.
+struct Described: View {
+    let title: String
+    let detail: String
+    init(_ title: String, _ detail: String) { self.title = title; self.detail = detail }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+// MARK: General
+
+struct GeneralPage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section("Microphone") {
+                Picker("Input", selection: Binding(get: { model.actions.selectedMicrophone() ?? "" },
+                                                   set: { model.actions.pickMicrophone($0.isEmpty ? nil : $0); model.objectWillChange.send() })) {
+                    Text("System Default").tag("")
+                    Divider()
+                    ForEach(model.devices, id: \.uid) { Text($0.name).tag($0.uid) }
+                }
+                Toggle(isOn: model.toggle(\.preferBuiltInMic, "preferBuiltInMic")) {
+                    Described("Prefer the built-in microphone", "Keeps Bluetooth headphones in high-quality playback mode.")
+                }
+            }
+            Section("Sound") {
+                Toggle("Play sounds", isOn: model.toggle(\.sounds, "sounds"))
+                Toggle("Mute speakers while recording", isOn: model.toggle(\.muteSpeakersWhileRecording, "muteSpeakersWhileRecording"))
+            }
+            Section("Pill") {
+                Toggle("Show the pill while recording", isOn: model.toggle(\.indicator, "indicator"))
+                Picker(selection: model.binding(\.indicatorPosition) { model.set("indicatorPosition", $0.rawValue) }) {
+                    Text("Bottom").tag(Config.IndicatorPosition.bottom)
+                    Text("Top").tag(Config.IndicatorPosition.top)
+                    Text("Top Left").tag(Config.IndicatorPosition.topLeft)
+                    Text("Top Right").tag(Config.IndicatorPosition.topRight)
+                    Text("Bottom Left").tag(Config.IndicatorPosition.bottomLeft)
+                    Text("Bottom Right").tag(Config.IndicatorPosition.bottomRight)
+                } label: {
+                    Described("Position", "Or drag the pill anywhere; it stays where you leave it.")
+                }
+            }
+            Section("Advanced") {
+                LabeledContent("Config file") {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Config.path.resolvingSymlinksInPath()]) }
+                    Button("Open") { NSWorkspace.shared.open(Config.path.resolvingSymlinksInPath()) }
+                }
+            }
+        }
+        .onAppear { model.devices = AudioDevices.inputDevices() }
+    }
+}
+
+// MARK: Appearance
+
+struct AppearancePage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        let look = model.look
+        Form {
+            Section("Theme") {
+                LabeledContent("Appearance") {
+                    Segments(selection: model.binding(\.appearance) { model.set("appearance", $0.rawValue) },
+                             options: [(.system, "System"), (.light, "Light"), (.dark, "Dark")])
+                }
+                Picker(selection: model.binding(\.appIcon) { model.set("appIcon", $0.rawValue) }) {
+                    Text("Match Appearance").tag(Config.AppIconChoice.system)
+                    Text("Paper").tag(Config.AppIconChoice.paper)
+                    Text("Night").tag(Config.AppIconChoice.night)
+                } label: {
+                    Described("App icon", "Shown in the Dock while Settings is open.")
+                }
+            }
+            Section {
+                VStack(spacing: 10) {
+                    PillPreview(look: look, state: model.previewState)
+                        .frame(height: 96)
+                        .help("Hover to play")
+                    Segments(selection: $model.previewState, options: PillPreview.State.allCases.map { ($0, $0.title) })
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+                .listRowBackground(Color.primary.opacity(0.03))
+                LabeledContent("Waveform") {
+                    Segments(selection: model.binding(\.pillWave) { model.set("pillWave", $0.rawValue) },
+                             options: PillLook.Wave.allCases.map { ($0, $0.title) })
+                }
+                LabeledContent("Corners") {
+                    Segments(selection: model.binding(\.pillCorners) { model.set("pillCorners", $0.rawValue) },
+                             options: PillLook.Corners.allCases.map { ($0, $0.title) })
+                }
+                Toggle(isOn: model.toggle(\.pillTransparent, "pillTransparent")) {
+                    Described("Transparency", "Lets what is behind the pill show through.")
+                }
+                if look.transparent {
+                    LabeledContent("Amount") {
+                        HStack {
+                            Slider(value: Binding(get: { look.transparency }, set: { model.dragTransparency($0) }),
+                                   in: PillLook.transparencyRange,
+                                   onEditingChanged: { editing in if !editing { model.commitTransparency() } })
+                            Text("\(Int(look.transparency))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 38, alignment: .trailing)
+                        }
+                    }
+                }
+            } header: {
+                Text("Pill")
+            }
+            Section {
+                PillColorWell(title: "Background", color: look.colors.color(\.background)) { model.setColor(\.background, $0) }
+                PillColorWell(title: "Waveform", color: look.colors.color(\.waveform)) { model.setColor(\.waveform, $0) }
+                PillColorWell(title: "Recording light", color: look.colors.color(\.recording)) { model.setColor(\.recording, $0) }
+                PillColorWell(title: "Transcribing light", color: look.colors.color(\.transcribing)) { model.setColor(\.transcribing, $0) }
+                PillColorWell(title: "Copied light", color: look.colors.color(\.copied)) { model.setColor(\.copied, $0) }
+                PillColorWell(title: "Cancel armed", color: look.colors.color(\.cancelArmed)) { model.setColor(\.cancelArmed, $0) }
+                PillColorWell(title: "Send armed", color: look.colors.color(\.sendArmed)) { model.setColor(\.sendArmed, $0) }
+            } header: {
+                HStack {
+                    Text("Colours")
+                    Spacer()
+                    Button("Reset to Default") { model.resetColors() }
+                        .controlSize(.small)
+                        .disabled(look.colors == PillLook.Colors())
+                }
+            }
+        }
+    }
+}
+
+// MARK: Shortcuts
+
+struct ShortcutsPage: View {
+    @ObservedObject var model: SettingsModel
+
+    private func modifierPicker(_ title: String, _ detail: String, _ delivery: Config.Delivery) -> some View {
+        Picker(selection: Binding(get: { model.modifier(for: delivery) ?? "" },
+                                  set: { model.setModifier($0.isEmpty ? nil : $0, for: delivery) })) {
+            Text("None").tag("")
+            Text("⌃ Control").tag("control")
+            Text("⌥ Option").tag("option")
+            Text("⌘ Command").tag("command")
+            Text("⇧ Shift").tag("shift")
+        } label: {
+            Described(title, detail)
+        }
+    }
+
+    var body: some View {
+        let c = model.config
+        Form {
+            Section {
+                LabeledContent {
+                    ShortcutField(spec: c.hotkey, onChange: { if let s = $0 { model.set("hotkey", s) } },
+                                  onRecording: model.actions.suspendHotkeys)
+                } label: {
+                    Described("Start Hum", "A combo, or a modifier on its own like Right ⌘ or fn. Press it again to stop and paste.")
+                }
+                Picker(selection: model.binding(\.mode) { model.set("mode", $0.rawValue) }) {
+                    Text("Press to start and stop").tag(Config.Mode.toggle)
+                    Text("Hold to talk").tag(Config.Mode.hold)
+                } label: {
+                    Described("Start Hum works as", c.mode == .toggle
+                              ? "Holding it past \(String(format: "%.1f", c.holdToTalkAfterSeconds)) s still talks until you let go."
+                              : "Talk while you hold it; letting go pastes.")
+                }
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        ShortcutField(spec: c.holdHotkey, placeholder: "Same as Start Hum",
+                                      onChange: { model.set("holdHotkey", $0) }, onRecording: model.actions.suspendHotkeys)
+                        if c.holdHotkey != nil {
+                            Button { model.set("holdHotkey", nil as String?) } label: { Image(systemName: "xmark.circle.fill") }
+                                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Use Start Hum's key")
+                        }
+                    }
+                } label: {
+                    Described("Push to talk", "Its own key: hold to talk, let go to paste.")
+                }
+            }
+            Section("While you transcribe") {
+                modifierPicker("Send", "Hold as it stops: pastes, then presses Return.", .send)
+                modifierPicker("Copy only", "Hold as it stops: copies instead of pasting.", .copy)
+            }
+            Section("Cancel") {
+                Toggle(isOn: model.toggle(\.doubleTapControlCancels, "doubleTapControlCancels")) {
+                    Described("Control twice cancels", "Two quick taps of one Control key throw the recording away.")
+                }
+                LabeledContent {
+                    Text("esc  esc").font(.system(.body, design: .rounded)).foregroundStyle(.secondary)
+                } label: {
+                    Described("Escape twice cancels", "Twice, so a stray Escape never costs you a recording.")
+                }
+            }
+            Section {
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        ShortcutField(spec: c.pasteLastHotkey, onChange: { model.set("pasteLastHotkey", $0) },
+                                      onRecording: model.actions.suspendHotkeys)
+                        if c.pasteLastHotkey != nil {
+                            Button { model.set("pasteLastHotkey", nil as String?) } label: { Image(systemName: "xmark.circle.fill") }
+                                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Clear")
+                        }
+                    }
+                } label: {
+                    Described("Paste last transcript", "For when a paste lands in the wrong place. Never sends.")
+                }
+            }
+        }
+    }
+}
+
+// MARK: Transcription
+
+struct TranscriptionPage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        let c = model.config
+        let models = model.models
+        Form {
+            Section("Model") {
+                if models.isEmpty {
+                    Text("No model downloaded. Run hum setup in Terminal.").foregroundStyle(.secondary)
+                }
+                ForEach(models) { m in
+                    let current = m.url.standardizedFileURL == model.currentModel
+                    HStack {
+                        Button { model.pickModel(m) } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: current ? "largecircle.fill.circle" : "circle")
+                                    .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                                Text(m.name).fontWeight(current ? .semibold : .regular)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Spacer()
+                        if !current {
+                            Button { model.confirmRemove = m } label: { Image(systemName: "trash") }
+                                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Move to Trash")
+                        }
+                    }
+                    if current && m.takesStyle {
+                        Picker(selection: model.binding(\.transcriptStyle) { model.set("transcriptStyle", $0.rawValue) }) {
+                            Text("Model default").tag(Config.TranscriptStyleName.default)
+                            Text("Remove").tag(Config.TranscriptStyleName.clean)
+                            Text("Keep").tag(Config.TranscriptStyleName.verbatim)
+                        } label: {
+                            Described("Fillers", "\u{201C}um\u{201D}, \u{201C}uh\u{201D} and the like.")
+                        }
+                        .padding(.leading, 24)
+                    }
+                }
+            }
+            Section("Text formatting") {
+                LabeledContent("Casing") {
+                    Segments(selection: Binding(get: { model.casing }, set: { model.setCasing($0) }),
+                             options: [(.model, "Model default"), (.sentence, "Sentence case"), (.lower, "lowercase")])
+                }
+                Toggle("End with a period", isOn: Binding(get: { model.endPeriod }, set: { model.setEndPeriod($0) }))
+                Toggle("Oxford comma", isOn: model.toggle(\.oxfordComma, "oxfordComma"))
+                Toggle(isOn: model.toggle(\.codeNotation, "codeNotation")) {
+                    Described("Code notation", "\u{201C}snake case user id\u{201D} becomes user_id.")
+                }
+                Toggle(isOn: model.toggle(\.units, "units")) {
+                    Described("Units and numbers", "\u{201C}5 megabytes\u{201D} becomes 5 MB.")
+                }
+                Toggle(isOn: model.toggle(\.quotes, "quotes")) {
+                    Described("Quotes", "\u{201C}quote hi unquote\u{201D} becomes \u{201C}hi\u{201D}.")
+                }
+            }
+            Section("Clipboard") {
+                Toggle(isOn: model.toggle(\.restoreClipboard, "restoreClipboard")) {
+                    Described("Put the clipboard back", "Brings back what you had copied. Wait longer so a clipboard manager keeps the transcript.")
+                }
+                if c.restoreClipboard {
+                    Picker("Wait before restoring", selection: model.binding(\.restoreClipboardAfterSeconds) { model.set("restoreClipboardAfterSeconds", $0) }) {
+                        ForEach(Array(Set([0.25, 1, 3, 10, c.restoreClipboardAfterSeconds])).sorted(), id: \.self) { s in
+                            Text(s < 1 ? String(format: "%.2g s", s) : String(format: "%g s", s)).tag(s)
+                        }
+                    }
+                }
+            }
+        }
+        .alert(item: $model.confirmRemove) { m in
+            Alert(title: Text("Move \(m.name) to the Trash?"),
+                  message: Text("You can put it back from the Trash, or download it again with hum setup."),
+                  primaryButton: .destructive(Text("Move to Trash")) {
+                      NSWorkspace.shared.recycle([m.url]) { _, _ in DispatchQueue.main.async { model.reload() } }
+                  },
+                  secondaryButton: .cancel())
+        }
+    }
+}
+
+// MARK: Dictionary
+
+struct DictionaryPage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        let c = model.config
+        Form {
+            Section("Words") {
+                if c.dictionary.isEmpty {
+                    Text("Names and terms Hum should spell your way.").foregroundStyle(.secondary)
+                } else {
+                    FlowLayout(spacing: 6) {
+                        ForEach(c.dictionary, id: \.self) { w in
+                            HStack(spacing: 4) {
+                                Text(w)
+                                Button { model.removeWord(w) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                                    .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove \(w)")
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Capsule().fill(Color.secondary.opacity(0.12)))
+                        }
+                    }
+                }
+                HStack {
+                    TextField("New word", text: $model.newWord, prompt: Text("Add a word"))
+                        .onSubmit { model.addWord(model.newWord); model.newWord = "" }
+                    Button("Add") { model.addWord(model.newWord); model.newWord = "" }.disabled(model.newWord.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                LabeledContent {
+                    HStack {
+                        Text("Loose").font(.caption).foregroundStyle(.secondary)
+                        Slider(value: Binding(get: { model.thresholdDraft ?? c.dictionaryThreshold }, set: { model.thresholdDraft = $0 }), in: 0.5...1,
+                               onEditingChanged: { editing in
+                                   if !editing, let t = model.thresholdDraft { model.set("dictionaryThreshold", (t * 100).rounded() / 100); model.thresholdDraft = nil }
+                               })
+                        Text("Exact").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: 260)
+                } label: {
+                    Described("Match close spellings", "Loose catches more, like \u{201C}kubernetis\u{201D}, but may change a word you meant.")
+                }
+            }
+            Section("Replacements") {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Recognizes").font(.caption).foregroundStyle(.secondary)
+                        Text("Replace with").font(.caption).foregroundStyle(.secondary)
+                        Color.clear.frame(width: 16, height: 1)
+                    }
+                    ForEach(Array(c.replacements.enumerated()), id: \.offset) { i, r in
+                        GridRow {
+                            Text(r.from)
+                            Text(r.to.isEmpty ? "(nothing)" : r.to).foregroundStyle(r.to.isEmpty ? .secondary : .primary)
+                            Button { model.removeReplacement(at: i) } label: { Image(systemName: "trash") }
+                                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
+                        }
+                    }
+                    GridRow {
+                        TextField("Recognizes", text: $model.replaceFrom, prompt: Text("Recognizes…")).labelsHidden()
+                        TextField("Replace with", text: $model.replaceTo, prompt: Text("Replace with…")).labelsHidden()
+                            .onSubmit { model.addReplacement(from: model.replaceFrom, to: model.replaceTo); model.replaceFrom = ""; model.replaceTo = "" }
+                        Button { model.addReplacement(from: model.replaceFrom, to: model.replaceTo); model.replaceFrom = ""; model.replaceTo = "" } label: { Image(systemName: "plus") }
+                            .buttonStyle(.borderless).disabled(model.replaceFrom.trimmingCharacters(in: .whitespaces).isEmpty).help("Add")
+                    }
+                }
+            }
+            Section {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Say").font(.caption).foregroundStyle(.secondary)
+                        Text("Get").font(.caption).foregroundStyle(.secondary)
+                        Color.clear.frame(width: 16, height: 1)
+                    }
+                    ForEach(model.cheatSheet, id: \.self) { p in
+                        GridRow {
+                            Text(p).foregroundStyle(.secondary)
+                            Text(model.result(p)).textSelection(.enabled)
+                            Button { model.removePhrase(p) } label: { Image(systemName: "trash") }
+                                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
+                        }
+                    }
+                    GridRow {
+                        TextField("Phrase", text: $model.newPhrase, prompt: Text("Add a phrase…")).labelsHidden()
+                            .onSubmit { model.addPhrase(model.newPhrase); model.newPhrase = "" }
+                        Text(model.newPhrase.isEmpty ? "" : model.result(model.newPhrase)).foregroundStyle(.secondary)
+                        Button { model.addPhrase(model.newPhrase); model.newPhrase = "" } label: { Image(systemName: "plus") }
+                            .buttonStyle(.borderless).disabled(model.newPhrase.trimmingCharacters(in: .whitespaces).isEmpty).help("Add")
+                    }
+                }
+            } header: {
+                Text("Cheat sheet")
+            } footer: {
+                Text("What you can say. The right side follows your current settings.").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Lays chips out in rows, wrapping to the width.
+struct FlowLayout: SwiftUI.Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 400
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > width { x = 0; y += row + spacing; row = 0 }
+            x += s.width + spacing
+            row = max(row, s.height)
+        }
+        return CGSize(width: width, height: y + row)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + s.width > bounds.maxX { x = bounds.minX; y += row + spacing; row = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            row = max(row, s.height)
+        }
+    }
+}
+
+// MARK: Recordings
+
+struct RecordingsPage: View {
+    @ObservedObject var model: SettingsModel
+
+    private static let time: DateFormatter = {
+        let f = DateFormatter()
+        f.doesRelativeDateFormatting = true
+        f.dateStyle = .short
+        f.timeStyle = .short
+        return f
+    }()
+
+    var body: some View {
+        let c = model.config
+        Form {
+            Section("Keep") {
+                Picker("Recordings to keep", selection: model.binding(\.keepRecordings) { model.set("keepRecordings", Double($0)) }) {
+                    ForEach(Array(Set([0, 5, 20, c.keepRecordings])).sorted(), id: \.self) { n in
+                        Text(n == 0 ? "None" : "Last \(n)").tag(n)
+                    }
+                }
+                Toggle(isOn: model.toggle(\.history, "history")) {
+                    Described("Keep transcript history", "Stays on this Mac.")
+                }
+            }
+            Section {
+                if model.takes.isEmpty {
+                    Text("No recordings kept.").foregroundStyle(.secondary)
+                }
+                ForEach(model.takes, id: \.id) { take in
+                    let length = Int(take.seconds.rounded())
+                    HStack(spacing: 12) {
+                        Text(take.date.map(RecordingsPage.time.string(from:)) ?? take.id)
+                            .foregroundStyle(.secondary).frame(width: 120, alignment: .leading)
+                        Text("\(length / 60):\(String(format: "%02d", length % 60))").monospacedDigit().foregroundStyle(.secondary)
+                        Text(take.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").lineLimit(1).truncationMode(.tail)
+                        Spacer()
+                        Button { if let t = take.text { Paster.copy(t) } } label: { Image(systemName: "doc.on.doc") }
+                            .buttonStyle(.borderless).help("Copy").disabled(take.text?.isEmpty ?? true)
+                        Button { model.actions.retranscribe(take) } label: { Image(systemName: "arrow.clockwise") }
+                            .buttonStyle(.borderless).help("Transcribe Again")
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("Recent")
+                    Spacer()
+                    Button("Show in Finder") { NSWorkspace.shared.open(Recovery.recordings) }.controlSize(.small)
+                    Button("Open Recordings…") { model.actions.openRecordings() }.controlSize(.small)
+                }
+            }
+        }
+        .onAppear { model.takes = Recovery.recent() }
+    }
+}
+
+// MARK: Updates
+
+struct UpdatesPage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        let available = model.actions.updateAvailable()
+        Form {
+            Section {
+                LabeledContent {
+                    if let available {
+                        Button("Update to \(available.version)…") { Update.openTerminal() }
+                    } else {
+                        Button(model.checking ? "Checking…" : "Check Now") { check() }.disabled(model.checking || !model.config.checkForUpdates)
+                    }
+                } label: {
+                    Described("Hum \(Update.currentVersion?.description ?? Update.current)",
+                              available.map { "\($0.version) is out." } ?? (model.updateStatus.isEmpty ? "Checks once a day." : model.updateStatus))
+                }
+                Toggle(isOn: model.toggle(\.checkForUpdates, "checkForUpdates")) {
+                    Described("Check for updates automatically", "Once a day, one request to GitHub for the latest release number. Nothing else is sent.")
+                }
+            }
+            Section {
+                Link("All Release Notes", destination: URL(string: "https://github.com/\(Update.repo)/releases")!)
+            }
+        }
+    }
+
+    private func check() {
+        model.checking = true
+        model.actions.checkForUpdates { release in
+            model.checking = false
+            if let release, Update.isNewer(release, than: Update.currentVersion) {
+                model.updateStatus = "\(release.version) is out."
+            } else if release != nil {
+                model.updateStatus = "Up to date."
+            } else {
+                model.updateStatus = "Could not reach GitHub."
+            }
+        }
+    }
+}

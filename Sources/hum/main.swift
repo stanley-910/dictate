@@ -103,6 +103,16 @@ case "update":
 case "uninstall":
     Setup.runScript("uninstall.sh", Array(args.dropFirst()))
 
+case "settings":
+    // hum settings [PAGE]: the running app opens its Settings window.
+    let page = args.count > 1 ? args[1].lowercased() : ""
+    if !page.isEmpty, SettingsModel.Page(rawValue: page) == nil {
+        fail("no such page: \(page) (" + SettingsModel.Page.allCases.map(\.rawValue).joined(separator: ", ") + ")")
+    }
+    // The page rides in the name: macOS drops a distributed notification's object and userInfo.
+    DistributedNotificationCenter.default().postNotificationName(HumApp.showSettings(page.isEmpty ? nil : page), object: nil,
+                                                                 userInfo: nil, deliverImmediately: true)
+
 case "version":
     print("hum \(Update.current), transcribe.cpp \(Transcribe.version())")
 
@@ -122,6 +132,7 @@ case "help", "-h", "--help":
             [--check]       only say whether there is a newer release
     hum uninstall       remove hum, asking about models, settings and recordings
     hum doctor          check model, permissions, daemon and microphone
+    hum settings [PAGE] open Settings in the running app (general, appearance, …)
     hum model [PATH]    load a GGUF (default: the configured one) and say what it is
     hum config          print config path and effective config
     hum config set KEY VALUE

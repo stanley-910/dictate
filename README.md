@@ -197,6 +197,12 @@ recordings and history, the signing certificate and the downloaded source.
   Menu bar > Copy Last Transcript copies the text again; Transcribe Last
   Recording decodes the audio again and copies the result; Recent Recordings
   copies an older one's text (hold Option to decode it again). 0 keeps none.
+- Menu bar > Settings… (Cmd-, while the menu is open) opens a window for
+  everything in the config file: General, Appearance (theme, app icon, the
+  pill's waveform, corners, transparency and colours, with a preview that
+  plays on hover), Shortcuts, Transcription, Dictionary, Recordings and
+  Updates. Each control writes only its own key, so hand edits and keys it
+  does not show are kept.
 - Menu bar > Recordings… (Cmd-R while the menu is open) opens a window
   with the kept recordings. For the one picked it shows Original (the
   model's own words, from the history; "History off" or "Not in history"
@@ -566,6 +572,7 @@ hum listen             # record until you stop talking, print the text
 hum fix "neo vim"      # apply dictionary + replacements to text
 hum mics               # list input devices
 hum stats              # stop-key-to-paste times; exits 1 over latencyBudgetMs
+hum settings [page]    # open Settings in the running app (general, appearance, …)
 hum config             # config path and effective values
 hum config set hotkey option+space   # set one key (checked before it is written)
 hum model [file.gguf]  # load a model and say what it is and where it runs

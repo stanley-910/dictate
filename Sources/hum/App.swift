@@ -22,7 +22,23 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private let styleMenu = NSMenu(title: "Style")
     private let cheatMenu = NSMenu(title: "Cheat Sheet")
     private let recentMenu = NSMenu(title: "Recent Recordings")
-    private let dictionaryWindow = DictionaryWindow()
+    private lazy var settingsWindow = SettingsWindow(actions: SettingsModel.Actions(
+        pickMicrophone: { uid in
+            AudioDevices.selectedUID = uid
+            log("microphone: \(uid ?? "system default")")
+        },
+        suspendHotkeys: { [weak self] off in self?.hotkeysSuspended(off) },
+        retranscribe: { [weak self] take in self?.retranscribe(take) },
+        openRecordings: { [weak self] in self?.showRecordingsWindow() },
+        updateAvailable: { [weak self] in self?.updates.available },
+        checkForUpdates: { [weak self] done in
+            self?.updates.check(atLaunch: false) { release in
+                DispatchQueue.main.async {
+                    self?.refreshUpdateBadge()
+                    done(release)
+                }
+            }
+        }))
     /// Written on main; the tap's thread reads it too.
     private var recording = false {
         didSet { if !recording { controlTapGate.disarm() } }
@@ -164,7 +180,17 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         return nil
     }
 
+    /// `hum settings [PAGE]` asks the running app to open Settings, at that page.
+    static func showSettings(_ page: String?) -> Notification.Name {
+        Notification.Name("cc.stanleywang.hum.showSettings" + (page.map { "." + $0 } ?? ""))
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        for page in [nil] + SettingsModel.Page.allCases.map(Optional.some) {
+            DistributedNotificationCenter.default().addObserver(forName: Self.showSettings(page?.rawValue), object: nil, queue: .main) { [weak self] _ in
+                self?.settingsWindow.show(page)
+            }
+        }
         setupStatusItem()
         setupMainMenu()
         Recovery.migrate()
@@ -332,6 +358,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         controlTapsOn = Self.controlTapsAllowed(config, hotkeys: hotkeys)
         dictation.recorder.onLevel = config.indicator ? { [indicator] level, _ in indicator.push(level: level) } : nil
         indicator.look = PillLook(config)
+        settingsWindow.configChanged()
         if config.hotkey != old.hotkey || config.holdHotkey != old.holdHotkey || config.mode != old.mode
             || config.pasteLastHotkey != old.pasteLastHotkey {
             listener?.stop()
@@ -996,6 +1023,9 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         let dictItem = NSMenuItem(title: "Dictionary…", action: #selector(showDictionary), keyEquivalent: "d")
         dictItem.target = self
         menu.addItem(dictItem)
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
         menu.addItem(NSMenuItem.separator())
         let lastText = NSMenuItem(title: "Copy Last Transcript", action: #selector(copyLastTranscript), keyEquivalent: "")
         lastText.target = self
@@ -1120,8 +1150,22 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         }
     }
 
+    @objc private func showSettings() {
+        settingsWindow.show()
+    }
+
+    /// Recording a shortcut in Settings: the hotkeys stand down so pressing one records it.
+    private func hotkeysSuspended(_ off: Bool) {
+        if off {
+            listener?.stop()
+            listener = nil
+        } else if listener == nil {
+            startListening()
+        }
+    }
+
     @objc private func showDictionary() {
-        dictionaryWindow.show()
+        settingsWindow.show(.dictionary)
     }
 
     /// Recent recordings with their text, playback and Teach Hum.
