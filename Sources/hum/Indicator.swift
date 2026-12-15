@@ -1247,7 +1247,7 @@ final class WaveView: NSView {
             // reading older sound. A nearer trace hides what is behind it, by
             // clipping rather than painting over, so the glass stays clear.
             let pitch = (PillStyle.barWidth + PillStyle.barGap) / 2, layers = 5
-            let lift = half / 11, reach = 12 * lift
+            let lift = half / 11, reach = 9 * lift
             let fades: [CGFloat] = [1, 0.75, 0.55, 0.38, 0.23], widths: [CGFloat] = [1, 0.75, 0.7, 0.7, 0.65]
             let back = CGFloat(layers - 1) * 2
             guard let range = columns(pitch, inset: 0.5) else { return }
@@ -1255,14 +1255,14 @@ final class WaveView: NSView {
             cg.saveGState()
             cg.setLineJoin(.round)
             for k in 0..<layers {
-                let dx = CGFloat(k) * 2, base = mid + (-4.5 + CGFloat(k) * 1.5) * lift
+                let dx = CGFloat(k) * 2, base = mid + (-4.5 + CGFloat(k) * 2.25) * lift
                 var pts: [(CGPoint, CGFloat, CGFloat)] = []
                 for a in range {
                     let x = CGFloat(a) * pitch - shift
                     guard x + dx <= right - 0.5 else { continue }
                     let tp = taper(x)
-                    let older = level(x - CGFloat(k) * 2 * (PillStyle.barWidth + PillStyle.barGap))
-                    let p = CGPoint(x: x + dx, y: min(mid + half, base + reach * pow(older, 0.65) * tp))
+                    let older = level(x - CGFloat(k) * 3 * (PillStyle.barWidth + PillStyle.barGap))
+                    let p = CGPoint(x: x + dx, y: min(mid + half, base + reach * (1 - 0.1 * CGFloat(k)) * pow(older, 0.7) * tp))
                     let (mint, alpha) = ink((x + dx - start) / span, tp)
                     pts.append((p, mint, alpha * fades[k]))
                 }
