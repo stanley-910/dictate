@@ -712,3 +712,36 @@ extension PillLook {
         #expect(loud <= 32)
     }
 }
+
+@Suite struct MosaicTests {
+    static func stones(_ level: CGFloat) -> [WaveView.Stone] {
+        WaveView.mosaic(range: 0...40, shift: 0, mid: 18, half: 11, right: 400, level: { _ in level }, taper: { _ in 1 })
+    }
+
+    /// Off any grid: pieces of more than one width, stacks that start at
+    /// different heights, and nothing drawn past the pill's band.
+    @Test func stonesAreIrregular() {
+        let loud = Self.stones(0.8)
+        let widths = Set(loud.map { Int(($0.corners[1].x - $0.corners[0].x).rounded()) })
+        #expect(widths.count >= 2)
+        let bottoms = Set(loud.map { Int(($0.corners[0].y * 4).rounded()) })
+        #expect(bottoms.count > 10)
+        #expect(loud.allSatisfy { $0.corners.allSatisfy { $0.y >= 18 - 11 - 0.5 && $0.y <= 18 + 11 + 0.5 } })
+    }
+
+    /// Silence leaves one dim stone a piece; speech stacks more, the louder the more.
+    @Test func louderStacksMore() {
+        let quiet = Self.stones(0), middle = Self.stones(0.4), loud = Self.stones(0.9)
+        #expect(quiet.allSatisfy { $0.shade == 0.3 })
+        #expect(quiet.count < middle.count && middle.count < loud.count)
+    }
+
+    /// The same column lays the same stones wherever the strip starts, so
+    /// they travel with the wave instead of reshuffling.
+    @Test func stonesHoldAsTheyScroll() {
+        let a = WaveView.mosaic(range: 0...30, shift: 0, mid: 18, half: 11, right: 400, level: { _ in 0.7 }, taper: { _ in 1 })
+        let b = WaveView.mosaic(range: 5...30, shift: 0, mid: 18, half: 11, right: 400, level: { _ in 0.7 }, taper: { _ in 1 })
+        let tail = { (s: [WaveView.Stone]) in s.filter { $0.x > 60 }.map { $0.corners } }
+        #expect(tail(a) == tail(b))
+    }
+}

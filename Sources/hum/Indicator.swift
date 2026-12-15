@@ -1031,7 +1031,10 @@ final class WaveView: NSView {
     /// time they cost far less than one path of hundreds of subpaths.
     private struct Batch {
         let color: NSColor, send: NSColor
-        struct Group { let color: NSColor; var ovals: [CGRect] = []; var rects: [CGRect] = []; var segments: [CGPoint] = [] }
+        struct Group {
+            let color: NSColor
+            var ovals: [CGRect] = [], rects: [CGRect] = [], segments: [CGPoint] = [], polygons: [[CGPoint]] = []
+        }
         var groups: [Int: Group] = [:]
 
         private mutating func key(_ mint: CGFloat, _ alpha: CGFloat) -> Int {
@@ -1045,6 +1048,7 @@ final class WaveView: NSView {
         }
         mutating func oval(_ r: CGRect, mint: CGFloat, alpha: CGFloat) { groups[key(mint, alpha)]!.ovals.append(r) }
         mutating func rect(_ r: CGRect, mint: CGFloat, alpha: CGFloat) { groups[key(mint, alpha)]!.rects.append(r) }
+        mutating func polygon(_ p: [CGPoint], mint: CGFloat, alpha: CGFloat) { groups[key(mint, alpha)]!.polygons.append(p) }
         mutating func segment(_ a: CGPoint, _ b: CGPoint, mint: CGFloat, alpha: CGFloat) {
             let k = key(mint, alpha)
             groups[k]!.segments.append(a)
@@ -1060,6 +1064,10 @@ final class WaveView: NSView {
                 for r in g.ovals { cg.fillEllipse(in: r) }
                 if !g.rects.isEmpty { cg.fill(g.rects) }
                 if !g.segments.isEmpty { cg.strokeLineSegments(between: g.segments) }
+                if !g.polygons.isEmpty {
+                    for p in g.polygons { cg.addLines(between: p); cg.closePath() }
+                    cg.fillPath()
+                }
             }
         }
     }
@@ -1072,6 +1080,64 @@ final class WaveView: NSView {
         let thresholds: [CGFloat] = [0.12, 0.35, 0.65]
         let t = thresholds[min(thresholds.count - 1, (row - 1) * 3 / max(1, rows))]
         return min(1, max(0, (e - t) / 0.08 + 0.5))
+    }
+
+    /// One Mosaic stone: its four corners, the x its colour is taken at,
+    /// and its shade.
+    struct Stone { let corners: [CGPoint]; let x: CGFloat; let shade: CGFloat }
+
+    /// Mosaic's stones for the scroll columns in `range`: irregular, off any
+    /// grid. A piece is one scroll step wide or two, its stack starts up to
+    /// half a stone off the centre, each stone has its own height, and its
+    /// corners lean. All of it is fixed by the column's number, so a stone
+    /// travels with its syllable. A sharp rise knocks the outer stone out.
+    static func mosaic(range: ClosedRange<Int>?, shift: CGFloat, mid: CGFloat, half: CGFloat, right: CGFloat,
+                       level: (CGFloat) -> CGFloat, taper: (CGFloat) -> CGFloat) -> [Stone] {
+        guard let range else { return [] }
+        let step = PillStyle.barWidth + PillStyle.barGap, gap: CGFloat = 0.8
+        let unit = min(3.4, (half - 1) / 3)
+        func joins(_ a: Int) -> Bool { noise(a, 1) < 0.35 && !(noise(a - 1, 1) < 0.35) }
+        var stones: [Stone] = []
+        for a in range where !joins(a - 1) {
+            let wide = joins(a) && a < range.upperBound
+            let x0 = CGFloat(a) * step - shift - PillStyle.barWidth / 2
+            let x1 = min(right, x0 + (wide ? 2 * step : step) - gap)
+            guard x1 - x0 > 1.2 else { continue }
+            let cx = (x0 + x1) / 2
+            let e = max(level(x0 + 1) * taper(x0 + 1), level(x1 - 1) * taper(x1 - 1))
+            let reach = e * (half - 0.4)
+            let onset = level(x1) - level(x1 - step) > 0.22
+            // The stack's centre, up to half a stone off the pill's.
+            let c0 = mid + (noise(a, 2) - 0.5) * unit * 0.9
+            func lean(_ k: Int) -> CGFloat { (noise(a, 50 + k) - 0.5) * 0.9 }
+            func add(_ lo: CGFloat, _ hi: CGFloat, _ k: Int, shade: CGFloat) {
+                let lo = max(mid - half, lo), hi = min(mid + half, hi)
+                guard hi - lo > 0.6 else { return }
+                let corners = [CGPoint(x: x0 + lean(k) * 0.4, y: lo + lean(k + 7) * 0.5),
+                               CGPoint(x: x1 + lean(k + 1) * 0.4, y: lo + lean(k + 8) * 0.5),
+                               CGPoint(x: x1 + lean(k + 2) * 0.4, y: hi + lean(k + 9) * 0.5),
+                               CGPoint(x: x0 + lean(k + 3) * 0.4, y: hi + lean(k + 10) * 0.5)]
+                stones.append(Stone(corners: corners, x: cx, shade: shade))
+            }
+            // The centre stone, always there: dim in silence.
+            let h0 = unit * (0.7 + 0.5 * noise(a, 3))
+            add(c0 - h0 / 2 + gap / 2, c0 + h0 / 2 - gap / 2, 0, shade: e < 0.08 ? 0.3 : 0.6 + 0.4 * noise(a, 4))
+            for dir in [CGFloat(1), -1] {
+                var edge = c0 + dir * h0 / 2
+                for k in 1...4 {
+                    let h = unit * (0.6 + 0.8 * noise(a, (dir > 0 ? 10 : 30) + k))
+                    let inner = abs(edge - mid)
+                    // A stone shows once the level reaches past its middle.
+                    guard inner + h / 2 <= reach + 0.3 else { break }
+                    let outer = inner + h + gap >= reach - unit * 0.4
+                    let pop: CGFloat = onset && outer ? 1.2 : 0
+                    let a0 = edge + dir * (gap / 2 + pop), a1 = edge + dir * (h - gap / 2 + pop)
+                    add(min(a0, a1), max(a0, a1), k * (dir > 0 ? 1 : 20), shade: 0.55 + 0.45 * noise(a, 70 + k * Int(dir)))
+                    edge += dir * h
+                }
+            }
+        }
+        return stones
     }
 
     static let halftonePitch = (PillStyle.barWidth + PillStyle.barGap) / 3
@@ -1289,41 +1355,10 @@ final class WaveView: NSView {
             }
             cg.restoreGState()
         case .mosaic:
-            // Tiles in seven rows, one column to a scroll step. Which tiles a
-            // column has, and which join into longer or taller pieces, is fixed
-            // by the column's number: a piece travels with its syllable.
-            let step = PillStyle.barWidth + PillStyle.barGap
-            let rowPitch = min(3, (half - 1.2) / 3), tileW: CGFloat = 3.7, tileH = rowPitch * 0.8
-            guard let range = columns(step, inset: 1.9) else { return }
-            func column(_ a: Int) -> (x: CGFloat, reach: CGFloat) {
-                let x = CGFloat(a) * step - shift
-                return (x, level(x) * taper(x) * 3.6)
-            }
-            func tile(_ a: Int, _ r: Int) -> Bool {
-                r == 0 || (CGFloat(abs(r)) <= column(a).reach + 0.15 && WaveView.noise(a &* 7 &+ r, 11) > 0.15)
-            }
-            var taken = Set<Int>()
-            func key(_ a: Int, _ r: Int) -> Int { a &* 8 &+ r &+ 4 }
-            for a in range {
-                let (x, reach) = column(a)
-                guard x <= right - tileW else { continue }
-                let tp = taper(x), (mint, alpha) = ink((x - start) / span, tp)
-                // A sharp rise knocks an outer piece one row further out.
-                let onset = level(x) - level(x - step) > 0.22
-                for r in -3...3 where !taken.contains(key(a, r)) && tile(a, r) {
-                    var w = tileW, h = tileH, row = r
-                    if r != 0, WaveView.noise(a, r + 20) < 0.28, tile(a + 1, r), x + step + tileW <= right {
-                        w = step + tileW
-                        taken.insert(key(a + 1, r))
-                    } else if r != 0, r < 3, WaveView.noise(a, r + 40) < 0.1, tile(a, r + 1) {
-                        h = rowPitch + tileH
-                        taken.insert(key(a, r + 1))
-                    }
-                    if onset, r != 0, abs(r) < 3, abs(r) == Int(reach), WaveView.noise(a, r + 60) < 0.5 { row = r + r.signum() }
-                    let shade = r == 0 && reach < 0.5 ? 0.3 : 0.6 + 0.4 * WaveView.noise(a, r + 80)
-                    let y = mid + CGFloat(row) * rowPitch - tileH / 2
-                    batch.rect(CGRect(x: x - tileW / 2, y: y, width: w, height: h), mint: mint, alpha: alpha * shade)
-                }
+            for stone in WaveView.mosaic(range: columns(PillStyle.barWidth + PillStyle.barGap, inset: 1.9), shift: shift,
+                                         mid: mid, half: half, right: right, level: level, taper: taper) {
+                let (mint, alpha) = ink((stone.x - start) / span, taper(stone.x))
+                batch.polygon(stone.corners, mint: mint, alpha: alpha * stone.shade)
             }
             batch.draw(cg)
         }
