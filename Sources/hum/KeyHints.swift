@@ -73,7 +73,30 @@ final class KeyHints {
         private static let pad: CGFloat = 10, keyPad: CGFloat = 5, spacing: CGFloat = 8, keyGap: CGFloat = 4
 
         private func key(_ s: String) -> NSAttributedString {
-            NSAttributedString(string: s, attributes: [.font: KeyHints.keyFont, .foregroundColor: NSColor.white])
+            NSAttributedString(string: s.replacingOccurrences(of: "␣", with: ""),
+                               attributes: [.font: KeyHints.keyFont, .foregroundColor: NSColor.white])
+        }
+
+        /// The font's ␣ is a hairline beside ⌃: the space bar is drawn instead,
+        /// at the stroke the other symbols have.
+        private static let spaceWidth: CGFloat = 10, spaceGap: CGFloat = 1.5
+
+        private func keyWidth(_ s: String) -> CGFloat {
+            key(s).size().width + (s.contains("␣") ? HintsView.spaceGap + HintsView.spaceWidth : 0)
+        }
+
+        private func drawSpace(at x: CGFloat, mid: CGFloat) {
+            let bar = NSBezierPath()
+            let top = mid + 1, bottom = mid - 3
+            bar.move(to: NSPoint(x: x, y: top))
+            bar.line(to: NSPoint(x: x, y: bottom))
+            bar.line(to: NSPoint(x: x + HintsView.spaceWidth, y: bottom))
+            bar.line(to: NSPoint(x: x + HintsView.spaceWidth, y: top))
+            bar.lineWidth = 1.4
+            bar.lineCapStyle = .round
+            bar.lineJoinStyle = .round
+            NSColor.white.setStroke()
+            bar.stroke()
         }
 
         private func word(_ s: String) -> NSAttributedString {
@@ -83,7 +106,7 @@ final class KeyHints {
         var width: CGFloat {
             var w = HintsView.pad * 2
             for (i, h) in hints.enumerated() {
-                w += key(h.key).size().width + HintsView.keyPad * 2 + HintsView.keyGap + word(h.action).size().width
+                w += keyWidth(h.key) + HintsView.keyPad * 2 + HintsView.keyGap + word(h.action).size().width
                 if i > 0 { w += HintsView.spacing }
             }
             return w
@@ -98,11 +121,14 @@ final class KeyHints {
             for (i, h) in hints.enumerated() {
                 if i > 0 { x += HintsView.spacing }
                 let k = key(h.key), ks = k.size()
-                let cap = NSRect(x: x, y: (mid - 8.5).rounded(), width: ks.width + HintsView.keyPad * 2, height: 17)
+                let cap = NSRect(x: x, y: (mid - 8.5).rounded(), width: keyWidth(h.key) + HintsView.keyPad * 2, height: 17)
                 NSColor(white: 1, alpha: 0.14).setFill()
                 let k4 = min(4, r)
                 NSBezierPath(roundedRect: cap, xRadius: k4, yRadius: k4).fill()
                 k.draw(at: NSPoint(x: cap.minX + HintsView.keyPad, y: (mid - ks.height / 2).rounded()))
+                if h.key.contains("␣") {
+                    drawSpace(at: cap.minX + HintsView.keyPad + ks.width + HintsView.spaceGap + 0.7, mid: cap.midY)
+                }
                 x = cap.maxX + HintsView.keyGap
                 let w = word(h.action), ws = w.size()
                 w.draw(at: NSPoint(x: x, y: (mid - ws.height / 2).rounded()))
