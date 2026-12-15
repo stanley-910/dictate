@@ -51,7 +51,7 @@ final class Indicator {
     private func clockElapsed(_ now: Date = Date()) -> TimeInterval {
         switch mode {
         case .recording: return now.timeIntervalSince(takeStart)
-        case .transcribing: return now.timeIntervalSince(decodeStart)
+        case .transcribing, .sendArmed: return now.timeIntervalSince(decodeStart)
         case .pasted, .sent: return decodedIn ?? 0
         default: return now.timeIntervalSince(since)
         }
@@ -210,7 +210,10 @@ final class Indicator {
     /// The mode changed, or the pill was shown: its clock starts over.
     private func enter(from old: Mode? = nil) {
         since = Date()
-        if mode == .transcribing && old != .sendArmed {
+        // The decode starts at the stop, whether the pill shows it as
+        // transcribing or, with a send coming, as send armed.
+        let decoding: Set<Mode?> = [.transcribing, .sendArmed]
+        if decoding.contains(mode) && !decoding.contains(old) {
             decodeStart = since
             wave.decodeStart = since
         }
@@ -592,7 +595,7 @@ enum PillClock {
         case .transcribing: return self.elapsed(elapsed)
         case .nothing: return tooQuiet
         case .silent: return noSpeech
-        case .sendArmed: return nil
+        case .sendArmed: return self.elapsed(elapsed)
         case .copied: return copied
         case .pasted, .sent: return self.elapsed(elapsed)
         }
@@ -891,7 +894,7 @@ final class WaveView: NSView {
     private func styledLabel(at now: Date, color: NSColor) -> NSAttributedString? {
         if (mode == .pasted || mode == .sent) && decodedIn == nil { return nil }
         let clock = mode == .recording ? now.timeIntervalSince(takeStart)
-            : mode == .transcribing ? now.timeIntervalSince(decodeStart)
+            : mode == .transcribing || mode == .sendArmed ? now.timeIntervalSince(decodeStart)
             : mode == .pasted || mode == .sent ? decodedIn ?? 0 : now.timeIntervalSince(since)
         guard let text = PillClock.label(mode, elapsed: clock,
                                          remaining: endsAt?.timeIntervalSince(now), note: note) else { return nil }

@@ -120,14 +120,18 @@ struct PillStyleTests {
     @Test @MainActor func rendersTheSendSweep() throws {
         let render = PillRender()
         let levels = [Float](repeating: 1, count: PillStyle.bars)
-        let track = PillStyle.size.width - PillStyle.labelX - PillStyle.rightInset
         let step = PillStyle.barWidth + PillStyle.barGap
-        let x0 = PillStyle.labelX + (track - (CGFloat(PillStyle.bars) * step - PillStyle.barGap)) / 2
+        // The bars as drawBars lays them out: after the decode clock, centred in what is left.
+        let label = render.wave(.sendArmed, levels: levels, level: 0).labelWidth(at: render.now)
+        let start = PillStyle.labelX + (label > 0 ? label + PillStyle.labelGap : 0)
+        let right = PillStyle.size.width - PillStyle.rightInset
+        let n = min(PillStyle.bars, Int((right - start + PillStyle.barGap) / step))
+        let x0 = ((start + (right - start - (CGFloat(n) * step - PillStyle.barGap)) / 2) * 2).rounded() / 2
         func bar(_ rep: NSBitmapImageRep, _ j: Int) throws -> NSColor {
-            let x = ((x0 + CGFloat(j) * step) * 2).rounded() / 2 + PillStyle.barWidth / 2
+            let x = x0 + CGFloat(j) * step + PillStyle.barWidth / 2
             return try #require(rep.colorAt(x: Int(x * 2), y: Int(PillStyle.size.height))?.usingColorSpace(.sRGB))
         }
-        let mid = PillStyle.bars / 2
+        let mid = n / 2
         let swept = try #require(render.bitmap(render.wave(.sendArmed, levels: levels, level: 0, sweep: 0.5), size: PillStyle.size))
         let under = try bar(swept, mid), away = try bar(swept, 4)
         #expect(under.greenComponent > under.redComponent + 0.25 && under.greenComponent > 0.75)
@@ -136,7 +140,7 @@ struct PillStyleTests {
 
         let still = try #require(render.bitmap(render.wave(.sendArmed, levels: levels, level: 0, sweep: 0.5, reduceMotion: true),
                                                size: PillStyle.size))
-        let a = try bar(still, mid), b = try bar(still, mid + 8)
+        let a = try bar(still, mid), b = try bar(still, mid + 6)
         #expect(a.greenComponent > a.redComponent + 0.15)
         #expect(abs(a.greenComponent - b.greenComponent) < 0.01)
     }
@@ -306,8 +310,10 @@ struct PillMotionTests {
         #expect(PillStyle.width(label: wave.labelWidth(at: now)) == PillStyle.size.width)
         wave.takeStart = now.addingTimeInterval(-600)
         #expect(PillStyle.width(label: wave.labelWidth(at: now)) == PillStyle.size.width)
+        // A send armed keeps the decode clock, and it fits too.
         wave.mode = .sendArmed
-        #expect(wave.labelWidth(at: now) == 0)
+        #expect(wave.labelWidth(at: now) > 0)
+        #expect(PillStyle.width(label: wave.labelWidth(at: now)) == PillStyle.size.width)
         wave.mode = .armed
         #expect(wave.labelWidth(at: now) == PillStyle.keycap.width)
         for mode in [Indicator.Mode.armed, .nothing, .copied] {

@@ -68,7 +68,7 @@ struct IndicatorTests {
         (.transcribing, 0.256, nil, nil, "0.26s"),
         (.transcribing, 2.7, nil, nil, "2.70s"),
         (.nothing, 0, nil, nil, "Too quiet"),
-        (.sendArmed, 0, nil, nil, nil),
+        (.sendArmed, 0.42, nil, nil, "0.42s"),
         (.copied, 0, nil, nil, "Copied"),
         // The note is for a mic issue only.
         (.recording, 0, nil, "Switching mic", "0:00"),
