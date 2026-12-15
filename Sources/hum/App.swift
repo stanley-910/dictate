@@ -1190,7 +1190,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         let step = MenuBarIcon.pulseStep(heartLevel)
         guard step != heartStep else { return }
         heartStep = step
-        setIcon(.recording)
+        // Only the heart changed: swap its image, leave the button as it is.
+        let overlay = MenuBarIcon.overlay(.recording, update: updates.available != nil, pulse: step)
+        iconOverlay.image = overlay
+        iconOverlay.isHidden = overlay == nil
     }
 
     private func setIcon(_ state: MenuBarIcon.State) {
@@ -1433,11 +1436,21 @@ final class MenuStatusView: NSView {
     func follow(_ status: @escaping () -> MenuStatus, level: @escaping () -> Float) {
         wave.status = status
         wave.level = level
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            guard let self, self.window != nil else { return }
-            self.show(status())
-        }
-        RunLoop.main.add(timer, forMode: .common)
+        self.status = status
+    }
+
+    private var status: (() -> MenuStatus)?
+    private var timer: Timer?
+
+    /// The label follows the state only while the menu is open.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        timer?.invalidate()
+        timer = nil
+        guard window != nil, let status else { return }
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.show(status()) }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     func show(_ status: MenuStatus) {

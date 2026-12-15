@@ -14,6 +14,8 @@ final class MiniWave: NSView {
     var level: () -> Float = { 0 }
 
     private var heights = MiniWave.rest
+    /// The status last drawn, for its light.
+    private var drawn: MenuStatus?
     private var phase: CGFloat = 0
     private var timer: Timer?
 
@@ -53,8 +55,12 @@ final class MiniWave: NSView {
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if !reduce { phase += 0.35 }
         let s = status()
-        heights = reduce && s != .inactive ? MiniWave.rest
+        let next = reduce && s != .inactive ? MiniWave.rest
             : MiniWave.heights(s, phase: phase, level: level(), previous: heights)
+        // Ready and Inactive hold still: redraw only what moved, or a new light.
+        guard next != heights || s != drawn else { return }
+        heights = next
+        drawn = s
         needsDisplay = true
     }
 
