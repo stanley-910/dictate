@@ -177,7 +177,7 @@ final class Indicator {
     }
 
     /// How long the green after a paste or send stays before the pill fades.
-    static let pastedHold: TimeInterval = 0.2
+    static let pastedHold: TimeInterval = 0.5
 
     func hide() {
         endRewind(apply: false)
@@ -890,7 +890,7 @@ final class WaveView: NSView {
         let base: CGFloat
         switch mode {
         case .transcribing: base = reduceMotion ? 0.5 : PillClock.dim(elapsed)
-        case .copied, .pasted: base = PillClock.dimAlpha
+        case .copied: base = PillClock.dimAlpha
         default: base = 1
         }
         let sweeping = mode == .transcribing && !reduceMotion
@@ -928,7 +928,7 @@ final class WaveView: NSView {
         let base: CGFloat
         switch mode {
         case .transcribing: base = reduceMotion ? 0.5 : PillClock.dim(elapsed)
-        case .copied, .pasted: base = PillClock.dimAlpha
+        case .copied: base = PillClock.dimAlpha
         default: base = 1
         }
         let sweeping = mode == .transcribing && !reduceMotion
