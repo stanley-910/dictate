@@ -148,7 +148,7 @@ enum PillStyle {
         case .sendArmed: return Tone(light: c.color(\.sendArmed), bars: bar, text: primaryText)
         case .copied: return Tone(light: c.color(\.copied), bars: bar, text: primaryText)
         // Landed: the send's green, as a Return going out is the same success.
-        case .pasted:
+        case .pasted, .sent:
             let green = c.color(\.sendArmed)
             return Tone(light: green, bars: mix(bar, green, PillClock.pastedTint), text: primaryText)
         }

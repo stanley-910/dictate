@@ -133,6 +133,17 @@ struct InputNoteTests {
         #expect(PillStyle.tone(.pasted).bars != PillStyle.tone(.copied).bars)
     }
 
+    /// A send that went is green at once, as its sweep already filled it, and
+    /// lights the border over a beat instead of a second fill.
+    @Test func sentLightsTheBorder() {
+        #expect(PillStyle.tone(.sent).light == PillStyle.tone(.pasted).light)
+        #expect(PillStyle.tone(.sent).bars == PillStyle.tone(.pasted).bars)
+        #expect(PillClock.label(.sent, elapsed: 0, remaining: nil, note: nil) == nil)
+        #expect(PillClock.spoken(.sent, elapsed: 0, remaining: nil, note: nil) == "Sent")
+        #expect(PillClock.tick(.sent, elapsed: 0, moving: false, remaining: nil) == .frames)
+        #expect(PillClock.tick(.sent, elapsed: PillClock.litIn + 0.1, moving: false, remaining: nil) == .idle)
+    }
+
     /// Room noise alone is silence; soft speech over it is too quiet.
     @Test func silenceIsTellingApartFromQuietSpeech() {
         let rate = Int(Recorder.targetRate)
