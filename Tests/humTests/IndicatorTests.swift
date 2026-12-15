@@ -34,7 +34,7 @@ struct IndicatorTests {
     func tick(_ mode: Indicator.Mode, _ elapsed: TimeInterval, _ moving: Bool, _ remaining: TimeInterval?, _ want: Tick) {
         let got = PillClock.tick(mode, elapsed: elapsed, moving: moving, remaining: remaining)
         switch (got, want) {
-        case (.countdown(let a), .countdown(let b)), (.wake(let a), .wake(let b)):
+        case (.countdown(let a), .countdown(let b)):
             #expect(abs(a - b) < 1e-9)
         default:
             #expect(got == want)

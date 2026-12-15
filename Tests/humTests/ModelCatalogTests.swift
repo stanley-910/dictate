@@ -9,7 +9,8 @@ import Testing
             .deletingLastPathComponent().appendingPathComponent("scripts/models.sh")
         let entries = ModelCatalog.parse(try String(contentsOf: script, encoding: .utf8))
         #expect(entries.first?.id == "cohere2-q8")
-        #expect(entries.first?.file == Config.resolveModel(Config.defaultModel).lastPathComponent)
+        // The default by name: what is installed on this Mac does not matter.
+        #expect(entries.first?.file == (Config.defaultModel as NSString).lastPathComponent)
         #expect(entries.count >= 4)
         #expect(entries.allSatisfy { $0.bytes > 100_000_000 && !$0.name.isEmpty && !$0.summary.isEmpty })
         #expect(entries.first?.size == "2.4 GB")

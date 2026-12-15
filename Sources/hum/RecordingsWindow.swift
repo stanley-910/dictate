@@ -1,7 +1,7 @@
 import AppKit
 import AVFoundation
 
-/// Menu bar > Recent Recordings window: each kept recording with the model's
+/// Menu bar > Recordings… window: each kept recording with the model's
 /// text (from the history) and the text after the rules, which can be
 /// edited, saved, copied, pasted back into the app that was in front,
 /// played, decoded again, or used to teach a spelling.
@@ -70,7 +70,7 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
             contentRect: NSRect(x: 0, y: 0, width: 780, height: 500),
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered, defer: false)
-        window.title = "Recent Recordings"
+        window.title = "Recordings"
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 560, height: 340)
         window.delegate = self
@@ -311,7 +311,7 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
             let ready = target.map { front == $0.processIdentifier } ?? (front != nil && front != me)
             if ready { return paste(text) }
             guard left > 0 else {
-                log("paste from Recent Recordings: the app did not come back to the front")
+                log("paste from Recordings: the app did not come back to the front")
                 return NSSound.beep()
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { attempt(left - 1) }

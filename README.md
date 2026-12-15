@@ -3,8 +3,8 @@
 Minimal offline dictation for macOS: press a hotkey, talk, press again, and the
 transcript is pasted at the cursor. Runs Cohere Transcribe 2 (GGUF) on Metal via
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). No cloud, no
-account, no settings UI. Configuration lives in `~/.config/hum/config.json`
-(or `$XDG_CONFIG_HOME/hum/config.json`).
+account. Settings (menu bar › Settings…) edits the same file every setting
+lives in, `~/.config/hum/config.json` (or `$XDG_CONFIG_HOME/hum/config.json`).
 
 > **Work in progress.** This is an early-stage personal tool. It is macOS-only,
 > there are no prebuilt releases, and config keys and defaults may change
@@ -181,7 +181,7 @@ recordings and history, the signing certificate and the downloaded source.
 - A piece with no speech in it (silence, room noise, key clicks) is not
   decoded; on those the model makes up "Thank you." and the like. When a
   whole recording has none, nothing is pasted: the `nothing` sound plays,
-  the pill's dot turns grey for a moment, and the log gets a line with the
+  the pill says No speech (grey) or Too quiet (tangerine) for a moment, and the log gets a line with the
   recording's loudness and input, to tell a dead mic from quiet speech.
 - `maximumSeconds` (default 600) stops and transcribes a recording left
   running. `maximumWarnSeconds` (default 30) before that, the `warn` sound
@@ -242,7 +242,8 @@ recordings and history, the signing certificate and the downloaded source.
   closed +9, decoded +412, on main +413, paste +415, return +520, modifier
   up +180; model warm, mic ready 95 ms after the start key`.
 - `checkForUpdates` (default true): look for a new release on launch and once
-  a day. hum's only network call; false turns it off.
+  a day; false turns it off. The only other network calls are model
+  downloads you start yourself (Settings › Transcription › Download Models).
 - `latencyBudgetMs` (default 1000) is the slowest acceptable median latency
   over the last 20 dictations. Past it the log says so (and again when it is
   back under), and `hum stats` exits 1. 0 turns the check off.
@@ -349,7 +350,10 @@ recordings and history, the signing certificate and the downloaded source.
   on Control, mint sweeps through the waveform, and so it does during a
   longer decode once Control has been held past the grace (letting go turns
   it back); with Reduce Motion the bars
-  hold an even mint instead. It redraws only while something moves.
+  hold an even mint instead. Once the paste has gone, green fills the
+  waveform from the left and holds for half a second; once a send's Return
+  has gone, the waveform is green and the pill's edge lights green too. It
+  redraws only while something moves.
 - To take back the last thing you said without stopping, swipe left on the
   pill. It widens to show the whole take, and the red line follows your
   fingers, gliding and coasting like any Mac scroll; the cut itself settles
@@ -544,9 +548,9 @@ recordings and history, the signing certificate and the downloaded source.
   image) and Cmd-V elsewhere; a copied transcript leaves images out. Saved
   transcripts, Copy Last Transcript, `hum fix`,
   `transcribe` and `listen` show `[paste]` where a copy would go.
-- Menu bar > Dictionary (Cmd-D while the menu is open) edits `dictionary`
-  in a window, one term per line; Save writes the config file (keys come
-  out sorted and pretty-printed, a symlinked file stays a link).
+- Menu bar > Dictionary… (Cmd-D while the menu is open) opens Settings ›
+  Dictionary: words and replacements save as you edit them (keys come out
+  sorted and pretty-printed, a symlinked file stays a link).
 - Settings › Dictionary (menu bar > Cheat Sheet…) lists each phrase in
   `cheatSheet` with what saying it gives now. Handy for a spoken grammar
   built from regex rules, such as emoticons:

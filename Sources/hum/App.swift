@@ -203,7 +203,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         setupMainMenu()
         Recovery.migrate()
         if let take = Recovery.interrupted() {
-            log("recording \(take.id) was interrupted (\(Int(take.seconds)) s kept); it is in Recent Recordings")
+            log("recording \(take.id) was interrupted (\(Int(take.seconds)) s kept); it is in Recordings")
         }
         requestPermissions()
         startListening()

@@ -141,7 +141,7 @@ enum Teach {
     }
 }
 
-/// The sheet over Recent Recordings: the correct spelling for the selected
+/// The sheet over Recordings: the correct spelling for the selected
 /// words, the planned edit, and what it would change in recent dictations.
 final class TeachSheet: NSObject, NSTextFieldDelegate {
     private let selection: String

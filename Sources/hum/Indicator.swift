@@ -264,18 +264,14 @@ final class Indicator {
             start(every: PillClock.frame, first: PillClock.frame)
         case (.countdown(let first), _):
             start(every: 1, first: first)
-        case (.wake(let after), _):
-            start(every: nil, first: after)
         }
         running = want
         framesRunning = want == .frames
     }
 
-    /// `every`: nil fires once.
-    private func start(every interval: TimeInterval?, first: TimeInterval) {
+    private func start(every interval: TimeInterval, first: TimeInterval) {
         timer?.invalidate()
-        let t = Timer(fire: Date().addingTimeInterval(first), interval: interval ?? 0,
-                      repeats: interval != nil) { [weak self] _ in self?.step() }
+        let t = Timer(fire: Date().addingTimeInterval(first), interval: interval, repeats: true) { [weak self] _ in self?.step() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -478,8 +474,6 @@ enum PillClock {
         case frames
         /// Every second, first after `first` seconds, so the count turns over on time.
         case countdown(first: TimeInterval)
-        /// Once, after this long, to look again.
-        case wake(after: TimeInterval)
     }
 
     static let frame: TimeInterval = 1.0 / 30
