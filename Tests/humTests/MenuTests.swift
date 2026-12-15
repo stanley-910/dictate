@@ -10,12 +10,22 @@ import Testing
         #expect(MenuStatus.of(.transcribing, loaded: true) == .transcribing)
     }
 
-    @Test func keyHintsFollowTheModifiers() {
-        let hints = KeyHints.hints(["shift": .copy, "control": .send]).map { "\($0.key) \($0.action)" }
-        #expect(hints == ["⇧ copy", "⌃ send", "⎋ cancel"])
-        let noCopy = KeyHints.hints(["option": .send]).map { "\($0.key) \($0.action)" }
-        #expect(noCopy == ["⌥ send", "⎋ cancel"])
+    @Test func keyHintsNameTheStopAndWhatToHoldWithIt() {
+        func line(_ c: Config) -> [String] { KeyHints.hints(c).map { "\($0.key) \($0.action)" } }
+        #expect(line(Config()) == ["⌃Space transcribe", "+⇧ copy", "+⌃ send", "⎋ cancel"])
+        var c = Config()
+        c.modifiers = ["option": .send]
+        c.hotkey = "right_command"
+        c.mode = .hold
+        #expect(line(c) == ["Right ⌘ let go", "+⌥ send", "⎋ cancel"])
         #expect(Config().pillKeyHints)
+    }
+
+    /// The capsule's corners follow the pill's, in proportion.
+    @Test func keyHintCornersFollowThePill() {
+        #expect(KeyHints.radius(.capsule) == KeyHints.height / 2)
+        #expect(KeyHints.radius(.rounded) < KeyHints.radius(.capsule))
+        #expect(KeyHints.radius(.square) < KeyHints.radius(.rounded))
     }
 
     @Test func iconPathsReadSVG() {
@@ -64,7 +74,8 @@ extension MenuTests {
     func keyHintSheet() throws {
         let path = try #require(ProcessInfo.processInfo.environment["HUM_KEY_HINTS"])
         let k = KeyHints()
-        k.hints = KeyHints.hints(Config().modifiers)
+        k.hints = KeyHints.hints(Config())
+        k.corners = .rounded
         let view = try #require(k.panel.contentView)
         view.frame = NSRect(origin: .zero, size: k.size)
         let image = NSImage(size: NSSize(width: k.size.width + 40, height: k.size.height + 40), flipped: false) { r in

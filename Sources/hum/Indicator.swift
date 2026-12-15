@@ -67,7 +67,10 @@ final class Indicator {
     /// Style, corners, glass and colours.
     var look: PillLook {
         get { surface.look }
-        set { surface.look = newValue }
+        set {
+            surface.look = newValue
+            hints.corners = newValue.corners
+        }
     }
 
     /// Keys and what they do, shown by the pill while recording. Empty: none.
@@ -227,6 +230,7 @@ final class Indicator {
         defer { placing = false }
         panel.setFrame(NSRect(x: old.midX - width / 2, y: old.minY, width: width, height: old.height), display: true)
         panel.invalidateShadow()
+        updateHints()
     }
 
     /// Keeps the timer to what `PillClock.tick` wants now. `realign` restarts
@@ -322,9 +326,9 @@ final class Indicator {
         guard let edit = wave.edit else { return }
         wave.edit = nil
         wave.needsDisplay = true
-        if let frame = collapsedFrame { resize(to: frame.size) }
         container.grips = true
-        updateHints()
+        // Placed again once the pill has shrunk back: see `resize`.
+        if let frame = collapsedFrame { resize(to: frame.size) } else { updateHints() }
         if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end) }
     }
 
@@ -350,6 +354,7 @@ final class Indicator {
             self.panel.invalidateShadow()
             // Back from a rewind: a label that changed meanwhile gets its width.
             if !self.rewinding { self.fit() }
+            self.updateHints()
         })
     }
 
@@ -396,7 +401,7 @@ final class Indicator {
     /// The hints show while a take records, not mid-rewind; under the pill,
     /// or over it when the pill sits too low for them.
     private func updateHints() {
-        let wanted = shown && !rewinding && !keyHints.isEmpty && [.recording, .armed, .ending, .micIssue].contains(mode)
+        let wanted = shown && !rewinding && collapsedFrame == nil && !keyHints.isEmpty && [.recording, .armed, .ending, .micIssue].contains(mode)
         if wanted {
             let pill = panel.frame
             let size = hints.size
