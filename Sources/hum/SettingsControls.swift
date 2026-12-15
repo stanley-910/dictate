@@ -328,8 +328,8 @@ struct HumTheme {
     var selected: Color { dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08) }
     var strong: Color { dark ? Color.white.opacity(0.42) : Color.black.opacity(0.38) }
     var inset: Color { dark ? Color.white.opacity(0.04) : Color.black.opacity(0.025) }
-    /// A switch that is on, a slider's fill, the picked radio.
-    var on: Color { c(0x4A4A4F, 0x8E8E93) }
+    /// A switch that is on, a slider's fill, the picked radio: the coral of the icon's heart.
+    var on: Color { Color(nsColor: PillStyle.coral) }
     var off: Color { c(0xDADADE, 0x3A3A3D) }
     /// The chosen segment: near black on light, near white on dark, so its label reads clearly.
     var picked: Color { c(0x1D1D1F, 0xF5F5F7) }
