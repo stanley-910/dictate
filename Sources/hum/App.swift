@@ -1006,6 +1006,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             return entry
         }
         let status = NSMenuItem()
+        statusLine.follow({ [weak self] in
+            guard let self else { return .ready }
+            return MenuStatus.of(self.state, loaded: self.dictation.transcriber.isLoaded)
+        }, level: { [weak self] in self?.heartLevel ?? 0 })
         status.view = statusLine
         menu.addItem(status)
         updateItem.action = #selector(updatePicked)
@@ -1338,7 +1342,7 @@ enum MenuStatus: Equatable {
 /// "Hum" in bold on the left, a coloured dot and the status on the right.
 final class MenuStatusView: NSView {
     private let name = NSTextField(labelWithString: "Hum")
-    private let dot = NSView()
+    let wave = MiniWave()
     private let label = NSTextField(labelWithString: "")
 
     init() {
@@ -1347,9 +1351,7 @@ final class MenuStatusView: NSView {
         name.font = .boldSystemFont(ofSize: 13)
         label.font = .systemFont(ofSize: 12)
         label.textColor = .secondaryLabelColor
-        dot.wantsLayer = true
-        dot.layer?.cornerRadius = 3.5
-        for view in [name, dot, label] {
+        for view in [name, wave, label] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -1358,20 +1360,30 @@ final class MenuStatusView: NSView {
             name.centerYAnchor.constraint(equalTo: centerYAnchor),
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            dot.widthAnchor.constraint(equalToConstant: 7),
-            dot.heightAnchor.constraint(equalToConstant: 7),
-            dot.trailingAnchor.constraint(equalTo: label.leadingAnchor, constant: -6),
-            dot.centerYAnchor.constraint(equalTo: centerYAnchor),
-            name.trailingAnchor.constraint(lessThanOrEqualTo: dot.leadingAnchor, constant: -12),
+            wave.trailingAnchor.constraint(equalTo: label.leadingAnchor, constant: -7),
+            wave.centerYAnchor.constraint(equalTo: centerYAnchor),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: wave.leadingAnchor, constant: -12),
         ])
         if let version = Update.currentVersion { toolTip = "Hum \(version)" }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Follows `status` while the menu is open, so a recording that starts
+    /// or a decode that ends shows without reopening it.
+    func follow(_ status: @escaping () -> MenuStatus, level: @escaping () -> Float) {
+        wave.status = status
+        wave.level = level
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            guard let self, self.window != nil else { return }
+            self.show(status())
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     func show(_ status: MenuStatus) {
+        guard label.stringValue != status.title else { return }
         label.stringValue = status.title
-        dot.layer?.backgroundColor = status.color.cgColor
         setAccessibilityLabel("Hum, \(status.title)")
     }
 }

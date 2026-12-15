@@ -49,6 +49,21 @@ import Testing
         #expect(on.attributedTitle?.string != "Remove Fillers\t✓")
     }
 
+    @Test func miniWaveShowsTheState() {
+        let rest = MiniWave.rest
+        #expect(MiniWave.heights(.ready, phase: 3, level: 1, previous: rest) == rest)
+        #expect(MiniWave.heights(.inactive, phase: 0, level: 1, previous: rest).allSatisfy { $0 < 0.3 })
+        // A loud level enters on the right; the rest move left.
+        let loud = MiniWave.heights(.recording, phase: 0, level: 1, previous: rest)
+        #expect(Array(loud.prefix(4)) == Array(rest.dropFirst()))
+        #expect(loud[4] > 0.8)
+        let quiet = MiniWave.heights(.recording, phase: 0, level: 0, previous: rest)
+        #expect(quiet[4] < 0.25)
+        // A decode sweeps: the bars differ from one moment to the next.
+        #expect(MiniWave.heights(.transcribing, phase: 0, level: 0, previous: rest)
+            != MiniWave.heights(.transcribing, phase: 1, level: 0, previous: rest))
+    }
+
     @Test func iconPathsReadSVG() {
         // A half circle from (3.8, 7.8) to (12.2, 7.8) bulging down: the mic's cup.
         let cup = LineIcon.path("M3.8 7.8a4.2 4.2 0 0 0 8.4 0").boundingBoxOfPath
@@ -117,3 +132,45 @@ extension MenuTests {
         try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
     }
 }
+
+extension MenuTests {
+    /// The mini wave in each state, 8x, to the PNG at `HUM_MINI_WAVE`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_MINI_WAVE"] != nil)) @MainActor
+    func miniWaveSheet() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["HUM_MINI_WAVE"])
+        let states: [MenuStatus] = [.ready, .inactive, .recording, .transcribing]
+        let cell = NSSize(width: 50, height: 20)
+        let image = NSImage(size: NSSize(width: cell.width * CGFloat(states.count), height: cell.height), flipped: false) { r in
+            NSColor(white: 0.17, alpha: 1).setFill()
+            r.fill()
+            NSAppearance(named: .darkAqua)!.performAsCurrentDrawingAppearance {
+                for (i, state) in states.enumerated() {
+                    let wave = MiniWave(frame: NSRect(origin: .zero, size: NSSize(width: 34, height: 16)))
+                    wave.status = { state }
+                    var h = MiniWave.rest
+                    for (n, l) in [0.9, 0.3, 0.7, 1, 0.5].enumerated() {
+                        h = MiniWave.heights(state, phase: CGFloat(n), level: Float(l), previous: h)
+                    }
+                    wave.preview(h)
+                    NSGraphicsContext.saveGraphicsState()
+                    let t = NSAffineTransform()
+                    t.translateX(by: CGFloat(i) * cell.width + 8, yBy: 2)
+                    t.concat()
+                    wave.draw(wave.bounds)
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+            }
+            return true
+        }
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(image.size.width * 8), pixelsHigh: Int(image.size.height * 8),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = image.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(origin: .zero, size: image.size))
+        NSGraphicsContext.restoreGraphicsState()
+        try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+    }
+}
+
