@@ -343,9 +343,9 @@ recordings and history, the signing certificate and the downloaded source.
   switched to) when the input goes silent, "Copied" when
   focus moved and the text went to the clipboard, "Too quiet" when there
   was sound but no words came through (check the microphone, as for No
-  input), and "No speech" when nothing rose above the room. After a
-  stop it holds still for 0.15 s before the busy sweep, so a quick decode
-  never flashes it, and from 0.6 s it counts the seconds. While a send waits
+  input), and "No speech" when nothing rose above the room. From the
+  stop the frozen waveform swells up and down while it transcribes, in the
+  chosen style, and from 0.6 s it counts the seconds. While a send waits
   on Control, mint sweeps through the waveform, and so it does during a
   longer decode once Control has been held past the grace (letting go turns
   it back); with Reduce Motion the bars

@@ -21,10 +21,8 @@ struct IndicatorTests {
         (.ending, 0, false, 30, .countdown(first: 1.01)),
         (.ending, 0, false, nil, .idle),
         (.ending, 0, false, 0, .idle),
-        // A decode stays still until it settles, then sweeps.
-        (.transcribing, 0, false, nil, .wake(after: 0.15)),
-        (.transcribing, 0.1, false, nil, .wake(after: 0.05)),
-        (.transcribing, 0.15, false, nil, .frames),
+        // A decode moves from its first frame.
+        (.transcribing, 0, false, nil, .frames),
         (.transcribing, 2, false, nil, .frames),
         // No speech flattens what was drawn, then stops.
         (.nothing, 0, true, nil, .frames),
@@ -44,7 +42,6 @@ struct IndicatorTests {
     }
 
     @Test func thresholds() {
-        #expect(PillClock.settle == 0.15)
         #expect(PillClock.slow == 0.6)
         #expect(PillClock.frame == 1.0 / 30)
     }
@@ -96,10 +93,22 @@ struct IndicatorTests {
         #expect(PillClock.spoken(mode, elapsed: 0, remaining: remaining, note: note) == text)
     }
 
-    /// The frozen wave holds full strength through the settle, then dims.
-    @Test(arguments: [(0.0, 1.0), (0.15, 1.0), (0.25, 0.65), (0.35, 0.3), (5, 0.3)])
+    /// The frozen wave dims from the stop.
+    @Test(arguments: [(0.0, 1.0), (0.1, 0.65), (0.2, 0.3), (5, 0.3)])
     func dim(_ elapsed: TimeInterval, _ alpha: Double) {
         #expect(abs(Double(PillClock.dim(elapsed)) - alpha) < 1e-6)
+    }
+
+    /// A decode's wave starts as it was drawn and within a few frames swells
+    /// up and down, silence included, the swell travelling across.
+    @Test func decodeWaveWorksFromTheStop() {
+        #expect(PillClock.working(0.6, at: 0.3, elapsed: 0) == 0.6)
+        let flat = (0..<10).map { PillClock.working(0, at: CGFloat($0) / 9, elapsed: 0.5) }
+        #expect(flat.max()! > 0.1)
+        #expect(flat.max()! - flat.min()! > 0.05)
+        let later = PillClock.working(0.6, at: 0.3, elapsed: 0.7)
+        #expect(later != PillClock.working(0.6, at: 0.3, elapsed: 0.5))
+        #expect((0...1).contains(later))
     }
 }
 
