@@ -256,7 +256,7 @@ recordings and history, the signing certificate and the downloaded source.
   After 1 s of holding, a stray key is ignored and the recording goes on.
 - `modifiers` maps a modifier held while the transcript is delivered to an
   action: `paste`, `copy` (clipboard only) or `send` (paste, then Return).
-  Default `{"shift": "copy", "option": "send"}`; `command` and `control` are
+  Default `{"shift": "copy", "control": "send"}`; `option` and `command` are
   also accepted. Hold the modifier while pressing the stop key, or any time
   before the text lands; the hotkey still matches with a delivery modifier held.
   A modifier that is part of the hotkey (`control` with `control+space`) is

@@ -343,6 +343,16 @@ struct HeldModifiersTests {
         #expect(HeldModifiers.wait(own: [], now: .maskControl, sinceStop: 0.1) == nil)
     }
 
+    /// Out of the box, holding Control past the stop sends and Shift copies;
+    /// Option no longer does anything.
+    @Test func controlSendsByDefault() throws {
+        for c in [Config(), try JSONDecoder().decode(Config.self, from: Data("{}".utf8))] {
+            #expect(c.delivery(for: .maskControl) == .send)
+            #expect(c.delivery(for: .maskShift) == .copy)
+            #expect(c.delivery(for: .maskAlternate) == .paste)
+        }
+    }
+
     @Test func controlPicksADelivery() {
         var c = Config()
         c.modifiers = ["control": .send]

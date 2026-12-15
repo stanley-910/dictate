@@ -41,7 +41,9 @@ struct Config: Codable {
     var soundPack: SoundPack = SoundPack()
     /// Action per modifier held while the transcript is delivered:
     /// "paste", "copy" (clipboard only) or "send" (paste, then Return).
-    var modifiers: [String: Delivery] = ["shift": .copy, "option": .send]
+    /// Control sends by default: it is already under the finger from
+    /// control+space, so keeping it held past the stop presses Return.
+    var modifiers: [String: Delivery] = ["shift": .copy, "control": .send]
     /// How long a delivery modifier that is part of the hotkey ("control"
     /// with control+space) must stay down after the stop to count.
     var ownModifierGraceSeconds: Double = 0.4
