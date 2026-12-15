@@ -92,6 +92,25 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
 // MARK: Layout
 
+/// A page's title, as the first thing in its form: it scrolls away with
+/// the page rather than staying pinned above it.
+struct PageTitle: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Section {
+        } header: {
+            Text(title)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.primary)
+                .textCase(nil)
+                .padding(.top, 16)
+                .padding(.bottom, 14)
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     @Environment(\.humTheme) private var theme
@@ -103,12 +122,8 @@ struct SettingsView: View {
                 .background(theme.sidebar)
             Rectangle().fill(theme.border).frame(width: 0.5)
             VStack(alignment: .leading, spacing: 0) {
-                Text(model.page.title)
-                    .font(.system(size: 20, weight: .semibold))
-                    .padding(.horizontal, 28)
-                    .padding(.top, 36)
                 if let problem = model.problem {
-                    Text(problem).font(.callout).foregroundStyle(.red).padding(.horizontal, 28).padding(.top, 6)
+                    Text(problem).font(.callout).foregroundStyle(.red).padding(.horizontal, 28).padding(.top, 36)
                 }
                 Group {
                     switch model.page {
@@ -216,6 +231,7 @@ struct GeneralPage: View {
 
     var body: some View {
         Form {
+            PageTitle(model.page.title)
             Section("Microphone") {
                 Picker("Input", selection: Binding(get: { model.actions.selectedMicrophone() ?? "" },
                                                    set: { model.actions.pickMicrophone($0.isEmpty ? nil : $0); model.objectWillChange.send() })) {
@@ -266,6 +282,7 @@ struct AppearancePage: View {
     var body: some View {
         let look = model.look
         Form {
+            PageTitle(model.page.title)
             Section("Theme") {
                 LabeledContent("Appearance") {
                     Segments(selection: model.binding(\.appearance) { model.set("appearance", $0.rawValue) },
@@ -383,6 +400,7 @@ struct ShortcutsPage: View {
         let controlIsStart = c.doubleTapControlCancels
             && !HumApp.controlTapsAllowed(c, hotkeys: [c.hotkey, c.holdHotkey].compactMap { $0.flatMap(Hotkey.parse) })
         Form {
+            PageTitle(model.page.title)
             Section {
                 LabeledContent {
                     ShortcutField(spec: c.hotkey, onChange: { if let s = $0 { model.set("hotkey", s) } },
@@ -461,6 +479,7 @@ struct TranscriptionPage: View {
         let c = model.config
         let models = model.models
         Form {
+            PageTitle(model.page.title)
             Section("Model") {
                 if models.isEmpty {
                     Text("No model downloaded.").foregroundStyle(.secondary)
@@ -572,6 +591,7 @@ struct DictionaryPage: View {
     var body: some View {
         let c = model.config
         Form {
+            PageTitle(model.page.title)
             Section("Words") {
                 if c.dictionary.isEmpty {
                     Text("Names and terms Hum should spell your way.").foregroundStyle(.secondary)
@@ -746,6 +766,7 @@ struct RecordingsPage: View {
     var body: some View {
         let c = model.config
         Form {
+            PageTitle(model.page.title)
             Section("Keep") {
                 Picker("Recordings to keep", selection: model.binding(\.keepRecordings) { model.set("keepRecordings", Double($0)) }) {
                     ForEach(Array(Set([0, 5, 20, c.keepRecordings])).sorted(), id: \.self) { n in
@@ -795,6 +816,7 @@ struct UpdatesPage: View {
     var body: some View {
         let available = model.actions.updateAvailable()
         Form {
+            PageTitle(model.page.title)
             Section {
                 LabeledContent {
                     if let available {
