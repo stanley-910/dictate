@@ -1405,22 +1405,13 @@ enum MenuChecks {
 
     static func apply(_ menu: NSMenu) {
         menu.showsStateColumn = false
-        let font = NSFont.menuFont(ofSize: 0)
-        let items = menu.items.filter { !$0.isSeparatorItem && !$0.isSectionHeader && $0.view == nil && !$0.title.isEmpty }
-        // An attributed title also sets `title`: the mark is taken off first.
-        for item in items { item.title = base(item.title) }
-        guard items.contains(where: { mark($0.state) != nil }) else {
-            for item in items { item.attributedTitle = nil }
-            return
-        }
-        let widest = items.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-        let style = NSMutableParagraphStyle()
-        style.tabStops = [NSTextTab(textAlignment: .right, location: ceil(widest) + 28)]
-        for item in items {
-            let text = item.title + (mark(item.state).map { "\t" + $0 } ?? "")
-            item.attributedTitle = NSAttributedString(string: text, attributes: [.font: font, .paragraphStyle: style])
+        for item in menu.items where !item.isSeparatorItem && !item.isSectionHeader && item.view == nil {
+            item.attributedTitle = nil
+            item.title = base(item.title)
+            // A badge sits in the column the shortcuts and chevrons use.
+            item.badge = mark(item.state).map { NSMenuItemBadge(string: $0) }
             // The menu bar's menu draws a state's mark on the left even with
-            // the column hidden: the mark is in the title now, so it goes.
+            // the column hidden: the badge shows it now, so the state goes.
             item.state = .off
         }
     }

@@ -38,18 +38,15 @@ import Testing
         mixed.state = .mixed
         MenuChecks.apply(menu)
         #expect(!menu.showsStateColumn)
-        #expect(on.attributedTitle?.string == "Remove Fillers\t✓")
-        #expect(off.attributedTitle?.string == "Mute Sounds")
-        #expect(mixed.attributedTitle?.string == "Oxford Comma\t–")
-        #expect(MenuChecks.base(on.title) == "Remove Fillers")
-        #expect(on.state == .off && mixed.state == .off)
-        // Unchecked again, the mark goes when the menu is next updated.
-        on.state = .off
-        MenuChecks.apply(menu)
+        #expect(on.badge?.stringValue == "✓")
+        #expect(off.badge == nil)
+        #expect(mixed.badge?.stringValue == "–")
         #expect(on.title == "Remove Fillers")
-        #expect(on.attributedTitle?.string != "Remove Fillers\t✓")
         // No mark is left for AppKit to draw on the left.
         #expect(menu.items.allSatisfy { $0.state == .off })
+        // Unchecked again, the mark goes when the menu is next updated.
+        MenuChecks.apply(menu)
+        #expect(on.badge == nil)
     }
 
     @Test func miniWaveShowsTheState() {
