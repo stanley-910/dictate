@@ -328,7 +328,7 @@ recordings and history, the signing certificate and the downloaded source.
   or a file path; `null` skips that one.
 - A floating pill above the Dock shows a live waveform while recording
   (`indicator: false` hides it). Its dot and a word or symbol say what is
-  going on: a ⎋ badge after a first Escape on a long recording (VoiceOver
+  going on: the time recorded so far (0:14), a ⎋ badge after a first Escape on a long recording (VoiceOver
   says "Press Escape again to cancel"), a
   countdown in the last `maximumWarnSeconds`, "No input" (or the mic it
   switched to) when the input goes silent, "Copied" when

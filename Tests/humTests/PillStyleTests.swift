@@ -276,8 +276,13 @@ struct PillMotionTests {
     @Test @MainActor func labelWidth() {
         let wave = WaveView()
         let now = Date()
+        // A recording's timer fits the resting pill, even past ten minutes.
         wave.mode = .recording
-        #expect(wave.labelWidth(at: now) == 0)
+        wave.takeStart = now.addingTimeInterval(-14)
+        #expect(wave.labelWidth(at: now) > 0)
+        #expect(PillStyle.width(label: wave.labelWidth(at: now)) == PillStyle.size.width)
+        wave.takeStart = now.addingTimeInterval(-600)
+        #expect(PillStyle.width(label: wave.labelWidth(at: now)) == PillStyle.size.width)
         wave.mode = .sendArmed
         #expect(wave.labelWidth(at: now) == 0)
         wave.mode = .armed

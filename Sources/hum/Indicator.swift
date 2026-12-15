@@ -33,6 +33,14 @@ final class Indicator {
     private var shown = false
     /// When the pill entered its current mode.
     private var since = Date()
+    /// When the pill was shown for a recording: its timer counts from here
+    /// through a cancel arm and back.
+    private var takeStart = Date()
+
+    /// Seconds the clock for `mode` has run: the take's for a recording.
+    private func clockElapsed(_ now: Date = Date()) -> TimeInterval {
+        now.timeIntervalSince(mode == .recording ? takeStart : since)
+    }
     /// The accessibility label last set.
     private var spoken = ""
     private var placing = false
@@ -131,6 +139,8 @@ final class Indicator {
         wave.reset()
         surface.highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         shown = true
+        takeStart = Date()
+        wave.takeStart = takeStart
         // A new mode enters itself; the same one starts its clock over here.
         if self.mode == mode { enter() } else { self.mode = mode }
         place()
@@ -184,7 +194,7 @@ final class Indicator {
     /// One timer fire: move what moves, then check the timer is still wanted.
     private func step() {
         // A still waveform under a countdown or a still decode: only the label changes.
-        let counting = mode == .ending || mode == .transcribing
+        let counting = mode == .ending || mode == .transcribing || mode == .recording
         if !wave.tick(), counting { wave.needsDisplay = true }
         // Only a count changes its label's width on its own.
         if counting { fit() }
@@ -209,7 +219,7 @@ final class Indicator {
     /// a countdown so it turns over on the second.
     private func reschedule(realign: Bool = false) {
         guard shown else { return stopTimer() }
-        let want = PillClock.tick(mode, elapsed: Date().timeIntervalSince(since), moving: wave.moving,
+        let want = PillClock.tick(mode, elapsed: clockElapsed(), moving: wave.moving,
                                   remaining: endsAt?.timeIntervalSinceNow, reduceMotion: wave.reduceMotion)
         let live = timer?.isValid == true
         switch (want, running) {
@@ -395,7 +405,10 @@ enum PillClock {
     static func tick(_ mode: Indicator.Mode, elapsed: TimeInterval, moving: Bool, remaining: TimeInterval?,
                      reduceMotion: Bool = false) -> Tick {
         switch mode {
-        case .recording, .armed, .micIssue, .nothing:
+        case .recording:
+            // The timer turns over each second even while the waveform is still.
+            return moving ? .frames : .countdown(first: untilNextSecond(elapsed))
+        case .armed, .micIssue, .nothing:
             return moving ? .frames : .idle
         case .ending:
             if moving { return .frames }
@@ -432,13 +445,19 @@ enum PillClock {
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
+    /// m:ss of a recording so far, counted in whole seconds: "0:14".
+    static func clock(_ elapsed: TimeInterval) -> String {
+        let s = max(0, Int(elapsed))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
     /// Whole seconds of a slow decode, at least 1: "1s", "2s".
     static func elapsed(_ seconds: TimeInterval) -> String { "\(max(1, Int(seconds)))s" }
 
     /// The text drawn beside the dot; nil draws only the waveform.
     static func label(_ mode: Indicator.Mode, elapsed: TimeInterval, remaining: TimeInterval?, note: String?) -> String? {
         switch mode {
-        case .recording: return nil
+        case .recording: return clock(elapsed)
         case .armed: return escape
         case .ending: return remaining.map(countdown)
         case .micIssue: return note ?? noInput
@@ -478,6 +497,8 @@ final class WaveView: NSView {
     var mode: Indicator.Mode = .recording
     /// When `mode` began, for the decode's settle and elapsed time.
     var since = Date()
+    /// When the take began, for the recording timer.
+    var takeStart = Date()
     var endsAt: Date?
     var note: String?
     /// With Reduce Motion a decode and a pending send hold still instead of sweeping.
@@ -712,7 +733,7 @@ final class WaveView: NSView {
 
     /// The label for the mode at `now`, set in the pill's font; nil: none.
     private func styledLabel(at now: Date, color: NSColor) -> NSAttributedString? {
-        guard let text = PillClock.label(mode, elapsed: now.timeIntervalSince(since),
+        guard let text = PillClock.label(mode, elapsed: now.timeIntervalSince(mode == .recording ? takeStart : since),
                                          remaining: endsAt?.timeIntervalSince(now), note: note) else { return nil }
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail

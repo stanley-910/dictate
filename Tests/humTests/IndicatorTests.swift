@@ -7,9 +7,10 @@ struct IndicatorTests {
     typealias Tick = PillClock.Tick
 
     @Test(arguments: [
-        // Recording-like modes tick only while the waveform moves.
+        // A recording's timer ticks on the second while the waveform is still;
+        // the other recording-like modes tick only while it moves.
         (Indicator.Mode.recording, 0.0, true, nil, Tick.frames),
-        (.recording, 5, false, nil, .idle),
+        (.recording, 5.3, false, nil, .countdown(first: 0.7 + 0.01)),
         (.armed, 0, true, nil, .frames),
         (.armed, 0, false, nil, .idle),
         (.micIssue, 0, false, nil, .idle),
@@ -57,7 +58,10 @@ struct IndicatorTests {
     }
 
     @Test(arguments: [
-        (Indicator.Mode.recording, 0.0, nil, nil, nil),
+        // A recording shows its time so far, in whole seconds.
+        (Indicator.Mode.recording, 0.0, nil, nil, "0:00"),
+        (.recording, 14.9, nil, nil, "0:14"),
+        (.recording, 75, nil, nil, "1:15"),
         (.armed, 0, nil, nil, "⎋"),
         (.ending, 0, 29.4, nil, "0:30"),
         (.ending, 0, nil, nil, nil),
@@ -71,7 +75,7 @@ struct IndicatorTests {
         (.sendArmed, 0, nil, nil, nil),
         (.copied, 0, nil, nil, "Copied"),
         // The note is for a mic issue only.
-        (.recording, 0, nil, "Switching mic", nil),
+        (.recording, 0, nil, "Switching mic", "0:00"),
     ] as [(Indicator.Mode, TimeInterval, TimeInterval?, String?, String?)])
     func label(_ mode: Indicator.Mode, _ elapsed: TimeInterval, _ remaining: TimeInterval?, _ note: String?, _ text: String?) {
         #expect(PillClock.label(mode, elapsed: elapsed, remaining: remaining, note: note) == text)
