@@ -860,8 +860,9 @@ final class WaveView: NSView {
     private func drawLitBorder(_ color: NSColor, elapsed: TimeInterval) {
         let t = CGFloat(min(1, max(0, elapsed / PillClock.litIn)))
         let r = look.corners.radius(bounds.height)
-        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: max(0, r - 0.75), yRadius: max(0, r - 0.75))
-        edge.lineWidth = 1.5
+        // Exactly over the glass's own edge (`PillGlass`), as fine as it is.
+        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: max(0, r - 0.25), yRadius: max(0, r - 0.25))
+        edge.lineWidth = 0.5
         color.withAlphaComponent(0.9 * t).setStroke()
         edge.stroke()
     }
