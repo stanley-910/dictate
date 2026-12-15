@@ -1040,6 +1040,13 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
 
     // MARK: UI
 
+    /// A click on Hum in the Dock, or opening the app again, opens Settings:
+    /// with it closed there is nothing else to show.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { settingsWindow.show() }
+        return true
+    }
+
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = mainMenu
