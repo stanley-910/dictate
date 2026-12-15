@@ -256,6 +256,9 @@ final class SettingsModel: ObservableObject {
     /// What dictation would make of `phrase` with the current settings.
     func result(_ phrase: String) -> String { config.withMenuPicks.postProcess(phrase) }
 
+    /// The built-in shorthands, grouped, with what saying each gives now.
+    var shorthands: [(String, [(String, String)])] { config.withMenuPicks.shorthandRows() }
+
     // MARK: Dictionary
 
     func addWord(_ word: String) {

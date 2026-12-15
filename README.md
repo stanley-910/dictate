@@ -194,9 +194,11 @@ recordings and history, the signing certificate and the downloaded source.
   crash or forced quit loses at most the last 2 s of audio. The next launch
   turns that file into a playable `.wav`, links `last.wav` to it and logs
   it. The finished recording is written whole and swapped in atomically.
-  Menu bar > Copy Last Transcript copies the text again; Transcribe Last
-  Recording decodes the audio again and copies the result; Recent Recordings
-  copies an older one's text (hold Option to decode it again). 0 keeps none.
+  Menu bar > Copy Last Transcript copies the text again; Settings ›
+  Recordings and menu bar > Recordings… copy an older one's text or decode
+  it again. 0 keeps none.
+- The menu's top line says whether the model is loaded (Ready), unloaded
+  (Inactive, the next recording loads it), Recording or Transcribing.
 - Menu bar > Settings… (Cmd-, while the menu is open) opens a window for
   everything in the config file: General, Appearance (theme, app icon, the
   pill's waveform, corners, transparency and colours, with a preview that
@@ -290,10 +292,8 @@ recordings and history, the signing certificate and the downloaded source.
   `casing` is `model` (as transcribed), `lower` (everything lowercase;
   dictionary terms keep their casing) or `sentence` (first letter uppercased).
   `endPeriod: false` drops the period that ends the transcript; periods inside
-  it, `?`, `!` and `...` stay. Menu bar > Style picks a preset over both:
-  Formal (as transcribed), Casual (no end period) or Very Casual (lowercase,
-  no end period). The pick is stored in app defaults and overrides the config
-  file.
+  it, `?`, `!` and `...` stay. Menu bar > Style sets both, and
+  `oxfordComma`, in the config file, as Settings › Transcription does.
 - `cursorContext` (default true) reads the text just before the cursor
   through Accessibility before pasting. Right after a word, a digit or
   punctuation (`,` `.` `?` `!` `;` `:` or a closing quote or bracket) the
@@ -321,7 +321,7 @@ recordings and history, the signing certificate and the downloaded source.
   through. `pillColors` sets any of `background`, `waveform`, `recording`,
   `transcribing`, `copied`, `cancelArmed` and `sendArmed` to an sRGB hex such
   as `"#FF5A4E"`; unset ones keep the stock colours.
-- The menu bar item has Copy Config Path for opening the file in an editor.
+- Settings › General has Show in Finder and Open for the config file.
 - `sounds: false` silences everything, as does menu bar > Mute Sounds (stored
   in app defaults); `soundPack` names a sound per event
   (`start`, `stop`, `cancel`, `arm`, `warn`, `copied`, `nothing`), each a name from /System/Library/Sounds
@@ -376,7 +376,8 @@ recordings and history, the signing certificate and the downloaded source.
   downloaded (an install from before 2 was the default).
 - `transcriptStyle` (default `default`, the model's own): `clean` has the
   model leave out fillers ("um", "uh") and some repetitions and false
-  starts; `verbatim` keeps them. Only models with transcript styles read it
+  starts; `verbatim` keeps them. Menu bar > Remove Fillers switches between
+  the two (a dash while it is the model's own). Only models with transcript styles read it
   (Cohere Transcribe 2); for others it is ignored, with a line in the log.
 - `dictionary` is a list of correct spellings (names, tools, jargon). Each
   is matched fuzzily against the transcript after recognition, ignoring
@@ -535,11 +536,11 @@ recordings and history, the signing certificate and the downloaded source.
 - Menu bar > Dictionary (Cmd-D while the menu is open) edits `dictionary`
   in a window, one term per line; Save writes the config file (keys come
   out sorted and pretty-printed, a symlinked file stays a link).
-- Menu bar > Cheat Sheet lists the plain replacements, then each phrase in
-  `cheatSheet` with what the replacements turn it into now; picking a row
-  copies the result. Handy for a spoken grammar built from regex rules,
-  such as emoticons: `"cheatSheet": ["smile face", "wink tongue face"]`
-  shows `:)` and `;P` beside them. Below them, grouped, are the built-in
+- Settings › Dictionary (menu bar > Cheat Sheet…) lists each phrase in
+  `cheatSheet` with what saying it gives now. Handy for a spoken grammar
+  built from regex rules, such as emoticons:
+  `"cheatSheet": ["smile face", "wink tongue face"]` shows `:)` and `;P`
+  beside them. Under Built in, grouped, each with a Copy button, are the
   shorthands (layout, "paste", Big-O, comparisons, names, code, math,
   units), each run through the post-processing now; groups whose flag is
   off drop out.

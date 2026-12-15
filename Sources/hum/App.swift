@@ -20,8 +20,9 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private let iconOverlay = NSImageView()
     private let micMenu = NSMenu(title: "Microphone")
     private let styleMenu = NSMenu(title: "Style")
-    private let cheatMenu = NSMenu(title: "Cheat Sheet")
-    private let recentMenu = NSMenu(title: "Recent Recordings")
+    private let mainMenu = NSMenu()
+    private let statusLine = MenuStatusView()
+    private let fillersItem = NSMenuItem(title: "Remove Fillers", action: nil, keyEquivalent: "")
     private lazy var settingsWindow = SettingsWindow(actions: SettingsModel.Actions(
         pickMicrophone: { uid in
             AudioDevices.selectedUID = uid
@@ -989,63 +990,50 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
 
     // MARK: UI
 
-    @objc private func copyConfigPath() {
-        Paster.copy(Config.path.path)
-    }
-
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let menu = NSMenu()
-        let version = Update.currentVersion.map { " \($0)" } ?? " (\(Update.current))"
-        menu.addItem(withTitle: "Hum\(version)", action: nil, keyEquivalent: "")
+        let menu = mainMenu
+        menu.delegate = self
+        func add(_ title: String, _ icon: LineIcon?, _ action: Selector?, key: String = "", submenu: NSMenu? = nil) -> NSMenuItem {
+            let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            entry.target = action == nil ? nil : self
+            entry.image = icon?.image
+            if let submenu {
+                submenu.delegate = self
+                entry.submenu = submenu
+            }
+            menu.addItem(entry)
+            return entry
+        }
+        let status = NSMenuItem()
+        status.view = statusLine
+        menu.addItem(status)
         updateItem.action = #selector(updatePicked)
         updateItem.target = self
+        updateItem.image = LineIcon.update.image
         menu.addItem(updateItem)
         menu.addItem(NSMenuItem.separator())
-        let micItem = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
-        micMenu.delegate = self
-        micItem.submenu = micMenu
-        menu.addItem(micItem)
-        menu.addItem(NSMenuItem.separator())
-        let styleItem = NSMenuItem(title: "Style", action: nil, keyEquivalent: "")
-        styleMenu.delegate = self
-        styleItem.submenu = styleMenu
-        menu.addItem(styleItem)
-        let muteItem = NSMenuItem(title: "Mute Sounds", action: #selector(toggleMute(_:)), keyEquivalent: "")
-        muteItem.target = self
+        _ = add("Microphone", .microphone, nil, submenu: micMenu)
+        _ = add("Style", .style, nil, submenu: styleMenu)
+        fillersItem.action = #selector(toggleFillers)
+        fillersItem.target = self
+        fillersItem.image = LineIcon.fillers.image
+        menu.addItem(fillersItem)
+        let muteItem = add("Mute Sounds", .mute, #selector(toggleMute(_:)))
         muteItem.state = Config.soundsMuted ? .on : .off
-        menu.addItem(muteItem)
         menu.addItem(NSMenuItem.separator())
-        let cheatItem = NSMenuItem(title: "Cheat Sheet", action: nil, keyEquivalent: "")
-        cheatMenu.delegate = self
-        cheatItem.submenu = cheatMenu
-        menu.addItem(cheatItem)
-        let dictItem = NSMenuItem(title: "Dictionary…", action: #selector(showDictionary), keyEquivalent: "d")
-        dictItem.target = self
-        menu.addItem(dictItem)
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
+        _ = add("Recordings…", .recordings, #selector(showRecordingsWindow), key: "r")
+        _ = add("Dictionary…", .dictionary, #selector(showDictionary), key: "d")
+        _ = add("Cheat Sheet…", .cheatSheet, #selector(showCheatSheet))
+        _ = add("Copy Last Transcript", .copy, #selector(copyLastTranscript))
         menu.addItem(NSMenuItem.separator())
-        let lastText = NSMenuItem(title: "Copy Last Transcript", action: #selector(copyLastTranscript), keyEquivalent: "")
-        lastText.target = self
-        menu.addItem(lastText)
-        let lastAudio = NSMenuItem(title: "Transcribe Last Recording", action: #selector(transcribeLastRecording), keyEquivalent: "")
-        lastAudio.target = self
-        menu.addItem(lastAudio)
-        let recentItem = NSMenuItem(title: "Recent Recordings", action: nil, keyEquivalent: "")
-        recentMenu.delegate = self
-        recentItem.submenu = recentMenu
-        menu.addItem(recentItem)
-        let inspector = NSMenuItem(title: "Recordings…", action: #selector(showRecordingsWindow), keyEquivalent: "r")
-        inspector.target = self
-        menu.addItem(inspector)
+        _ = add("Settings…", .settings, #selector(showSettings), key: ",")
+        _ = add("Keyboard Shortcuts", .shortcuts, #selector(showShortcuts))
         menu.addItem(NSMenuItem.separator())
-        let copyPath = NSMenuItem(title: "Copy Config Path", action: #selector(copyConfigPath), keyEquivalent: "")
-        copyPath.target = self
-        menu.addItem(copyPath)
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.image = LineIcon.quit.image
+        menu.addItem(quit)
+        updateMainMenu()
         item.menu = menu
         statusItem = item
         setIcon(.idle)
@@ -1074,66 +1062,6 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     @objc private func copyLastTranscript() {
         guard let text = Recovery.lastText else { return beep() }
         Paster.copy(text)
-    }
-
-    /// Decodes the newest saved recording again and copies the text: for a
-    /// recording that failed, was cancelled by mistake, or pasted into the
-    /// wrong place.
-    @objc private func transcribeLastRecording() {
-        guard let take = Recovery.recent().first else {
-            log("no saved recording")
-            return beep()
-        }
-        retranscribe(take)
-    }
-
-    /// One row per saved recording: copies its text, or with Option held,
-    /// decodes it again (also what a row with no text does).
-    private func updateRecentMenu() {
-        recentMenu.removeAllItems()
-        let takes = Recovery.recent()
-        if takes.isEmpty {
-            recentMenu.addItem(NSMenuItem(title: "None", action: nil, keyEquivalent: ""))
-            return
-        }
-        let time = DateFormatter()
-        time.dateFormat = "MMM d, HH:mm"
-        for take in takes {
-            let when = take.date.map(time.string(from:)) ?? take.id
-            let length = Int(take.seconds.rounded())
-            let text = take.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let preview = text.isEmpty ? "no text" : (text.count > 40 ? text.prefix(40) + "…" : text)
-            let copy = NSMenuItem(title: "\(when) · \(length / 60):\(String(format: "%02d", length % 60)) · \(preview)",
-                                  action: #selector(recentPicked(_:)), keyEquivalent: "")
-            copy.target = self
-            copy.representedObject = take.id
-            recentMenu.addItem(copy)
-            let again = NSMenuItem(title: "Transcribe \(when) Again", action: #selector(recentRetranscribe(_:)), keyEquivalent: "")
-            again.target = self
-            again.representedObject = take.id
-            again.isAlternate = true
-            again.keyEquivalentModifierMask = .option
-            recentMenu.addItem(again)
-        }
-        recentMenu.addItem(NSMenuItem.separator())
-        let folder = NSMenuItem(title: "Show in Finder", action: #selector(showRecordings), keyEquivalent: "")
-        folder.target = self
-        recentMenu.addItem(folder)
-    }
-
-    @objc private func recentPicked(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        let take = Recovery.Take(id: id)
-        if let text = take.text, !text.isEmpty { Paster.copy(text) } else { retranscribe(take) }
-    }
-
-    @objc private func recentRetranscribe(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        retranscribe(Recovery.Take(id: id))
-    }
-
-    @objc private func showRecordings() {
-        NSWorkspace.shared.open(Recovery.recordings)
     }
 
     private func retranscribe(_ take: Recovery.Take) {
@@ -1223,71 +1151,75 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         switch menu {
         case micMenu: updateMicrophoneMenu()
         case styleMenu: updateStyleMenu()
-        case cheatMenu: updateCheatMenu()
-        case recentMenu: updateRecentMenu()
+        case mainMenu: updateMainMenu()
         default: break
         }
     }
 
-    /// No checkmark when the config file sets a mix no preset matches.
+    /// The top line, the update item and Remove Fillers, as they are when the menu opens.
+    private func updateMainMenu() {
+        statusLine.show(MenuStatus.of(state, loaded: dictation.transcriber.isLoaded))
+        updateItem.isHidden = updates.available == nil
+        let settings = settingsWindow.model
+        settings.reload()
+        fillersItem.isHidden = !SettingsModel.Model(url: settings.currentModel).takesStyle
+        fillersItem.state = switch config.transcriptStyle {
+        case .clean: .on
+        case .verbatim: .off
+        case .default: .mixed
+        }
+    }
+
+    /// Casing and punctuation, the same choices as Settings › Transcription.
     private func updateStyleMenu() {
         styleMenu.removeAllItems()
-        let current = config.withMenuPicks.style
-        for style in Config.Style.allCases {
-            let item = NSMenuItem(title: style.title, action: #selector(pickStyle(_:)), keyEquivalent: "")
+        let settings = settingsWindow.model
+        settings.reload()
+        styleMenu.addItem(NSMenuItem.sectionHeader(title: "Casing"))
+        for (title, casing) in [("Model default", Config.Casing.model), ("Sentence case", .sentence), ("lowercase", .lower)] {
+            let item = NSMenuItem(title: title, action: #selector(pickCasing(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = style.rawValue
-            item.state = style == current ? .on : .off
+            item.representedObject = casing.rawValue
+            item.state = settings.casing == casing ? .on : .off
             styleMenu.addItem(item)
         }
+        styleMenu.addItem(NSMenuItem.separator())
+        let period = NSMenuItem(title: "End with a Period", action: #selector(toggleEndPeriod), keyEquivalent: "")
+        period.target = self
+        period.state = settings.endPeriod ? .on : .off
+        styleMenu.addItem(period)
+        let oxford = NSMenuItem(title: "Oxford Comma", action: #selector(toggleOxfordComma), keyEquivalent: "")
+        oxford.target = self
+        oxford.state = settings.config.oxfordComma ? .on : .off
+        styleMenu.addItem(oxford)
     }
 
-    /// Plain replacements as written, then each `cheatSheet` phrase run
-    /// through the replacements, then the built-in shorthands run through
-    /// the whole post-processing, so the list always shows what dictating
-    /// it gives now. Picking a row copies the result.
-    private func updateCheatMenu() {
-        cheatMenu.removeAllItems()
-        let rows = config.replacements.filter { $0.regex != true }.map { ($0.from, $0.to) }
-        let phrases = config.cheatSheet.map { ($0, Replacements.apply($0, rules: config.replacements)) }
-        let sections: [(String?, [(String, String)])] = [(nil, rows), (nil, phrases)]
-            + config.withMenuPicks.shorthandRows().map { ($0.0, $0.1) }
-        let width = sections.flatMap { $0.1 }.map { $0.0.count }.max() ?? 0
-        for (title, section) in sections where !section.isEmpty {
-            if cheatMenu.numberOfItems > 0 { cheatMenu.addItem(NSMenuItem.separator()) }
-            if let title {
-                let header = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-                header.isEnabled = false
-                cheatMenu.addItem(header)
-            }
-            for (said, result) in section {
-                let item = NSMenuItem(title: "", action: #selector(copyCheat(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = result
-                item.attributedTitle = NSAttributedString(
-                    string: said.padding(toLength: width + 2, withPad: " ", startingAt: 0)
-                        + result.replacingOccurrences(of: "\n", with: "↵"),
-                    attributes: [.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)])
-                cheatMenu.addItem(item)
-            }
-        }
-        if cheatMenu.items.isEmpty {
-            let empty = NSMenuItem(title: "None", action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            cheatMenu.addItem(empty)
-        }
+    @objc private func pickCasing(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let casing = Config.Casing(rawValue: raw) else { return }
+        settingsWindow.model.setCasing(casing)
     }
 
-    @objc private func copyCheat(_ sender: NSMenuItem) {
-        guard let result = sender.representedObject as? String else { return }
-        Paster.copy(result)
+    @objc private func toggleEndPeriod() {
+        let settings = settingsWindow.model
+        settings.setEndPeriod(!settings.endPeriod)
     }
 
-    @objc private func pickStyle(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String else { return }
-        Config.pickedStyle = Config.Style(rawValue: raw)
-        dictation.config = config.withMenuPicks
-        log("style: \(raw)")
+    @objc private func toggleOxfordComma() {
+        let settings = settingsWindow.model
+        settings.set("oxfordComma", !settings.config.oxfordComma)
+    }
+
+    /// From the model's own default, the first pick removes them.
+    @objc private func toggleFillers() {
+        settingsWindow.model.set("transcriptStyle", config.transcriptStyle == .clean ? "verbatim" : "clean")
+    }
+
+    @objc private func showCheatSheet() {
+        settingsWindow.show(.dictionary)
+    }
+
+    @objc private func showShortcuts() {
+        settingsWindow.show(.shortcuts)
     }
 
     @objc private func toggleMute(_ sender: NSMenuItem) {
@@ -1302,18 +1234,30 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         menu.removeAllItems()
         let picked = AudioDevices.selectedUID ?? config.microphone
         let effective = AudioDevices.resolve(configured: config.microphone)
+        menu.addItem(NSMenuItem.sectionHeader(title: "Microphone"))
         let defaultItem = NSMenuItem(title: "System Default", action: #selector(pickMicrophone(_:)), keyEquivalent: "")
         defaultItem.target = self
         defaultItem.state = picked == nil ? .on : .off
+        defaultItem.image = LineIcon.microphone.image
         menu.addItem(defaultItem)
-        menu.addItem(NSMenuItem.separator())
         for device in AudioDevices.inputDevices() {
             let item = NSMenuItem(title: device.name, action: #selector(pickMicrophone(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = device.uid
             item.state = (picked != nil && device == effective) ? .on : .off
+            item.image = LineIcon.forDevice(device).image
             menu.addItem(item)
         }
+        menu.addItem(NSMenuItem.separator())
+        let builtIn = NSMenuItem(title: "Prefer Built-in Microphone", action: #selector(togglePreferBuiltIn), keyEquivalent: "")
+        builtIn.target = self
+        builtIn.state = config.preferBuiltInMic ? .on : .off
+        builtIn.image = LineIcon.laptop.image
+        menu.addItem(builtIn)
+    }
+
+    @objc private func togglePreferBuiltIn() {
+        settingsWindow.model.set("preferBuiltInMic", !config.preferBuiltInMic)
     }
 
     @objc private func pickMicrophone(_ sender: NSMenuItem) {
@@ -1333,3 +1277,76 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
 }
 
 import AVFoundation
+
+/// The menu's top line: Hum, and whether the model is loaded or busy.
+enum MenuStatus: Equatable {
+    case ready, inactive, recording, transcribing
+
+    static func of(_ state: HumApp.State, loaded: Bool) -> MenuStatus {
+        switch state {
+        case .recording: .recording
+        case .transcribing: .transcribing
+        case .idle: loaded ? .ready : .inactive
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .ready: "Ready"
+        case .inactive: "Inactive"
+        case .recording: "Recording"
+        case .transcribing: "Transcribing"
+        }
+    }
+
+    var color: NSColor {
+        switch self {
+        case .ready: NSColor(srgbRed: 0x5E / 255, green: 0xDC / 255, blue: 0x8A / 255, alpha: 1)
+        case .inactive: .tertiaryLabelColor
+        case .recording: PillStyle.coral
+        case .transcribing: .systemBlue
+        }
+    }
+}
+
+/// "Hum" in bold on the left, a coloured dot and the status on the right.
+final class MenuStatusView: NSView {
+    private let name = NSTextField(labelWithString: "Hum")
+    private let dot = NSView()
+    private let label = NSTextField(labelWithString: "")
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        autoresizingMask = [.width]
+        name.font = .boldSystemFont(ofSize: 13)
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = .secondaryLabelColor
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 3.5
+        for view in [name, dot, label] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            name.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            name.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            dot.widthAnchor.constraint(equalToConstant: 7),
+            dot.heightAnchor.constraint(equalToConstant: 7),
+            dot.trailingAnchor.constraint(equalTo: label.leadingAnchor, constant: -6),
+            dot.centerYAnchor.constraint(equalTo: centerYAnchor),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: dot.leadingAnchor, constant: -12),
+        ])
+        if let version = Update.currentVersion { toolTip = "Hum \(version)" }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ status: MenuStatus) {
+        label.stringValue = status.title
+        dot.layer?.backgroundColor = status.color.cgColor
+        setAccessibilityLabel("Hum, \(status.title)")
+    }
+}
+

@@ -591,6 +591,24 @@ struct DictionaryPage: View {
             } footer: {
                 Text("What you can say. The right side follows your current settings.").font(.callout).foregroundStyle(.secondary)
             }
+            Section {
+                VStack(spacing: 0) {
+                    ForEach(model.shorthands, id: \.0) { group, rows in
+                        Text(group).font(.caption).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8).padding(.bottom, 2)
+                        ForEach(rows, id: \.0) { said, result in
+                            TableRow { Text(said).foregroundStyle(.secondary) }
+                                right: { Text(result.replacingOccurrences(of: "\n", with: "↵")).textSelection(.enabled) }
+                                action: {
+                                    Button { Paster.copy(result) } label: { Image(systemName: "doc.on.doc") }
+                                        .buttonStyle(.borderless).foregroundStyle(.secondary).help("Copy")
+                                }
+                        }
+                    }
+                }
+            } header: {
+                Text("Built in")
+            }
         }
     }
 }
