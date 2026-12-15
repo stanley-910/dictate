@@ -9,17 +9,25 @@ import SwiftUI
 /// up on the spot, a decode sweeps, a send washes mint. Each state shows only
 /// as much waveform as its label leaves room for, as the pill does.
 struct PillPreview: NSViewRepresentable {
+    /// Every state with a colour of its own, in the order a take goes through them.
     enum State: String, CaseIterable, Identifiable {
-        case recording, transcribing, copied
+        case recording, cancel, transcribing, send, pasted, sent, copied
         var id: String { rawValue }
         var title: String { rawValue.capitalized }
         var mode: Indicator.Mode {
             switch self {
             case .recording: .recording
+            case .cancel: .armed
             case .transcribing: .transcribing
+            case .send: .sendArmed
+            case .pasted: .pasted
+            case .sent: .sent
             case .copied: .copied
             }
         }
+        /// Sweeping, or listening: these keep moving while hovered.
+        var sweeps: Bool { self == .transcribing || self == .send }
+        var listens: Bool { self == .recording || self == .cancel }
     }
 
     var look: PillLook
@@ -64,11 +72,12 @@ final class PillPreviewView: NSView {
     private func rest() {
         wave.mode = state.mode
         wave.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        started = Date().addingTimeInterval(state == .transcribing ? -2.4 : 0)
+        // A decode a moment in; a paste or send already landed.
+        started = Date().addingTimeInterval(state == .transcribing ? -0.42 : state == .pasted || state == .sent ? -1 : 0)
         wave.since = started
         wave.reset()
         wave.preview(levels: PillPreviewView.voice(PillStyle.bars, from: 0), level: 0.6,
-                     sweep: state == .transcribing ? 0.45 : nil)
+                     sweep: state.sweeps ? 0.45 : nil)
         frameCount = PillStyle.bars
         layoutPill()
     }
@@ -107,6 +116,8 @@ final class PillPreviewView: NSView {
     override func mouseEntered(with event: NSEvent) {
         guard timer == nil else { return }
         wave.startSweep()
+        // A landing plays again from the start: the fill, or the border coming up.
+        if state == .pasted || state == .sent { wave.since = Date() }
         let t = Timer(timeInterval: PillClock.frame, repeats: true) { [weak self] _ in self?.step() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -125,7 +136,7 @@ final class PillPreviewView: NSView {
 
     private func step() {
         frameCount += 1
-        if state == .recording {
+        if state.listens {
             // As loud as the made-up voice is now, in the RMS the recorder would report.
             let level = PillPreviewView.voice(1, from: frameCount)[0]
             wave.target = level <= 0.06 ? 0 : pow(10, (level * 40 - 50) / 20)
