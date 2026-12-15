@@ -15,8 +15,9 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private let updateItem = NSMenuItem(title: "Check for Updates…", action: nil, keyEquivalent: "")
     private var updatePopover: NSPopover?
     /// The glyph and colour last set, so the update badge can be added to it.
-    private var iconGlyph = "○"
-    private var iconColor: NSColor = .labelColor
+    private var iconState: MenuBarIcon.State = .idle
+    /// The heart and the update dot, over the template bird.
+    private let iconOverlay = NSImageView()
     private let micMenu = NSMenu(title: "Microphone")
     private let styleMenu = NSMenu(title: "Style")
     private let cheatMenu = NSMenu(title: "Cheat Sheet")
@@ -200,7 +201,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         } else {
             updateItem.title = "Check for Updates…"
         }
-        setIcon(iconGlyph, color: iconColor)
+        setIcon(iconState)
     }
 
     /// Never over a recording or a decode: waits until hum is idle.
@@ -299,7 +300,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     }
 
     private func setIdleIcon() {
-        setIcon("○", color: secureInput ? .tertiaryLabelColor : .labelColor)
+        setIcon(secureInput ? .dim : .idle)
     }
 
     /// Hotkeys from config; index 0 follows `mode`, index 1 is always hold.
@@ -388,7 +389,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 log("waiting for Accessibility: System Settings > Privacy & Security > Accessibility > Hum")
                 warnedAboutAccessibility = true
             }
-            setIcon("○", color: .tertiaryLabelColor)
+            setIcon(.dim)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self, self.listener == nil else { return }
                 self.startListening()
@@ -515,7 +516,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             advanceSend()
         }
         _ = ClipboardHistory.shared.takePastedByHand()
-        setIcon("●", color: .systemRed)
+        setIcon(.recording)
         if config.indicator {
             indicator.position = config.indicatorPosition
             indicator.margin = config.indicatorMargin
@@ -539,7 +540,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 self.playSound(self.config.soundPack.warn)
                 self.indicator.endsAt = (self.dictation.recorder.startedAt ?? Date()).addingTimeInterval(self.config.maximumSeconds)
                 if !self.cancelArmed {
-                    self.setIcon("●", color: .systemPurple)
+                    self.setIcon(.recording)
                     self.indicator.mode = .ending
                 }
             }
@@ -567,14 +568,14 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             return
         }
         cancelArmed = true
-        setIcon("●", color: .systemYellow)
+        setIcon(.recording)
         indicator.mode = .armed
         playSound(config.soundPack.arm)
         cancelArmTimer?.invalidate()
         cancelArmTimer = Timer.scheduledTimer(withTimeInterval: confirmWindow, repeats: false) { [weak self] _ in
             guard let self, self.recording else { return }
             self.cancelArmed = false
-            self.setIcon("●", color: self.nearMaximum ? .systemPurple : .systemRed)
+            self.setIcon(.recording)
             self.indicator.mode = self.nearMaximum ? .ending : .recording
         }
     }
@@ -682,7 +683,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         case .recording:
             break
         case .transcribing:
-            setIcon("◐", color: .systemOrange)
+            setIcon(.transcribing)
             // Only a Return left to decide: say so rather than look busy.
             let onlySend = pendingSend != nil && deliveries.isEmpty && ready.isEmpty
             indicator.mode = onlySend || sendAhead ? .sendArmed : .transcribing
@@ -1017,7 +1018,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
-        setIcon("○")
+        setIcon(.idle)
     }
 
     /// Never shown (the app has no Dock icon or menu bar of its own), but key
@@ -1141,24 +1142,29 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         recordingsWindow?.show()
     }
 
-    private func setIcon(_ glyph: String, color: NSColor = .labelColor) {
-        iconGlyph = glyph
-        iconColor = color
+    private func setIcon(_ state: MenuBarIcon.State) {
+        iconState = state
         guard let button = statusItem?.button else { return }
-        let title = NSMutableAttributedString(
-            string: glyph,
-            attributes: [.foregroundColor: color, .font: NSFont.systemFont(ofSize: 14)])
-        // A small dot beside the icon while an update is waiting, seen
-        // without opening the menu.
-        if updates.available != nil {
-            title.append(NSAttributedString(string: "•", attributes: [
-                .foregroundColor: NSColor.controlAccentColor,
-                .font: NSFont.systemFont(ofSize: 10, weight: .bold),
-                .baselineOffset: 6,
-            ]))
+        button.title = ""
+        button.image = MenuBarIcon.bird
+        button.imagePosition = .imageOnly
+        // Dimmed while a stop could not paste, as the old hollow ring was.
+        button.appearsDisabled = state == .dim
+        if iconOverlay.superview == nil {
+            iconOverlay.imageScaling = .scaleNone
+            iconOverlay.imageAlignment = .alignCenter
+            iconOverlay.frame = button.bounds
+            iconOverlay.autoresizingMask = [.width, .height]
+            iconOverlay.unregisterDraggedTypes()
+            button.addSubview(iconOverlay)
         }
-        button.attributedTitle = title
-        statusItem?.length = updates.available != nil ? NSStatusItem.variableLength : NSStatusItem.squareLength
+        // The dot beside the bird while an update is waiting, seen without opening the menu.
+        let overlay = MenuBarIcon.overlay(state, update: updates.available != nil)
+        iconOverlay.image = overlay
+        iconOverlay.isHidden = overlay == nil
+        button.setAccessibilityLabel(["Hum", state == .recording ? "recording" : state == .transcribing ? "transcribing" : nil,
+                                      updates.available != nil ? "update available" : nil].compactMap { $0 }.joined(separator: ", "))
+        statusItem?.length = NSStatusItem.squareLength
     }
 
     private func beep() { NSSound.beep() }
