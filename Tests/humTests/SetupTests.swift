@@ -21,6 +21,16 @@ struct SetupTests {
         guard case .array = Setup.value(#"["a","b"]"#) else { Issue.record("array"); return }
     }
 
+    @Test func nullPutsAChoiceBackToDefault() throws {
+        let url = file()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"pillWave": "bars"}"#.utf8).write(to: url)
+        try Setup.set("pillWave", to: .null, in: url)
+        try Setup.set("appearance", to: .null, in: url)
+        let c = try JSONDecoder().decode(Config.self, from: Data(contentsOf: url))
+        #expect(c.pillWave == .halftone && c.appearance == .system)
+    }
+
     @Test func setsOneKeyAndKeepsTheRest() throws {
         let url = file()
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

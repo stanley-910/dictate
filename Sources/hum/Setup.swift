@@ -40,7 +40,9 @@ enum Setup {
             "pillWave": PillLook.Wave.allCases.map(\.rawValue), "pillCorners": PillLook.Corners.allCases.map(\.rawValue),
             "appearance": Config.Appearance.allCases.map(\.rawValue), "appIcon": Config.AppIconChoice.allCases.map(\.rawValue),
         ]
-        if let allowed = choices[key] {
+        // null puts the default back.
+        let isNull = if case .null = value { true } else { false }
+        if let allowed = choices[key], !isNull {
             guard case .string(let s) = value, allowed.contains(s) else {
                 throw SetError.badValue(key, "use one of " + allowed.joined(separator: ", "))
             }
