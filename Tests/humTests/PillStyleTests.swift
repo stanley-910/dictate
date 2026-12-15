@@ -99,6 +99,24 @@ struct PillStyleTests {
 
     /// A pending send turns the bars mint: brightest under the band, and one
     /// even mint with Reduce Motion.
+    /// A rewind draws the take in the pill's own style, not always as bars.
+    @Test @MainActor func rewindFollowsTheStyle() throws {
+        let render = PillRender()
+        let size = NSSize(width: 460, height: PillStyle.size.height + WaveView.captionHeight)
+        func pixels(_ wave: PillLook.Wave) throws -> Data {
+            let back = render.rewind()
+            var look = PillLook()
+            look.wave = wave
+            back.look = look
+            let rep = try #require(render.bitmap(back, size: size))
+            return try #require(rep.representation(using: .png, properties: [:]))
+        }
+        let bars = try pixels(.bars)
+        for style in PillLook.Wave.allCases where style != .bars {
+            #expect(try pixels(style) != bars, "\(style) drew as bars")
+        }
+    }
+
     @Test @MainActor func rendersTheSendSweep() throws {
         let render = PillRender()
         let levels = [Float](repeating: 1, count: PillStyle.bars)
@@ -141,7 +159,9 @@ struct PillStyleTests {
     @MainActor func styleSheet() throws {
         let path = try #require(ProcessInfo.processInfo.environment["HUM_PILL_STYLES"])
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-        try #require(PillRender().styleSheet()).write(to: url)
+        // HUM_PILL_ONLY=rewind keeps just the rows whose title has that word.
+        let only = ProcessInfo.processInfo.environment["HUM_PILL_ONLY"]
+        try #require(PillRender().styleSheet(only: only)).write(to: url)
     }
 
     /// Opt-in (`HUM_PILL_PERF`): how long one recording frame takes to draw in
@@ -407,7 +427,7 @@ struct PillRender {
 
     /// Each waveform style recording, decoding, sending and copied, then the
     /// corner and glass options, on a light and a dark desktop.
-    func styleSheet() -> Data? {
+    func styleSheet(only: String? = nil) -> Data? {
         let speech = PillRender.speech(PillStyle.bars)
         var rows: [Sample] = []
         for style in PillLook.Wave.allCases {
@@ -419,6 +439,9 @@ struct PillRender {
             let copied = wave(.copied, levels: speech, level: 0, look: look)
             rows.append(Sample(title: "\(style.title) · copied", wave: copied, width: PillStyle.width(label: copied.labelWidth(at: now))))
             rows.append(Sample(title: "\(style.title) · silent", wave: wave(.recording, levels: [], level: 0, look: look)))
+            let back = rewind()
+            back.look = look
+            rows.append(Sample(title: "\(style.title) · rewind", wave: back, height: PillStyle.size.height + WaveView.captionHeight, width: 460))
         }
         for corners in PillLook.Corners.allCases {
             var look = PillLook()
@@ -434,7 +457,7 @@ struct PillRender {
         solid.colors.background = "#2B2440"
         solid.colors.waveform = "#FFD9A0"
         rows.append(Sample(title: "Solid · custom", wave: wave(.recording, levels: speech, level: 0.75, look: solid)))
-        return sheet(rows)
+        return sheet(only.map { word in rows.filter { $0.title.lowercased().contains(word) } } ?? rows)
     }
 
     /// Every state on a light and a dark desktop, as PNG data.

@@ -884,6 +884,15 @@ final class WaveView: NSView {
             return CGFloat(a + (b - a) * t)
         }
         func taper(_ x: CGFloat) -> CGFloat { PillStyle.taper(at: (x - start) / span, count: count) }
+        strip(cg, start: start, right: right, mid: mid, half: half, shift: shift, color: color, send: send,
+              level: level, taper: taper, ink: ink)
+    }
+
+    /// Draws the look's strip between `start` and `right`: the live pill and the rewind share it.
+    private func strip(_ cg: CGContext, start: CGFloat, right: CGFloat, mid: CGFloat, half: CGFloat, shift: CGFloat,
+                       color: NSColor, send: NSColor, level: (CGFloat) -> CGFloat, taper: (CGFloat) -> CGFloat,
+                       ink: (_ f: CGFloat, _ taper: CGFloat) -> (mint: CGFloat, alpha: CGFloat)) {
+        let span = right - start
         /// Absolute column numbers at `pitch` that land inside the run.
         func columns(_ pitch: CGFloat, inset: CGFloat) -> ClosedRange<Int>? {
             let a = Int(((start + inset + shift) / pitch).rounded(.up)), b = Int(((right - inset + shift) / pitch).rounded(.down))
@@ -1013,6 +1022,35 @@ final class WaveView: NSView {
         let left = WaveView.editInset, track = WaveView.editTrack(bounds.width)
         // Fractional, so the line glides rather than stepping a pixel or a bar at a time.
         let cutX = left + track * edit.position
+        if look.wave != .bars, let cg = NSGraphicsContext.current?.cgContext {
+            // The take in the pill's own style: kept part solid, the part to cut dim.
+            let step = WaveView.barWidth + WaveView.barGap, levels = edit.bars
+            let right = left + CGFloat(levels.count) * step
+            func level(_ x: CGFloat) -> CGFloat {
+                let p = (x - left) / step
+                guard p >= 0, !levels.isEmpty else { return 0 }
+                let i = min(levels.count - 1, Int(p)), t = Float(p - CGFloat(i))
+                let a = levels[i], b = levels[min(levels.count - 1, i + 1)]
+                return CGFloat(a + (b - a) * t)
+            }
+            let color = look.colors.color(\.waveform), send = look.colors.color(\.sendArmed)
+            for (rect, alpha) in [(NSRect(x: 0, y: 0, width: cutX, height: h), 0.92),
+                                  (NSRect(x: cutX, y: 0, width: bounds.width - cutX, height: h), 0.22)] {
+                cg.saveGState()
+                cg.clip(to: rect)
+                cg.setAlpha(alpha)
+                strip(cg, start: left, right: right, mid: mid, half: maxH / 2, shift: 0, color: color, send: send,
+                      level: level, taper: { _ in 1 }, ink: { _, _ in (0, 1) })
+                cg.restoreGState()
+            }
+        } else {
+            drawEditBars(edit, left: left, mid: mid, maxH: maxH, cutX: cutX, h: h)
+        }
+        drawCut(edit, cutX: cutX, mid: mid, waveH: waveH, h: h)
+    }
+
+    /// The take as bars, as the pill drew it before it had styles.
+    private func drawEditBars(_ edit: Edit, left: CGFloat, mid: CGFloat, maxH: CGFloat, cutX: CGFloat, h: CGFloat) {
         let w = WaveView.barWidth, step = w + WaveView.barGap
         let bars = NSBezierPath()
         for (i, level) in edit.bars.enumerated() {
@@ -1026,16 +1064,19 @@ final class WaveView: NSView {
                               (NSRect(x: cutX, y: 0, width: bounds.width - cutX, height: h), 0.22)] {
             NSGraphicsContext.saveGraphicsState()
             rect.clip()
-            PillStyle.bar.withAlphaComponent(alpha).setFill()
+            look.colors.color(\.waveform).withAlphaComponent(alpha).setFill()
             bars.fill()
             NSGraphicsContext.restoreGraphicsState()
         }
+    }
 
+    /// The cut line, the seconds to cut and the caption.
+    private func drawCut(_ edit: Edit, cutX: CGFloat, mid: CGFloat, waveH: CGFloat, h: CGFloat) {
         // The cut line in the recording light's coral, with a bead on top for
         // the fingers to follow. It marks the waveform only: the words below
         // hold still, so it stops short of them.
         let top = h - 6, bottom: CGFloat = h - waveH + 5
-        PillStyle.coral.setFill()
+        look.colors.color(\.recording).setFill()
         NSBezierPath(roundedRect: NSRect(x: cutX - 0.6, y: bottom, width: 1.2, height: top - bottom), xRadius: 0.6, yRadius: 0.6).fill()
         NSBezierPath(ovalIn: NSRect(x: cutX - 2.5, y: top - 4.5, width: 5, height: 5)).fill()
 
