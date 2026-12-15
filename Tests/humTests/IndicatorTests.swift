@@ -71,7 +71,7 @@ struct IndicatorTests {
         (.transcribing, 0.59, nil, nil, nil),
         (.transcribing, 0.6, nil, nil, "1s"),
         (.transcribing, 2.7, nil, nil, "2s"),
-        (.nothing, 0, nil, nil, "No speech"),
+        (.nothing, 0, nil, nil, "Too quiet"),
         (.sendArmed, 0, nil, nil, nil),
         (.copied, 0, nil, nil, "Copied"),
         // The note is for a mic issue only.
@@ -90,7 +90,7 @@ struct IndicatorTests {
         (.transcribing, nil, nil, "Transcribing"),
         (.sendArmed, nil, nil, "Will send"),
         (.copied, nil, nil, "Copied"),
-        (.nothing, nil, nil, "No speech"),
+        (.nothing, nil, nil, "Too quiet"),
     ] as [(Indicator.Mode, TimeInterval?, String?, String)])
     func spoken(_ mode: Indicator.Mode, _ remaining: TimeInterval?, _ note: String?, _ text: String) {
         #expect(PillClock.spoken(mode, elapsed: 0, remaining: remaining, note: note) == text)
@@ -108,5 +108,11 @@ struct InputNoteTests {
         #expect(HumApp.inputNote("switched to MacBook Pro Microphone") == "Using MacBook Pro Microphone")
         #expect(HumApp.inputNote("gone") == "Mic gone")
         #expect(HumApp.inputNote("silent") == nil)
+    }
+
+    /// No speech is a mic problem as far as the user can act on it: the same light as No input.
+    @Test func tooQuietLooksLikeNoInput() {
+        #expect(PillStyle.tone(.nothing).light == PillStyle.tone(.micIssue).light)
+        #expect(PillClock.label(.nothing, elapsed: 0, remaining: nil, note: nil) == "Too quiet")
     }
 }

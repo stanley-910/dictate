@@ -422,7 +422,7 @@ struct PillRender {
             Sample(title: "Countdown", wave: wave(.ending, levels: speech, level: 0.6, remaining: 27.6)),
             Sample(title: "Mic issue", wave: mic, width: PillStyle.width(label: mic.labelWidth(at: now))),
             Sample(title: "Processing", wave: wave(.transcribing, levels: speech, level: 0, elapsed: 2.4, sweep: 0.42)),
-            Sample(title: "No speech", wave: wave(.nothing, levels: [], level: 0)),
+            Sample(title: "Too quiet", wave: wave(.nothing, levels: [], level: 0)),
             Sample(title: "Send pending", wave: wave(.sendArmed, levels: speech, level: 0, sweep: 0.45)),
             Sample(title: "Send, Reduce Motion", wave: wave(.sendArmed, levels: speech, level: 0, reduceMotion: true)),
             Sample(title: "Copied", wave: wave(.copied, levels: speech, level: 0)),

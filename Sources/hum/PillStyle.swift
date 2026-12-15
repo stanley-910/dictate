@@ -135,7 +135,8 @@ enum PillStyle {
         case .ending: return Tone(light: violet, bars: mix(bar, violet, 0.45), text: lilac)
         case .micIssue: return Tone(light: tangerine, bars: bar.withAlphaComponent(0.5), text: primaryText)
         case .transcribing: return Tone(light: c.color(\.transcribing), bars: bar, text: secondaryText)
-        case .nothing: return Tone(light: slate, bars: slate, text: secondaryText)
+        // Tangerine as for No input: the fix is the same, check the microphone.
+        case .nothing: return Tone(light: tangerine, bars: slate, text: primaryText)
         case .sendArmed: return Tone(light: c.color(\.sendArmed), bars: bar, text: primaryText)
         case .copied: return Tone(light: c.color(\.copied), bars: bar, text: primaryText)
         }

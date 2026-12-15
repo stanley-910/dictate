@@ -332,7 +332,8 @@ recordings and history, the signing certificate and the downloaded source.
   says "Press Escape again to cancel"), a
   countdown in the last `maximumWarnSeconds`, "No input" (or the mic it
   switched to) when the input goes silent, "Copied" when
-  focus moved and the text went to the clipboard, and "No speech". After a
+  focus moved and the text went to the clipboard, and "Too quiet" when no
+  speech came through (check the microphone, as for No input). After a
   stop it holds still for 0.15 s before the busy sweep, so a quick decode
   never flashes it, and from 0.6 s it counts the seconds. While a send waits
   on Control, mint sweeps through the waveform, and so it does during a

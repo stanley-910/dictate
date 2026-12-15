@@ -392,7 +392,7 @@ enum PillClock {
     /// Drawn in a flat badge after a first Escape.
     static let escape = "⎋"
     static let noInput = "No input"
-    static let noSpeech = "No speech"
+    static let noSpeech = "Too quiet"
     static let copied = "Copied"
     /// A pending send's mint band starts this far off the left end, moves
     /// this much of the track a frame, and comes round again past the right.
