@@ -1129,24 +1129,35 @@ final class WaveView: NSView {
             }
             batch.draw(cg)
         case .silk:
-            let pitch: CGFloat = 0.7
-            let ribbons: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
-                (0.045, 0.2, 0.95, 0.07, 2.6, 0.55), (0.06, 1.4, 0.8, 0.03, 4.0, 0.9), (0.09, 3.1, 0.6, 0.05, 0.9, 0.7),
+            // Six threads to a scroll step, so the threads hold still as the wave
+            // moves through them (see Halftone).
+            let pitch = (PillStyle.barWidth + PillStyle.barGap) / 6
+            // Each ribbon: a centre that drifts and an opening of its own, so one
+            // is always open where the voice is loud, and each pinches and reopens.
+            let ribbons: [(fc: CGFloat, pc: CGFloat, fr: CGFloat, pr: CGFloat, fade: CGFloat)] = [
+                (0.055, 0.4, 0.085, 0, 0.55), (0.047, 2.3, 0.085, .pi / 3, 0.38), (0.063, 4.1, 0.085, 2 * .pi / 3, 0.25),
             ]
             guard let range = columns(pitch, inset: 0.5) else { return }
             var line = Batch(color: color, send: send)
             for a in range {
                 let x = CGFloat(a) * pitch - shift, X = CGFloat(a) * pitch, tp = taper(x)
-                let e = (0.1 + 0.9 * level(x)) * tp
+                // Medium speech reads tall: a level of 0.5 opens to about 0.6.
+                let A = (half - 0.5) * pow(0.06 + 0.94 * level(x), 0.72) * tp
                 let (mint, alpha) = ink((x - start) / span, tp)
-                for (f1, p1, a1, f2, p2, a2) in ribbons {
-                    let y1 = mid + e * a1 * (half - 0.8) * sin(X * f1 + p1), y2 = mid + e * a2 * (half - 0.8) * sin(X * f2 + p2)
-                    guard abs(y1 - y2) >= 0.3 else { continue }
-                    batch.segment(CGPoint(x: x, y: y1), CGPoint(x: x, y: y2), mint: mint, alpha: alpha * 0.5)
+                for r in ribbons {
+                    // Overdriven a third and kept inside the pill: the sines seldom
+                    // peak together, so without it a loud ribbon opens to about 60%.
+                    let centre = 0.3 * A * sin(X * r.fc + r.pc), radius = 1.05 * A * sin(X * r.fr + r.pr)
+                    guard abs(radius) >= 0.15 else { continue }
+                    let lim = half - 0.3
+                    let y1 = min(lim, max(-lim, centre + radius)), y2 = min(lim, max(-lim, centre - radius))
+                    batch.segment(CGPoint(x: x, y: mid + y1), CGPoint(x: x, y: mid + y2),
+                                  mint: mint, alpha: alpha * r.fade)
                 }
-                line.segment(CGPoint(x: x - pitch / 2, y: mid), CGPoint(x: x + pitch / 2, y: mid), mint: mint, alpha: alpha * 0.7)
+                // Faint: where the threads cross, they make the brightness themselves.
+                line.segment(CGPoint(x: x - pitch / 2, y: mid), CGPoint(x: x + pitch / 2, y: mid), mint: mint, alpha: alpha * 0.3)
             }
-            batch.draw(cg, lineWidth: 0.35)
+            batch.draw(cg, lineWidth: 0.38)
             line.draw(cg, lineWidth: 0.6, cap: .butt)
         case .weave:
             let pitch: CGFloat = 1
