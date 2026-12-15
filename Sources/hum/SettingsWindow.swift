@@ -507,6 +507,7 @@ struct TranscriptionPage: View {
                             if let done = model.downloading[entry.id] {
                                 ProgressView(value: done).frame(width: 90)
                                 Text("\(Int(done * 100))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 36, alignment: .trailing)
+                                Button("Cancel") { model.cancelDownload(entry) }
                             } else {
                                 Text(entry.size).foregroundStyle(.secondary)
                                 Button("Download") { model.download(entry) }

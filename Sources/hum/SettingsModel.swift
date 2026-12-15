@@ -234,13 +234,26 @@ final class SettingsModel: ObservableObject {
         guard downloading[entry.id] == nil else { return }
         downloadError = nil
         downloading[entry.id] = 0
-        ModelCatalog.download(entry, progress: { [weak self] in self?.downloading[entry.id] = $0 }) { [weak self] error in
+        downloadTasks[entry.id] = ModelCatalog.download(entry, progress: { [weak self] in self?.downloading[entry.id] = $0 }) { [weak self] error in
             guard let self else { return }
             self.downloading[entry.id] = nil
-            self.downloadError = error.map { "\(entry.name): \($0)" }
+            self.downloadTasks[entry.id] = nil
+            // A cancel stops curl first; the script's error after it is not news.
+            let cancelled = self.cancelled.remove(entry.id) != nil
+            self.downloadError = cancelled ? nil : error.map { "\(entry.name): \($0)" }
             // The models folder changed: the list reads it again.
             self.objectWillChange.send()
         }
+    }
+
+    private var downloadTasks: [String: Process] = [:]
+    private var cancelled: Set<String> = []
+
+    /// Stops a download; what came so far is kept for the next try.
+    func cancelDownload(_ entry: ModelCatalog.Entry) {
+        guard let task = downloadTasks[entry.id] else { return }
+        cancelled.insert(entry.id)
+        ModelCatalog.cancel(task)
     }
 
     func pickModel(_ model: Model) {

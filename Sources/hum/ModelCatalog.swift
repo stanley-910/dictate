@@ -48,9 +48,12 @@ enum ModelCatalog {
 
     /// Runs `fetch-model.sh ID`: resumes a partial file and checks the
     /// SHA-256. `progress` gets the share of the file so far, on main.
-    static func download(_ entry: Entry, progress: @escaping (Double) -> Void,
-                         done: @escaping (_ error: String?) -> Void) {
-        guard let dir = scripts else { return done("No checkout to download from. Run hum setup in Terminal.") }
+    /// Returns what `cancel` stops; nil when it could not start.
+    @discardableResult
+    static func download(_ entry: Entry, from scriptsDir: URL? = scripts, into folder: URL = folder,
+                         progress: @escaping (Double) -> Void,
+                         done: @escaping (_ error: String?) -> Void) -> Process? {
+        guard let dir = scriptsDir else { done("No checkout to download from. Run hum setup in Terminal."); return nil }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
         task.arguments = [dir.appendingPathComponent("fetch-model.sh").path, entry.id]
@@ -71,7 +74,9 @@ enum ModelCatalog {
         }
         RunLoop.main.add(poll, forMode: .common)
         task.terminationHandler = { t in
+            // Read to the end: the last lines (the error) may still be in the pipe.
             errors.fileHandleForReading.readabilityHandler = nil
+            tail.append(errors.fileHandleForReading.readDataToEndOfFile())
             let message = tail.text.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
                 .last { !$0.contains("#") && !$0.contains("%") }.map(String.init)
             DispatchQueue.main.async {
@@ -79,16 +84,38 @@ enum ModelCatalog {
                 if t.terminationStatus == 0 {
                     log("downloaded \(entry.file)")
                     done(nil)
+                } else if t.terminationReason == .uncaughtSignal {
+                    log("download of \(entry.file) cancelled")
+                    done(nil)
                 } else {
                     log("download of \(entry.file) failed: \(message ?? "exit \(t.terminationStatus)")")
                     done(message ?? "Download failed.")
                 }
             }
         }
-        do { try task.run() } catch {
+        do {
+            try task.run()
+            // Only the child writes now, so the read above meets its end when it exits.
+            try? errors.fileHandleForWriting.close()
+        } catch {
+            errors.fileHandleForReading.readabilityHandler = nil
             poll.invalidate()
             done("\(error.localizedDescription)")
+            return nil
         }
+        return task
+    }
+
+    /// Stops a download: curl first (the script's child), then the script.
+    /// The partial file stays, so the next Download resumes it.
+    static func cancel(_ task: Process) {
+        guard task.isRunning else { return }
+        let kill = Process()
+        kill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        kill.arguments = ["-TERM", "-P", "\(task.processIdentifier)"]
+        try? kill.run()
+        kill.waitUntilExit()
+        task.terminate()
     }
 
     /// The last few KB written to a pipe.

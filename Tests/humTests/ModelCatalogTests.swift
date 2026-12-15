@@ -20,4 +20,35 @@ import Testing
         #expect(ModelCatalog.parse("echo hi").isEmpty)
         #expect(ModelCatalog.parse("MODELS='a|b|c'").isEmpty)
     }
+
+    /// A fake fetch-model.sh in a temporary folder, as the downloader runs it.
+    private func fakeScripts(_ body: String) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hum-fetch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try ("#!/bin/sh\n" + body).write(to: dir.appendingPathComponent("fetch-model.sh"), atomically: true, encoding: .utf8)
+        return dir
+    }
+
+    private let entry = ModelCatalog.Entry(id: "fake", file: "fake.gguf", bytes: 1_000, name: "Fake", summary: "test")
+
+    /// The error is the script's last line, read even after it has exited.
+    @Test func downloadReportsTheScriptsLastError() async throws {
+        let dir = try fakeScripts("printf '######## 40%%\\r' >&2; echo 'checksum mismatch for fake.gguf' >&2; exit 1\n")
+        let error: String? = await withCheckedContinuation { done in
+            ModelCatalog.download(entry, from: dir, into: dir, progress: { _ in }) { done.resume(returning: $0) }
+        }
+        #expect(error == "checksum mismatch for fake.gguf")
+    }
+
+    /// Cancel stops the script and the child it is waiting on, and is no error.
+    @Test func cancelStopsTheDownload() async throws {
+        let dir = try fakeScripts("sleep 30\nexit 0\n")
+        let start = Date()
+        let error: String? = await withCheckedContinuation { done in
+            let task = ModelCatalog.download(entry, from: dir, into: dir, progress: { _ in }) { done.resume(returning: $0) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { task.map(ModelCatalog.cancel) }
+        }
+        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(error == nil)
+    }
 }

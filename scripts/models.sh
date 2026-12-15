@@ -74,8 +74,10 @@ fetch_model() {
   fi
   url="https://huggingface.co/$repo/resolve/$rev/$file"
   echo "downloading $(model_field "$id" 7) ($(model_size "$id")) from huggingface.co"
-  # -C - resumes a .part left by an interrupted run.
-  curl -fL -C - --retry 3 --progress-bar -o "$dest.part" "$url" || return 1
+  # -C - resumes a .part left by an interrupted run. A connection that stalls
+  # (under 1 KB/s for a minute) gives up rather than hang; running it again resumes.
+  curl -fL -C - --retry 3 --connect-timeout 20 --speed-limit 1024 --speed-time 60 \
+    --progress-bar -o "$dest.part" "$url" || return 1
   actual="$(shasum -a 256 "$dest.part" | cut -d' ' -f1)"
   if [ "$actual" != "$sha" ]; then
     rm -f "$dest.part"
