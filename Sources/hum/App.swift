@@ -126,6 +126,9 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private var modifierUpAt: Date?
     /// Counts recordings, so a double tap of Control never spans two.
     private var takeNumber = 0
+    /// A send decided before its text was ready, handed to `Paster` and not
+    /// yet through its Return: the pill keeps showing it as a send.
+    private var sendLanding = false
     /// `doubleTapControlCancels`, off when a hotkey is a lone Control. Main only.
     private var controlTapsOn = false
     /// The toggle take Control taps may cancel, shared with the tap's thread.
@@ -736,7 +739,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         case .transcribing:
             setIcon(.transcribing)
             // Only a Return left to decide: say so rather than look busy.
-            let onlySend = pendingSend != nil && deliveries.isEmpty && ready.isEmpty
+            let onlySend = (pendingSend != nil || sendLanding) && deliveries.isEmpty && ready.isEmpty
             indicator.mode = onlySend || sendAhead ? .sendArmed : .transcribing
         case .idle:
             if reloadPending { reloadIfChanged() }
@@ -771,6 +774,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.landing.remove(id) != nil else { return }
             log("paste \(id) never reported landing")
+            self.sendLanding = false
             self.showState()
         }
         return id
@@ -1012,6 +1016,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 log(timing.line("copy", pasted: at, returned: nil, released: modifierUpAt))
             case .send:
                 let id = startLanding()
+                sendLanding = true
                 var pastedAt: Date?
                 Paster.paste(parts, restoreClipboard: config.restoreClipboard, restoreAfter: config.restoreClipboardAfterSeconds,
                              thenReturn: true, richKey: richKey, pasted: { [weak self] at in
@@ -1019,6 +1024,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                     if take == self?.takeNumber { self?.indicator.pastedAhead(at: at) }
                     record("send", final: final, at: at)
                 }, returned: { [weak self] at in
+                    self?.sendLanding = false
                     self?.land(.sent, take: take, id: id)
                     log("sent")
                     log(timing.line("paste", pasted: pastedAt, returned: at, released: self?.modifierUpAt))
