@@ -501,6 +501,15 @@ struct ShortcutsPage: View {
                 held("Send", "Hold while you transcribe: pastes, then presses Return.", .send)
                 held("Copy only", "Hold while you transcribe: copies instead of pasting.", .copy)
                 LabeledContent {
+                    Stepper(value: Binding(get: { c.ownModifierGraceSeconds },
+                                           set: { model.set("ownModifierGraceSeconds", ($0 * 100).rounded() / 100) }),
+                            in: 0.15...0.6, step: 0.05) {
+                        Text(String(format: "%.2f s", c.ownModifierGraceSeconds)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Described("Hold for", "How long a key that is also in Start Hum must stay down after the stop to count. Shorter sends sooner; a slow release may send.")
+                }
+                LabeledContent {
                     Menu {
                         Button("⌃ Control twice") { model.set("doubleTapControlCancels", true) }
                         Button("Off") { model.set("doubleTapControlCancels", false) }
