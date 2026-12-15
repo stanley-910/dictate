@@ -150,7 +150,7 @@ enum PillStyle {
         // Landed: the send's green, as a Return going out is the same success.
         case .pasted:
             let green = c.color(\.sendArmed)
-            return Tone(light: green, bars: mix(bar, green, 0.85), text: primaryText)
+            return Tone(light: green, bars: mix(bar, green, PillClock.pastedTint), text: primaryText)
         }
     }
 

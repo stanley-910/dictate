@@ -177,7 +177,7 @@ final class Indicator {
     }
 
     /// How long the green after a paste or send stays before the pill fades.
-    static let pastedHold: TimeInterval = 0.5
+    static let pastedHold: TimeInterval = PillClock.fillIn + 0.5
 
     func hide() {
         endRewind(apply: false)
@@ -475,6 +475,20 @@ enum PillClock {
     }
 
     static let frame: TimeInterval = 1.0 / 30
+    /// On a paste, green fills the dimmed wave from the left over this long.
+    static let fillIn: TimeInterval = 0.22
+    /// How soft the fill's leading edge is, as a share of the run.
+    static let fillEdge: CGFloat = 0.3
+    /// How far the landed wave goes toward the send's green.
+    static let pastedTint: CGFloat = 0.85
+
+    /// How far green has reached a column `f` (0...1 across) `elapsed` into
+    /// a paste: 0 is the decode's dim grey, 1 full green.
+    static func landed(_ f: CGFloat, elapsed: TimeInterval) -> CGFloat {
+        let front = CGFloat(min(1, max(0, elapsed / fillIn))) * (1 + fillEdge)
+        return min(1, max(0, (front - f) / fillEdge))
+    }
+
     /// From the stop, the frozen wave dims to `dimAlpha` over this long.
     static let dimSeconds: TimeInterval = 0.2
     static let dimAlpha: CGFloat = 0.3
@@ -510,8 +524,11 @@ enum PillClock {
             return .frames
         case .sendArmed:
             return reduceMotion ? .idle : .frames
-        case .copied, .pasted:
+        case .copied:
             return .idle
+        case .pasted:
+            // A frame past the fill, so its last step is drawn.
+            return elapsed < fillIn + frame ? .frames : .idle
         }
     }
 
@@ -750,7 +767,8 @@ final class WaveView: NSView {
         case .recording, .armed, .ending, .micIssue: return !flat || WaveView.normalize(target) > 0
         case .nothing, .silent: return !flat
         case .transcribing, .sendArmed: return !reduceMotion
-        case .copied, .pasted: return false
+        case .copied: return false
+        case .pasted: return Date().timeIntervalSince(since) < PillClock.fillIn + PillClock.frame
         }
     }
 
@@ -779,8 +797,10 @@ final class WaveView: NSView {
             guard !flat else { return false }
             current = 0
             history = history.map { $0 < 0.01 ? 0 : $0 * 0.8 }
-        case .copied, .pasted:
+        case .copied:
             return false
+        case .pasted:
+            guard moving else { return false }
         }
         // Mid-rewind the take is drawn instead; the waveform carries on unseen.
         if edit == nil { needsDisplay = true }
@@ -799,6 +819,8 @@ final class WaveView: NSView {
         let now = frozenNow ?? Date()
         let elapsed = now.timeIntervalSince(since)
         let tone = PillStyle.tone(mode, look)
+        // A paste fills green into the decode's grey (`landed`).
+        let barColor = mode == .pasted ? PillStyle.tone(.transcribing, look).bars : tone.bars
         let mid = bounds.midY
         drawLight(tone.light, at: NSPoint(x: PillStyle.lightX, y: mid))
 
@@ -819,9 +841,9 @@ final class WaveView: NSView {
             start = PillStyle.labelX + width + PillStyle.labelGap
         }
         if look.wave == .bars {
-            drawBars(from: start, mid: mid, color: tone.bars, elapsed: elapsed)
+            drawBars(from: start, mid: mid, color: barColor, elapsed: elapsed)
         } else {
-            drawStrip(from: start, mid: mid, color: tone.bars, elapsed: elapsed)
+            drawStrip(from: start, mid: mid, color: barColor, elapsed: elapsed)
         }
     }
 
@@ -901,6 +923,11 @@ final class WaveView: NSView {
                 alpha = base + (1 - base) * max(0, 1 - d * 6)
             }
             var color = color
+            if mode == .pasted {
+                let g = PillClock.landed(CGFloat(j) / CGFloat(max(1, n - 1)), elapsed: elapsed)
+                color = PillStyle.mix(color, look.colors.color(\.sendArmed), PillClock.pastedTint * g)
+                alpha = PillClock.dimAlpha + (1 - PillClock.dimAlpha) * g
+            }
             if mode == .sendArmed {
                 // Mint passing through the frozen wave, as the text goes out.
                 let wash = reduceMotion ? PillStyle.sendStill : PillStyle.sendWash(CGFloat(j) / CGFloat(n) - phase)
@@ -928,9 +955,14 @@ final class WaveView: NSView {
         default: base = 1
         }
         let sweeping = mode == .transcribing && !reduceMotion
-        let sending = mode == .sendArmed, still = reduceMotion, phase = phase
+        let sending = mode == .sendArmed, still = reduceMotion, phase = phase, pasted = mode == .pasted
         return { f, taper in
             var alpha = base, mint: CGFloat = 0
+            if pasted {
+                let g = PillClock.landed(f, elapsed: elapsed)
+                mint = PillClock.pastedTint * g
+                alpha = PillClock.dimAlpha + (1 - PillClock.dimAlpha) * g
+            }
             if sweeping { alpha = base + (1 - base) * max(0, 1 - abs(f - phase) * 6) }
             if sending {
                 let wash = still ? PillStyle.sendStill : PillStyle.sendWash(f - phase)
