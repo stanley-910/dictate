@@ -78,26 +78,21 @@ struct MenuBarIconTests {
         try #require(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
     }
 
-    /// The wings beat a frame every eighth of a second while there is voice,
-    /// and rest up in silence; only the wing dots move.
-    @Test func wingsFlapWithTheVoice() {
-        #expect(MenuBarIcon.nextFlap(2, level: 0, sinceLast: 1) == 0)
-        #expect(MenuBarIcon.nextFlap(0, level: 0.5, sinceLast: 0.05) == 0)
-        #expect(MenuBarIcon.nextFlap(0, level: 0.5, sinceLast: MenuBarIcon.flapInterval) == 1)
-        #expect(MenuBarIcon.nextFlap(MenuBarIcon.flapFrames - 1, level: 0.5, sinceLast: 1) == 0)
-        #expect(MenuBarIcon.birds.count == MenuBarIcon.flapFrames)
-        let wing = CGPoint(x: 3.5, y: 6.5), beak = CGPoint(x: 31.5, y: 9.5), heart = BirdDots.heart
-        #expect(MenuBarIcon.place(wing, flap: 0) == wing)
-        // Down on screen is up in y: the tip drops below where it rested.
-        #expect(MenuBarIcon.place(wing, flap: 2).y > wing.y + 3)
-        #expect(MenuBarIcon.place(beak, flap: 2) == beak)
-        #expect(MenuBarIcon.place(heart, flap: 2) == heart)
+    /// Silence rests the heart; a full voice is the last step; one image per step is kept.
+    @Test func heartPulsesInSteps() {
+        #expect(MenuBarIcon.pulseStep(0) == 0)
+        #expect(MenuBarIcon.pulseStep(1) == MenuBarIcon.pulseSteps)
+        #expect(MenuBarIcon.pulseStep(2) == MenuBarIcon.pulseSteps)
+        #expect(MenuBarIcon.pulseStep(0.5) == 2)
+        let a = MenuBarIcon.overlay(.recording, update: false, pulse: 3)
+        #expect(a != nil && a === MenuBarIcon.overlay(.recording, update: false, pulse: 3))
+        #expect(a !== MenuBarIcon.overlay(.recording, update: false, pulse: 0))
     }
 
-    /// The bird at each beat, 8x, to the PNG at `HUM_FLAP_FRAMES`.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_FLAP_FRAMES"] != nil))
-    func flapSheet() throws {
-        let size = MenuBarIcon.size, scale: CGFloat = 8, n = MenuBarIcon.flapFrames
+    /// The heart at each pulse step, 8x, to the PNG at `HUM_HEART_PULSE`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_HEART_PULSE"] != nil))
+    func heartPulseSheet() throws {
+        let size = MenuBarIcon.size, scale: CGFloat = 8, n = MenuBarIcon.pulseSteps + 1
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale) * n, pixelsHigh: Int(size.height * scale),
                                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -107,11 +102,11 @@ struct MenuBarIconTests {
         NSRect(x: 0, y: 0, width: CGFloat(rep.pixelsWide), height: CGFloat(rep.pixelsHigh)).fill()
         for i in 0..<n {
             let r = NSRect(x: CGFloat(i) * size.width * scale, y: 0, width: size.width * scale, height: size.height * scale)
-            MenuBarIcon.birds[i].draw(in: r)
-            MenuBarIcon.overlay(.recording, update: false)?.draw(in: r)
+            MenuBarIcon.bird.draw(in: r)
+            MenuBarIcon.overlay(.recording, update: false, pulse: i)?.draw(in: r)
         }
         NSGraphicsContext.restoreGraphicsState()
-        let path = try #require(ProcessInfo.processInfo.environment["HUM_FLAP_FRAMES"])
+        let path = try #require(ProcessInfo.processInfo.environment["HUM_HEART_PULSE"])
         try #require(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
     }
 
@@ -119,7 +114,7 @@ struct MenuBarIconTests {
     @Test func overlayIsSafeFromManyThreads() {
         let states: [MenuBarIcon.State] = [.idle, .dim, .recording, .transcribing]
         DispatchQueue.concurrentPerform(iterations: 2000) { i in
-            _ = MenuBarIcon.overlay(states[i % 4], update: i % 3 == 0)
+            _ = MenuBarIcon.overlay(states[i % 4], update: i % 3 == 0, pulse: i % (MenuBarIcon.pulseSteps + 1))
         }
         #expect(MenuBarIcon.overlay(.recording, update: false) != nil)
     }

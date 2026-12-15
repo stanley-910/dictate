@@ -19,61 +19,36 @@ enum MenuBarIcon {
     static let height: CGFloat = 16
     static var size: NSSize { NSSize(width: (height * BirdDots.width / BirdDots.height).rounded(), height: height) }
 
-    /// The bird alone, as a template image, wings up.
-    static var bird: NSImage { birds[0] }
-
-    /// The bird at each beat of a flap, as template images: wings up, half
-    /// down, down, half down. Choppy on purpose, a few frames like an old
-    /// sprite.
-    static let birds: [NSImage] = (0..<flapFrames).map { frame in
+    /// The bird alone, as a template image.
+    static let bird: NSImage = {
         let image = NSImage(size: size, flipped: true) { rect in
             NSColor.black.setFill()
-            draw(in: rect, flap: frame) { _ in true }
+            draw(in: rect) { _ in true }
             return true
         }
         image.isTemplate = true
         image.accessibilityDescription = "Hum"
         return image
-    }
-
-    static let flapFrames = 4
-    /// How far each frame turns the wings down about the shoulder, in radians.
-    static let flapAngles: [CGFloat] = [0, 0.38, 0.76, 0.38]
-    /// Where the wings meet the body.
-    static let shoulder = CGPoint(x: 14.5, y: 11.5)
-    /// A frame a beat: eight a second, choppy on purpose.
-    static let flapInterval: TimeInterval = 1.0 / 8
-
-    /// The wing dots: up and left of the shoulder.
-    static func inWing(_ dot: CGPoint) -> Bool { dot.x < 13.6 && dot.y < 13 }
-
-    /// Where a dot sits in `flap`: a wing dot turned down about the shoulder.
-    static func place(_ dot: CGPoint, flap: Int) -> CGPoint {
-        let angle = flapAngles[flap % flapFrames]
-        guard angle != 0, inWing(dot) else { return dot }
-        let dx = dot.x - shoulder.x, dy = dot.y - shoulder.y
-        // y runs down: turning anticlockwise on screen brings a wing on the left down.
-        let c = cos(angle), s = sin(angle)
-        return CGPoint(x: shoulder.x + dx * c + dy * s, y: shoulder.y - dx * s + dy * c)
-    }
-
-    /// The frame after `frame` for the voice at `level` (0...1): wings beat
-    /// a frame each `flapInterval` while there is voice, and rest up in
-    /// silence.
-    static func nextFlap(_ frame: Int, level: Float, sinceLast: TimeInterval) -> Int {
-        guard level >= 0.12 else { return 0 }
-        return sinceLast >= flapInterval ? (frame + 1) % flapFrames : frame
-    }
+    }()
 
     /// What goes over the bird for `state`, or nil when nothing does.
-    static func overlay(_ state: State, update: Bool) -> NSImage? {
-        let key = "\(state)-\(update)"
+    /// Loudness steps the heart pulses through while recording; 0 is at rest.
+    static let pulseSteps = 4
+
+    /// A normalized level (0...1) as a pulse step.
+    static func pulseStep(_ level: Float) -> Int {
+        Int((min(1, max(0, level)) * Float(pulseSteps)).rounded())
+    }
+
+    /// `pulse`: the heart's dots grow about its centre with the voice, a step at a time.
+    static func overlay(_ state: State, update: Bool, pulse: Int = 0) -> NSImage? {
+        let key = "\(state)-\(update)-\(pulse)"
         // Locked: the tests call it from several threads at once, and a
         // dictionary written from two at a time corrupts itself.
         overlayLock.lock()
         defer { overlayLock.unlock() }
         if let cached = overlays[key] { return cached }
-        let image = drawOverlay(state, update: update)
+        let image = drawOverlay(state, update: update, pulse: pulse)
         overlays[key] = image
         return image
     }
@@ -81,7 +56,7 @@ enum MenuBarIcon {
     private static var overlays: [String: NSImage?] = [:]
     private static let overlayLock = NSLock()
 
-    private static func drawOverlay(_ state: State, update: Bool) -> NSImage? {
+    private static func drawOverlay(_ state: State, update: Bool, pulse: Int) -> NSImage? {
         let heart: NSColor? = switch state {
         case .recording: PillStyle.coral
         case .transcribing: PillStyle.ice
@@ -92,7 +67,16 @@ enum MenuBarIcon {
             let unit = rect.height / BirdDots.height
             if let heart {
                 heart.setFill()
+                let grow = 1 + 0.09 * CGFloat(pulse)
+                let c = NSPoint(x: BirdDots.heart.x * unit, y: BirdDots.heart.y * unit)
+                let t = NSAffineTransform()
+                t.translateX(by: c.x, yBy: c.y)
+                t.scale(by: grow)
+                t.translateX(by: -c.x, yBy: -c.y)
+                NSGraphicsContext.saveGraphicsState()
+                t.concat()
                 draw(in: rect, bigger: true) { inHeart($0) }
+                NSGraphicsContext.restoreGraphicsState()
             }
             if update {
                 PillStyle.sky.setFill()
@@ -109,13 +93,12 @@ enum MenuBarIcon {
 
     /// Fills the dots `which` picks, scaled to `rect`. `bigger`: a coloured
     /// dot is drawn a touch larger, so it covers the template dot under it.
-    private static func draw(in rect: NSRect, bigger: Bool = false, flap: Int = 0, _ which: (CGPoint) -> Bool) {
+    private static func draw(in rect: NSRect, bigger: Bool = false, _ which: (CGPoint) -> Bool) {
         let unit = rect.height / BirdDots.height
         let path = NSBezierPath()
         for (x, y, r) in BirdDots.dots where which(CGPoint(x: x, y: y)) {
             let radius = (bigger ? max(r, 0.46) : r) * unit
-            let p = place(CGPoint(x: x, y: y), flap: flap)
-            path.appendOval(in: NSRect(x: p.x * unit - radius, y: p.y * unit - radius, width: radius * 2, height: radius * 2))
+            path.appendOval(in: NSRect(x: x * unit - radius, y: y * unit - radius, width: radius * 2, height: radius * 2))
         }
         path.fill()
     }

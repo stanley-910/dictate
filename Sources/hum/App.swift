@@ -1076,7 +1076,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         statusLine.follow({ [weak self] in
             guard let self else { return .ready }
             return MenuStatus.of(self.state, loaded: self.dictation.transcriber.isLoaded)
-        }, level: { [weak self] in self?.voiceLevel ?? 0 })
+        }, level: { [weak self] in self?.heartLevel ?? 0 })
         status.view = statusLine
         menu.addItem(status)
         updateItem.action = #selector(updatePicked)
@@ -1186,44 +1186,40 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         recordingsWindow?.show()
     }
 
-    /// Levels go to the pill, if shown, and to the menu bar bird's wings.
+    /// Levels go to the pill, if shown, and to the menu bar heart.
     private func levelHandler() -> (Float, Int) -> Void {
         let pill = config.indicator ? indicator : nil
         return { [weak self] level, _ in
-            // The pill's wave and timer belong to main, as the bird does.
+            // The pill's wave and timer belong to main, as the heart does.
             DispatchQueue.main.async {
                 pill?.push(level: level)
-                self?.flap(level)
+                self?.pulseHeart(level)
             }
         }
     }
 
-    /// How loud the voice is now, decaying between levels.
-    private var voiceLevel: Float = 0
-    /// The menu bar bird's frame (`MenuBarIcon.birds`), and when it last changed.
-    private var flapFrame = 0
-    private var flappedAt = Date.distantPast
+    /// How loud the voice is now, decaying between levels, as a step of `MenuBarIcon.pulseSteps`.
+    private var heartLevel: Float = 0
+    private var heartStep = 0
 
-    /// The bird beats its wings while the voice is up, a choppy few frames,
-    /// and rests them in silence.
-    private func flap(_ level: Float) {
+    private func pulseHeart(_ level: Float) {
         guard iconState == .recording, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        voiceLevel = max(WaveView.normalize(level), voiceLevel * 0.8)
-        let now = Date()
-        let frame = MenuBarIcon.nextFlap(flapFrame, level: voiceLevel, sinceLast: now.timeIntervalSince(flappedAt))
-        guard frame != flapFrame else { return }
-        flapFrame = frame
-        flappedAt = now
-        // Only the bird changed: the heart and update dot stay as they are.
-        statusItem?.button?.image = MenuBarIcon.birds[frame]
+        heartLevel = max(WaveView.normalize(level), heartLevel * 0.8)
+        let step = MenuBarIcon.pulseStep(heartLevel)
+        guard step != heartStep else { return }
+        heartStep = step
+        // Only the heart changed: swap its image, leave the button as it is.
+        let overlay = MenuBarIcon.overlay(.recording, update: updates.available != nil, pulse: step)
+        iconOverlay.image = overlay
+        iconOverlay.isHidden = overlay == nil
     }
 
     private func setIcon(_ state: MenuBarIcon.State) {
-        if state != .recording { voiceLevel = 0; flapFrame = 0 }
+        if state != .recording { heartLevel = 0; heartStep = 0 }
         iconState = state
         guard let button = statusItem?.button else { return }
         button.title = ""
-        button.image = MenuBarIcon.birds[flapFrame]
+        button.image = MenuBarIcon.bird
         button.imagePosition = .imageOnly
         // Dimmed while a stop could not paste, as the old hollow ring was.
         button.appearsDisabled = state == .dim
@@ -1236,7 +1232,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             button.addSubview(iconOverlay)
         }
         // The dot beside the bird while an update is waiting, seen without opening the menu.
-        let overlay = MenuBarIcon.overlay(state, update: updates.available != nil)
+        let overlay = MenuBarIcon.overlay(state, update: updates.available != nil, pulse: heartStep)
         iconOverlay.image = overlay
         iconOverlay.isHidden = overlay == nil
         button.setAccessibilityLabel(["Hum", state == .recording ? "recording" : state == .transcribing ? "transcribing" : nil,
