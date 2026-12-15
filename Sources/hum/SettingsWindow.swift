@@ -182,19 +182,32 @@ struct Sidebar: View {
     }
 }
 
-/// The name links to the source, the version beside it, and the bird.
+/// A label with its icon after the words, small: "Source code ↗".
+struct TrailingIcon: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.title
+            configuration.icon.imageScale(.small)
+        }
+    }
+}
+
+/// The name and version, a link to the source, and the bird.
 struct SidebarFooter: View {
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Link("Hum", destination: URL(string: "https://github.com/\(Update.repo)")!)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .help("Source code on GitHub")
+                    Text("Hum").font(.system(size: 12, weight: .semibold))
                     Text(Update.currentVersion?.description ?? Update.current)
                         .font(.system(size: 10)).foregroundStyle(.secondary)
                 }
+                // Said outright: a link hidden in the name went unnoticed.
+                Link(destination: URL(string: "https://github.com/\(Update.repo)")!) {
+                    Label("Source code", systemImage: "arrow.up.right").labelStyle(TrailingIcon())
+                }
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .help("github.com/\(Update.repo)")
                 Text("© 2026 Stanley Wang").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
             }
             Spacer(minLength: 0)
