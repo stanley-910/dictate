@@ -7,6 +7,10 @@ import Foundation
 /// the pauses: a piece with long pauses in it may span more than `maxSeconds`
 /// of recording. Each cut is the user's pause, and every cut is a place the
 /// model may end a sentence, so the fewer the better.
+///
+/// With `eagerSeconds` set, a piece also ends at the first real pause
+/// (`eagerPause` of quiet) once it is that long, so a live recording keeps
+/// decoding as it goes and what is left at the stop stays short.
 struct Chunker {
     /// Frame length used to measure loudness (20 ms at 16 kHz).
     static let frameSeconds = Silence.frameSeconds
@@ -18,6 +22,19 @@ struct Chunker {
     /// `Silence.squeeze`'s pause cap; 0 = pauses kept whole.
     let maxPause: Double
     let rate: Int
+    /// Seconds of recording into a piece after which a pause ends it; 0 =
+    /// only the `maxSeconds` cut.
+    var eagerSeconds: Double = 0
+    /// How much quiet counts as a pause for an early cut: longer than the
+    /// gaps inside and between words.
+    static let eagerPause = 0.3
+    /// And at most this fraction of the loud frames' level (-20 dB).
+    static let eagerQuiet: Float = 0.1
+    /// An early cut is made only once this much recording follows it: a stop
+    /// just after a pause would otherwise leave two pieces and the seam's
+    /// probe to decode after it, one after another. With this much past the
+    /// cut, the probe runs while the recording goes on.
+    static let eagerAfter = 5.0
 
     var frame: Int { max(1, Int(Self.frameSeconds * Double(rate))) }
     private var maxFrames: Int { Int(maxSeconds * Double(rate)) / frame }
@@ -31,12 +48,23 @@ struct Chunker {
     func split(_ pcm: [Float]) -> [[Float]] {
         var pieces: [[Float]] = []
         var start = 0
-        while let cut = firstCut(pcm[start...]) {
+        while let cut = firstCut(pcm[start...], final: true) {
             pieces.append(Array(pcm[start..<cut]))
             start = cut
         }
         pieces.append(Array(pcm[start...]))
         return pieces
+    }
+
+    /// The audio left when a live recording stops, in pieces: only the
+    /// `maxSeconds` cuts. An early cut there would only add a piece and a
+    /// probe to decode after the stop, one after another, so the rest is
+    /// decoded whole. (Live, an early cut confirmed in the last moment before
+    /// the stop is the one place live and whole-clip cuts can differ.)
+    func splitAtStop(_ pcm: [Float]) -> [[Float]] {
+        var whole = self
+        whole.eagerSeconds = 0
+        return whole.split(pcm)
     }
 
     /// The speech threshold `squeeze` uses for a piece.
@@ -50,12 +78,61 @@ struct Chunker {
     }
 
     /// Where the first piece of `pcm` ends (an index into its base array), or
-    /// nil while it still fits in one piece. Depends only on audio up to the
-    /// cut's latest place, so audio still arriving can be cut as it comes.
-    func firstCut(_ pcm: ArraySlice<Float>) -> Int? {
+    /// nil while it still fits in one piece. `final`: no more audio is coming.
+    /// Audio still arriving gets the same cuts as the whole clip: an answer
+    /// given before the end never changes as more comes.
+    func firstCut(_ pcm: ArraySlice<Float>, final: Bool = false) -> Int? {
+        guard maxSeconds > 0 else { return nil }
+        let full = fullCut(pcm)
+        // A pause before the full cut was settled ends the piece there instead,
+        // once `eagerAfter` follows it. Until then, wait; at the end, it is too late.
+        switch eagerCut(pcm, before: full?.settled) {
+        case .cut(let at): return at
+        case .waiting: return final ? full?.cut : nil
+        case .none: return full?.cut
+        }
+    }
+
+    enum Early: Equatable {
+        case none
+        /// A pause was found, but less than `eagerAfter` follows it so far.
+        case waiting
+        case cut(Int)
+    }
+
+    /// Where a pause ends the first piece of `pcm` early: the middle of the
+    /// first `eagerPause` of quiet that starts at least `eagerSeconds` in,
+    /// looking no further than frame `before`. Quiet is set by the room in
+    /// the piece's first `eagerSeconds`, so it is known before any such cut.
+    func eagerCut(_ pcm: ArraySlice<Float>, before: Int? = nil) -> Early {
+        guard eagerSeconds > 0 else { return .none }
+        let from = Int(eagerSeconds * Double(rate)) / frame
+        let need = max(1, Int((Self.eagerPause / Self.frameSeconds).rounded()))
+        let end = min(pcm.count / frame, before ?? .max)
+        guard end >= from + need else { return .none }
+        // Quiet by the room, and in any case well under the voice: with hardly
+        // a quiet frame in the start, the room's estimate is the voice itself.
+        let start = Silence.levels(pcm, frame: frame, limit: from)
+        let loud = start.sorted()[Int(Double(start.count - 1) * 0.9)]
+        let threshold = min(Silence.threshold(start[...]), loud * Self.eagerQuiet)
+        var run = 0
+        for f in from..<end {
+            let at = pcm.startIndex + f * frame
+            run = Silence.level(pcm[at..<(at + frame)]) <= threshold ? run + 1 : 0
+            if run == need {
+                let at = pcm.startIndex + (f + 1 - need) * frame + need * frame / 2
+                return pcm.endIndex - at >= Int(Self.eagerAfter * Double(rate)) ? .cut(at) : .waiting
+            }
+        }
+        return .none
+    }
+
+    /// The `maxSeconds` cut, and the frame whose arrival settled it (an
+    /// early cut must be found before then); nil while it is not settled.
+    private func fullCut(_ pcm: ArraySlice<Float>) -> (cut: Int, settled: Int)? {
         let maxFrames = self.maxFrames
         // Squeezing only shortens, so nothing under the limit raw needs a cut.
-        guard maxSeconds > 0, pcm.count > maxFrames * frame else { return nil }
+        guard pcm.count > maxFrames * frame else { return nil }
         let room = Silence.levels(pcm, frame: frame, limit: roomFrames)
         guard room.count == roomFrames else { return nil }
         var kept = Silence.Kept(threshold: Silence.threshold(room[...]), maxPause: maxPause)
@@ -75,7 +152,7 @@ struct Chunker {
         // A cut in frame f feeds keptBefore[f] frames and half of f.
         let candidates = levels.indices.filter { keptBefore[$0] >= minFrames && keptBefore[$0] < maxFrames }
         guard let best = Self.quietest(candidates, levels: levels) else { return nil }
-        return pcm.startIndex + best * frame + frame / 2
+        return (pcm.startIndex + best * frame + frame / 2, f)
     }
 
     /// A seam probe takes this much fed audio from each side of a cut, ending
@@ -144,6 +221,7 @@ struct Chunker {
 
 extension Chunker {
     init(config: Config) {
-        self.init(maxSeconds: config.chunkSeconds, maxPause: config.maxPauseSeconds, rate: Int(Recorder.targetRate))
+        self.init(maxSeconds: config.chunkSeconds, maxPause: config.maxPauseSeconds, rate: Int(Recorder.targetRate),
+                  eagerSeconds: config.eagerCutSeconds)
     }
 }

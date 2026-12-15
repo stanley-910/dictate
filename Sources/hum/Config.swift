@@ -132,6 +132,11 @@ struct Config: Codable {
     /// last part of each piece. The model drifts and repeats itself on longer
     /// single passes. 0 = never split.
     var chunkSeconds: Double = 30
+    /// Once a piece is this long (seconds of recording), it also ends at the
+    /// next pause of 0.3 s, so pieces decode while you talk and the wait
+    /// after stop stays short however long the recording. 0 = only
+    /// `chunkSeconds` cuts.
+    var eagerCutSeconds: Double = 8
     /// Quiet stretches longer than this (seconds) are shortened to it before
     /// decoding; the model spends as long on silence as on speech. 0 = keep all.
     var maxPauseSeconds: Double = 0.6
@@ -341,6 +346,7 @@ struct Config: Codable {
         maximumWarnSeconds = try c.decodeIfPresent(Double.self, forKey: .maximumWarnSeconds) ?? d.maximumWarnSeconds
         keepRecordings = try c.decodeIfPresent(Int.self, forKey: .keepRecordings) ?? d.keepRecordings
         chunkSeconds = try c.decodeIfPresent(Double.self, forKey: .chunkSeconds) ?? d.chunkSeconds
+        eagerCutSeconds = try c.decodeIfPresent(Double.self, forKey: .eagerCutSeconds) ?? d.eagerCutSeconds
         maxPauseSeconds = try c.decodeIfPresent(Double.self, forKey: .maxPauseSeconds) ?? d.maxPauseSeconds
         cancelConfirmAfterSeconds = try c.decodeIfPresent(Double.self, forKey: .cancelConfirmAfterSeconds) ?? d.cancelConfirmAfterSeconds
         dictionary = try c.decodeIfPresent([String].self, forKey: .dictionary) ?? d.dictionary

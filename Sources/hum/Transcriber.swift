@@ -475,8 +475,11 @@ enum Loop {
 /// A recording transcribed while it is still being made. Once more than
 /// `chunkSeconds` (after pauses are shortened) has arrived past the last cut,
 /// the next piece is cut and decoded, the same cuts `Chunker.split` makes on
-/// the whole clip, so the text matches. Stopping leaves only the last piece to decode, so the wait after
-/// stop no longer grows with the length of the recording.
+/// the whole clip, so the text matches. With `eagerCutSeconds`, a piece also
+/// ends at a pause once it is that long, so what is left at the stop stays
+/// short; that rest is decoded whole (`Chunker.splitAtStop`). Stopping leaves
+/// only the last piece to decode, so the wait after stop no longer grows
+/// with the length of the recording.
 final class LiveTranscript {
     /// How often it checks for a full piece; a piece decodes in about 1 s.
     static let pollSeconds = 1.0
@@ -528,7 +531,7 @@ final class LiveTranscript {
             let early = self.pieces.count
             var at = self.decoded
             let tail = at < pcm.count ? Array(pcm[at...]) : []
-            let chunks = self.chunker.split(tail).filter { !$0.isEmpty }
+            let chunks = self.chunker.splitAtStop(tail).filter { !$0.isEmpty }
             for (i, chunk) in chunks.enumerated() {
                 self.pieces.take(chunk, at: at, cut: i < chunks.count - 1, with: self.transcriber)
                 at += chunk.count
@@ -610,7 +613,7 @@ struct LiveCutter {
         guard pending.count > looked else { return [] }
         var out: [(start: Int, samples: [Float])] = []
         var start = 0
-        while let cut = chunker.firstCut(pending[start...]) {
+        while let cut = chunker.firstCut(pending[start...], final: false) {
             out.append((decoded + start, Array(pending[start..<cut])))
             start = cut
         }

@@ -92,6 +92,65 @@ struct AudioTests {
         #expect(cut > 22 && cut < 23)
     }
 
+    /// With an early cut, a piece ends at the first 0.3 s pause past 8 s:
+    /// not at an earlier pause, not at a shorter gap.
+    @Test func eagerCutEndsAtTheFirstPauseAfterItsStart() {
+        let room = { (s: Double) in AudioTests.noise(s, amplitude: 0.002) }
+        let pcm = Self.tone(5, amplitude: 0.1) + room(0.5) + Self.tone(4, amplitude: 0.1) + room(0.15)
+            + Self.tone(1, amplitude: 0.1) + room(0.6) + Self.tone(6, amplitude: 0.1)
+        let eager = Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate, eagerSeconds: 8)
+        let pieces = eager.split(pcm)
+        #expect(pieces.count == 2)
+        #expect(pieces.map(\.count).reduce(0, +) == pcm.count)
+        // In the 0.6 s pause from 10.65 s, at the middle of its first 0.3 s.
+        let cut = Double(pieces[0].count) / Double(Self.rate)
+        #expect(abs(cut - 10.8) < 0.03)
+        // Off, the same audio is one piece.
+        #expect(Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate).split(pcm).count == 1)
+    }
+
+    /// A pause too near the end makes no cut: the stop would leave two
+    /// pieces and a probe to decode. Arriving, it waits until it can tell.
+    @Test func eagerCutWaitsForAudioAfterIt() {
+        let room = { (s: Double) in AudioTests.noise(s, amplitude: 0.002) }
+        let head = Self.tone(9, amplitude: 0.1) + room(0.5)
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate, eagerSeconds: 8)
+        #expect(chunker.split(head + Self.tone(3, amplitude: 0.1)).count == 1)
+        #expect(chunker.firstCut((head + Self.tone(3, amplitude: 0.1))[...]) == nil)
+        #expect(chunker.eagerCut((head + Self.tone(3, amplitude: 0.1))[...]) == .waiting)
+        #expect(chunker.split(head + Self.tone(5, amplitude: 0.1)).count == 2)
+        // What is left at a stop is decoded whole: an early cut there saves nothing.
+        #expect(chunker.splitAtStop(head + Self.tone(5, amplitude: 0.1)).count == 1)
+        let long = Self.tone(45, amplitude: 0.1) + room(0.5) + Self.tone(45, amplitude: 0.1)
+        #expect(chunker.splitAtStop(long) == Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate).split(long))
+    }
+
+    /// With no pause, the full cut still comes; with no limit, nothing cuts.
+    @Test func eagerCutFallsBackToTheFullCut() {
+        // Talk with only short gaps, none a 0.3 s pause: the same pieces as without.
+        let pcm = Self.speech(70, talk: 0.4...1.2, pause: 0.12...0.25, seed: 2)
+        let pieces = Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate, eagerSeconds: 8).split(pcm)
+        #expect(pieces.count >= 2)
+        #expect(Double(pieces[0].count) / Double(Self.rate) > 18)
+        #expect(pieces == Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate).split(pcm))
+        // A pure tone never reads as a pause, however steady.
+        #expect(Chunker(maxSeconds: 30, maxPause: 0, rate: Self.rate, eagerSeconds: 8).eagerCut(Self.tone(20, amplitude: 0.1)[...]) == .none)
+        #expect(Chunker(maxSeconds: 0, maxPause: 0.6, rate: Self.rate, eagerSeconds: 8).split(pcm).count == 1)
+    }
+
+    /// Speech with pauses: no piece but the last runs much past its start
+    /// before a pause ends it, so the last piece, the wait after stop, is short.
+    @Test func eagerPiecesStayShort() {
+        let pcm = Self.speech(120, talk: 0.5...4, pause: 0.1...1.5, seed: 3)
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate, eagerSeconds: 8)
+        let pieces = chunker.split(pcm)
+        #expect(pieces.count >= 8)
+        for piece in pieces.dropLast() {
+            let s = Double(piece.count) / Double(Self.rate)
+            #expect(s >= 8 && s < 13)
+        }
+    }
+
     @Test func shortAudioIsOnePiece() {
         #expect(Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate).split(Self.tone(5, amplitude: 0.1)).count == 1)
     }
@@ -132,18 +191,18 @@ struct AudioTests {
         }
     }
 
-    @Test(arguments: [0, 0.6])
-    func liveCutsMatchSplit(maxPause: Double) {
+    @Test(arguments: [(0.0, 0.0), (0.6, 0), (0, 8), (0.6, 8)])
+    func liveCutsMatchSplit(maxPause: Double, eager: Double) {
         // `LiveTranscript` cuts audio as it arrives, a second at a time, and
         // splits what is left at stop; that must give the same pieces.
-        let chunker = Chunker(maxSeconds: 30, maxPause: maxPause, rate: Self.rate)
+        let chunker = Chunker(maxSeconds: 30, maxPause: maxPause, rate: Self.rate, eagerSeconds: eager)
         let pcm = Self.speech(200, talk: 0.5...4, pause: 0.1...3, seed: 7)
         var live: [Int] = []
         var start = 0
         for now in stride(from: Self.rate, through: pcm.count, by: Self.rate) {
             while let cut = chunker.firstCut(pcm[start..<now]) { live.append(cut); start = cut }
         }
-        while let cut = chunker.firstCut(pcm[start...]) { live.append(cut); start = cut }
+        while let cut = chunker.firstCut(pcm[start...], final: true) { live.append(cut); start = cut }
         var offline: [Int] = []
         var at = 0
         for piece in chunker.split(pcm).dropLast() { at += piece.count; offline.append(at) }
@@ -305,9 +364,9 @@ struct LiveReadTests {
         a.count == b.count && zip(a, b).allSatisfy { $0.start == $1.start && $0.samples == $1.samples }
     }
 
-    @Test(arguments: [0, 0.6])
-    func cutsTheSamePiecesCopyingEachSampleOnce(maxPause: Double) {
-        let chunker = Chunker(maxSeconds: 30, maxPause: maxPause, rate: Self.rate)
+    @Test(arguments: [(0.0, 0.0), (0.6, 0), (0.6, 8)])
+    func cutsTheSamePiecesCopyingEachSampleOnce(maxPause: Double, eager: Double) {
+        let chunker = Chunker(maxSeconds: 30, maxPause: maxPause, rate: Self.rate, eagerSeconds: eager)
         let pcm = AudioTests.speech(200, talk: 0.5...4, pause: 0.1...3, seed: 11)
         let rec = Arriving(pcm)
         var old = Old(chunker: chunker), cutter = LiveCutter(chunker: chunker)
@@ -329,9 +388,9 @@ struct LiveReadTests {
         #expect(rec.copied == pcm.count)
     }
 
-    @Test(arguments: [0, 0.6])
-    func cutsTheSamePiecesAcrossRewinds(maxPause: Double) {
-        let chunker = Chunker(maxSeconds: 30, maxPause: maxPause, rate: Self.rate)
+    @Test(arguments: [(0.0, 0.0), (0.6, 0), (0.6, 8)])
+    func cutsTheSamePiecesAcrossRewinds(maxPause: Double, eager: Double) {
+        let chunker = Chunker(maxSeconds: 30, maxPause: maxPause, rate: Self.rate, eagerSeconds: eager)
         let pcm = AudioTests.speech(240, talk: 0.5...4, pause: 0.1...3, seed: 5)
         let rec = Arriving(pcm)
         var old = Old(chunker: chunker), cutter = LiveCutter(chunker: chunker)

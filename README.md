@@ -162,6 +162,12 @@ recordings and history, the signing certificate and the downloaded source.
   `maxPauseSeconds`), so a piece with long pauses in it covers more of the
   recording and there are fewer cuts: the model tends to end a sentence at
   each one.
+- Once a piece is `eagerCutSeconds` long (default 8; 0 turns it off), it
+  also ends at your next pause of 0.3 s or more, so it decodes while you
+  keep talking. What is left to decode when you stop is then usually under
+  about 10 s, so the wait after stop stays short however long you talk.
+  Pieces end only in real quiet, never mid-word; with no such pause the
+  `chunkSeconds` cut still comes.
 - Each cut is checked by decoding about 8 s of audio across it (cut at
   quiet points on both sides). If that decode runs on without ending a
   sentence there, the full stop the first piece ended with is taken out (or
