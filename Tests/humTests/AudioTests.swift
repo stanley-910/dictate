@@ -404,7 +404,7 @@ struct LiveReadTests {
             // Irregular looks: a busy queue makes some polls late.
             rec.arrive(Int(Double.random(in: 0.1...2.5, using: &rng) * Double(Self.rate)))
             oldPieces += old.advance(rec.recorded)
-            newPieces += cutter.next(rec.audio)
+            newPieces += cutter.next(rec.audio).map { ($0.start, $0.samples) }
         }
         #expect(Self.same(oldPieces, newPieces))
         #expect(cutter.decoded == old.decoded)
@@ -429,7 +429,7 @@ struct LiveReadTests {
             step += 1
             rec.arrive(Self.rate)
             oldPieces += old.advance(rec.recorded)
-            newPieces += cutter.next(rec.audio)
+            newPieces += cutter.next(rec.audio).map { ($0.start, $0.samples) }
             // Now and then take back the last few seconds, sometimes past a cut.
             if step % 37 == 0 {
                 let end = rec.buffer.count
@@ -464,7 +464,7 @@ struct LiveReadTests {
         #expect(cutter.next(racing).isEmpty)
         rec.arrive(pcm.count)
         var old = Old(chunker: chunker)
-        #expect(Self.same(cutter.next(rec.audio), old.advance(rec.recorded)))
+        #expect(Self.same(cutter.next(rec.audio).map { ($0.start, $0.samples) }, old.advance(rec.recorded)))
     }
 
     /// The probe as it was: both sides copied whole, then measured.

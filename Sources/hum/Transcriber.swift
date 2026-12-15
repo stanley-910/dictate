@@ -165,7 +165,8 @@ final class Transcriber {
             // decode while you talk and the seams be checked, for every model.
             let chunker = Chunker(config: self.config)
             var pieces = Pieces(chunker: chunker)
-            let chunks = chunker.split(pcm)
+            // All the audio is here: an early cut would only add a seam.
+            let chunks = chunker.splitAtStop(pcm)
             var at = 0
             for (i, chunk) in chunks.enumerated() {
                 pieces.take(chunk, at: at, cut: i < chunks.count - 1, with: self)
@@ -328,6 +329,8 @@ private struct Pieces {
         let threshold: Float
         /// Whether another piece follows, and so a seam to probe.
         let cut: Bool
+        /// Whether a pause ended it early (`Chunker.eagerSeconds`).
+        var early = false
         /// Samples the model was fed for it.
         var fed = 0
         var probed = false
@@ -340,11 +343,13 @@ private struct Pieces {
     init(chunker: Chunker) { self.chunker = chunker }
 
     var count: Int { parts.count }
+    /// Pieces kept that a pause ended early.
+    var earlyCuts: Int { parts.filter(\.early).count }
 
     /// Decodes `chunk`, which starts `at` samples into the recording.
-    mutating func take(_ chunk: [Float], at start: Int, cut: Bool, with transcriber: Transcriber) {
+    mutating func take(_ chunk: [Float], at start: Int, cut: Bool, early: Bool = false, with transcriber: Transcriber) {
         let threshold = chunker.threshold(chunk[...])
-        var part = Part(text: "", end: start + chunk.count, threshold: threshold, cut: cut)
+        var part = Part(text: "", end: start + chunk.count, threshold: threshold, cut: cut, early: early)
         defer { parts.append(part) }
         if Silence.speechSeconds(chunk, rate: chunker.rate) < Silence.minSpeechSeconds {
             log("piece \(count + 1) of \(seconds(chunk.count)) s has no speech; skipped")
@@ -548,7 +553,7 @@ final class LiveTranscript {
             if self.details {
                 let left = self.decoded < pcm.count ? pcm[self.decoded...] : []
                 let pause = self.chunker.longestEagerPause(left).map { "\(Int($0 * 1000)) ms" } ?? "none"
-                log("at stop: \(seconds(left.count)) s left to decode, \(self.cutter.earlyCuts) early cut\(self.cutter.earlyCuts == 1 ? "" : "s") while recording, longest pause past \(Int(self.chunker.eagerSeconds)) s in what was left \(pause)")
+                log("at stop: \(seconds(left.count)) s left to decode, \(self.pieces.earlyCuts) early cut\(self.pieces.earlyCuts == 1 ? "" : "s") while recording, longest pause past \(Int(self.chunker.eagerSeconds)) s in what was left \(pause)")
             }
         }
     }
@@ -584,7 +589,7 @@ final class LiveTranscript {
     private func advance() {
         let cut = cutter.next(audio)
         for piece in cut {
-            pieces.take(piece.samples, at: piece.start, cut: true, with: transcriber)
+            pieces.take(piece.samples, at: piece.start, cut: true, early: piece.early, with: transcriber)
         }
         // Seams are probed while recording goes on, so stopping rarely waits on one.
         pieces.probe(audio.read, done: false, with: transcriber)
@@ -603,8 +608,6 @@ struct LiveCutter {
     /// Samples `decoded..<decoded + pending.count`.
     private var pending: [Float] = []
     private var cuts = 0
-    /// Cuts made at a pause (`Chunker.eagerSeconds`), for the log.
-    private(set) var earlyCuts = 0
     /// `pending.count` when `firstCut` last found nothing in it.
     private var looked = 0
 
@@ -612,7 +615,7 @@ struct LiveCutter {
 
     /// The pieces that can be cut from what has arrived, each with where it
     /// starts in the recording, in order.
-    mutating func next(_ audio: LiveAudio) -> [(start: Int, samples: [Float])] {
+    mutating func next(_ audio: LiveAudio) -> [(start: Int, samples: [Float], early: Bool)] {
         let cutsBefore = audio.cuts()
         if cutsBefore != cuts { forget(cuts: cutsBefore) }
         let count = audio.count()
@@ -623,11 +626,10 @@ struct LiveCutter {
         guard audio.cuts() == cutsBefore else { forget(cuts: -1); return [] }
         // Nothing new since the last look: no cut can have appeared.
         guard pending.count > looked else { return [] }
-        var out: [(start: Int, samples: [Float])] = []
+        var out: [(start: Int, samples: [Float], early: Bool)] = []
         var start = 0
         while let (cut, early) = chunker.firstCutKind(pending[start...], final: false) {
-            out.append((decoded + start, Array(pending[start..<cut])))
-            if early { earlyCuts += 1 }
+            out.append((decoded + start, Array(pending[start..<cut]), early))
             start = cut
         }
         pending.removeFirst(start)
