@@ -42,13 +42,22 @@ import Testing
 
     /// Cancel stops the script and the child it is waiting on, and is no error.
     @Test func cancelStopsTheDownload() async throws {
-        let dir = try fakeScripts("sleep 30\nexit 0\n")
-        let start = Date()
+        // A sleep no other process has, so the test can look for it afterwards.
+        let nap = "30.\(Int.random(in: 10_000...99_999))"
+        let dir = try fakeScripts("sleep \(nap)\nexit 0\n")
+        var task: Process?
         let error: String? = await withCheckedContinuation { done in
-            let task = ModelCatalog.download(entry, from: dir, into: dir, progress: { _ in }) { done.resume(returning: $0) }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { task.map(ModelCatalog.cancel) }
+            task = ModelCatalog.download(entry, from: dir, into: dir, progress: { _ in }) { done.resume(returning: $0) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { task.map(ModelCatalog.cancel) }
         }
-        #expect(Date().timeIntervalSince(start) < 5)
         #expect(error == nil)
+        #expect(task?.isRunning == false)
+        let pgrep = Process()
+        pgrep.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        pgrep.arguments = ["-f", "sleep \(nap)"]
+        pgrep.standardOutput = FileHandle.nullDevice
+        try pgrep.run()
+        pgrep.waitUntilExit()
+        #expect(pgrep.terminationStatus == 1, "the script's sleep outlived the cancel")
     }
 }

@@ -74,12 +74,12 @@ enum ModelCatalog {
         }
         RunLoop.main.add(poll, forMode: .common)
         task.terminationHandler = { t in
-            // Read to the end: the last lines (the error) may still be in the pipe.
-            errors.fileHandleForReading.readabilityHandler = nil
-            tail.append(errors.fileHandleForReading.readDataToEndOfFile())
-            let message = tail.text.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
-                .last { !$0.contains("#") && !$0.contains("%") }.map(String.init)
-            DispatchQueue.main.async {
+            // The last lines (the error) may still be on their way through the
+            // pipe: a moment for them, without waiting on a child that kept it open.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                errors.fileHandleForReading.readabilityHandler = nil
+                let message = tail.text.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+                    .last { !$0.contains("#") && !$0.contains("%") }.map(String.init)
                 poll.invalidate()
                 if t.terminationStatus == 0 {
                     log("downloaded \(entry.file)")
@@ -95,7 +95,7 @@ enum ModelCatalog {
         }
         do {
             try task.run()
-            // Only the child writes now, so the read above meets its end when it exits.
+            // Only the child writes to it now.
             try? errors.fileHandleForWriting.close()
         } catch {
             errors.fileHandleForReading.readabilityHandler = nil
@@ -106,16 +106,12 @@ enum ModelCatalog {
         return task
     }
 
-    /// Stops a download: curl first (the script's child), then the script.
-    /// The partial file stays, so the next Download resumes it.
+    /// Stops a download. `Process` starts the script in a process group of
+    /// its own and `terminate` reaches the whole group, curl included
+    /// (`cancelStopsTheDownload` checks). The partial file stays, so the
+    /// next Download resumes it.
     static func cancel(_ task: Process) {
-        guard task.isRunning else { return }
-        let kill = Process()
-        kill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-        kill.arguments = ["-TERM", "-P", "\(task.processIdentifier)"]
-        try? kill.run()
-        kill.waitUntilExit()
-        task.terminate()
+        if task.isRunning { task.terminate() }
     }
 
     /// The last few KB written to a pipe.
