@@ -44,6 +44,8 @@ final class SettingsModel: ObservableObject {
     /// Downloads under way: catalog id → share done.
     @Published var downloading: [String: Double] = [:]
     @Published var downloadError: String?
+    /// Push to talk given its own key, before one is typed.
+    @Published var pttOwn = false
     @Published private(set) var config: Config
     /// The last write that was refused, shown under the page title.
     @Published var problem: String?

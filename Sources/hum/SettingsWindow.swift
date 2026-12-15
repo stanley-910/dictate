@@ -339,72 +339,94 @@ struct AppearancePage: View {
 struct ShortcutsPage: View {
     @ObservedObject var model: SettingsModel
 
-    private func modifierPicker(_ title: String, _ detail: String, _ delivery: Config.Delivery) -> some View {
-        Picker(selection: Binding(get: { model.modifier(for: delivery) ?? "" },
-                                  set: { model.setModifier($0.isEmpty ? nil : $0, for: delivery) })) {
-            Text("None").tag("")
-            Text("⌃ Control").tag("control")
-            Text("⌥ Option").tag("option")
-            Text("⌘ Command").tag("command")
-            Text("⇧ Shift").tag("shift")
+    static let symbols = ["control": "⌃", "option": "⌥", "command": "⌘", "shift": "⇧"]
+
+    /// A modifier held as it stops, picked from a menu on its keycap.
+    private func held(_ title: String, _ detail: String, _ delivery: Config.Delivery) -> some View {
+        let current = model.modifier(for: delivery)
+        return LabeledContent {
+            Menu {
+                ForEach(SettingsModel.modifierNames, id: \.self) { name in
+                    Button("\(ShortcutsPage.symbols[name] ?? "") \(name.capitalized)") { model.setModifier(name, for: delivery) }
+                }
+                Divider()
+                Button("None") { model.setModifier(nil, for: delivery) }
+            } label: {
+                if let current { Keycaps(keys: [ShortcutsPage.symbols[current] ?? current], how: "hold") }
+                else { Text("None").foregroundStyle(.secondary) }
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         } label: {
             Described(title, detail)
         }
     }
 
+    private func iconButton(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).frame(width: 20, height: 20) }
+            .buttonStyle(.borderless).foregroundStyle(.secondary).help(help)
+    }
+
     var body: some View {
         let c = model.config
+        let pttOwn = c.holdHotkey != nil || model.pttOwn
+        let hold = String(format: "%g", c.holdToTalkAfterSeconds)
         Form {
             Section {
                 LabeledContent {
                     ShortcutField(spec: c.hotkey, onChange: { if let s = $0 { model.set("hotkey", s) } },
                                   onRecording: model.actions.suspendHotkeys)
                 } label: {
-                    Described("Start Hum", "A combo, or a modifier on its own like Right ⌘ or fn. Press it again to stop and paste.")
-                }
-                Picker(selection: model.binding(\.mode) { model.set("mode", $0.rawValue) }) {
-                    Text("Press to start and stop").tag(Config.Mode.toggle)
-                    Text("Hold to talk").tag(Config.Mode.hold)
-                } label: {
-                    Described("Start Hum works as", c.mode == .toggle
-                              ? "Holding it past \(String(format: "%.1f", c.holdToTalkAfterSeconds)) s still talks until you let go."
-                              : "Talk while you hold it; letting go pastes.")
+                    Described("Start Hum", "A combo, or a modifier on its own like Right ⌘ or fn.")
                 }
                 LabeledContent {
-                    HStack(spacing: 6) {
-                        ShortcutField(spec: c.holdHotkey, placeholder: "Same as Start Hum",
-                                      onChange: { model.set("holdHotkey", $0) }, onRecording: model.actions.suspendHotkeys)
-                        if c.holdHotkey != nil {
-                            Button { model.set("holdHotkey", nil as String?) } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Use Start Hum's key")
+                    ShortcutField(spec: c.hotkey, dim: true).help("Same as Start Hum")
+                } label: {
+                    Described("Transcribe", c.mode == .hold ? "Letting go of Start Hum ends it and pastes."
+                              : "Start Hum again ends it and pastes.")
+                }
+                LabeledContent {
+                    HStack(spacing: 4) {
+                        if pttOwn {
+                            ShortcutField(spec: c.holdHotkey, onChange: { model.set("holdHotkey", $0) },
+                                          onRecording: model.actions.suspendHotkeys)
+                            iconButton("arrow.uturn.backward", "Use Start Hum's key") {
+                                model.pttOwn = false
+                                model.set("holdHotkey", nil as String?)
+                            }
+                        } else {
+                            ShortcutField(spec: c.hotkey, dim: true).help("Same as Start Hum")
+                            iconButton("plus", "Give it its own key") { model.pttOwn = true }
                         }
                     }
                 } label: {
-                    Described("Push to talk", "Its own key: hold to talk, let go to paste.")
+                    Described("Push to talk", pttOwn ? "Its own key. Hold to talk, let go to paste."
+                              : "Hold Start Hum past \(hold) s, let go to paste.")
                 }
-            }
-            Section("While you transcribe") {
-                modifierPicker("Send", "Hold as it stops: pastes, then presses Return.", .send)
-                modifierPicker("Copy only", "Hold as it stops: copies instead of pasting.", .copy)
-            }
-            Section("Cancel") {
-                Toggle(isOn: model.toggle(\.doubleTapControlCancels, "doubleTapControlCancels")) {
-                    Described("Control twice cancels", "Two quick taps of one Control key throw the recording away.")
-                }
+                held("Send", "Hold while you transcribe: pastes, then presses Return.", .send)
+                held("Copy only", "Hold while you transcribe: copies instead of pasting.", .copy)
                 LabeledContent {
-                    Text("esc  esc").font(.system(.body, design: .rounded)).foregroundStyle(.secondary)
+                    Menu {
+                        Button("⌃ Control twice") { model.set("doubleTapControlCancels", true) }
+                        Button("Off") { model.set("doubleTapControlCancels", false) }
+                    } label: {
+                        if c.doubleTapControlCancels { Keycaps(keys: ["⌃"], how: "twice") }
+                        else { Text("Off").foregroundStyle(.secondary) }
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 } label: {
-                    Described("Escape twice cancels", "Twice, so a stray Escape never costs you a recording.")
+                    Described("Cancel", "Throws the recording away.")
                 }
-            }
-            Section {
                 LabeledContent {
-                    HStack(spacing: 6) {
+                    Keycaps(keys: ["esc"], how: "twice")
+                } label: {
+                    Described("Escape also cancels", "Press it twice, so a stray Escape never costs you a recording.")
+                }
+                LabeledContent {
+                    HStack(spacing: 4) {
                         ShortcutField(spec: c.pasteLastHotkey, onChange: { model.set("pasteLastHotkey", $0) },
                                       onRecording: model.actions.suspendHotkeys)
                         if c.pasteLastHotkey != nil {
-                            Button { model.set("pasteLastHotkey", nil as String?) } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Clear")
+                            iconButton("xmark", "Clear") { model.set("pasteLastHotkey", nil as String?) }
                         }
                     }
                 } label: {

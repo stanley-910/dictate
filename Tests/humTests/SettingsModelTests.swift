@@ -104,4 +104,11 @@ struct SettingsModelTests {
     func shortcutsShowAsMacOSWritesThem(spec: String, shown: String) {
         #expect(ShortcutRecorder.display(spec) == shown)
     }
+
+    /// One keycap per key, a sided modifier kept whole.
+    @Test func shortcutsSplitIntoKeycaps() {
+        #expect(ShortcutRecorder.parts("control+space") == ["⌃", "Space"])
+        #expect(ShortcutRecorder.parts("right_command") == ["Right ⌘"])
+        #expect(ShortcutRecorder.parts("option+shift+d") == ["⌥", "⇧", "D"])
+    }
 }

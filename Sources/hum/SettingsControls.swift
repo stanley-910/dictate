@@ -143,8 +143,9 @@ final class PillPreviewView: NSView {
 struct ShortcutField: NSViewRepresentable {
     var spec: String?
     var placeholder = "Set shortcut"
-    var onChange: (String?) -> Void
-    var onRecording: (Bool) -> Void
+    var dim = false
+    var onChange: (String?) -> Void = { _ in }
+    var onRecording: (Bool) -> Void = { _ in }
 
     func makeNSView(context: Context) -> ShortcutRecorder {
         let v = ShortcutRecorder()
@@ -157,6 +158,7 @@ struct ShortcutField: NSViewRepresentable {
         v.onChange = onChange
         v.onRecording = onRecording
         v.placeholder = placeholder
+        v.dim = dim
         v.spec = spec
     }
 }
@@ -166,14 +168,43 @@ final class ShortcutRecorder: NSView {
     var placeholder = "Set shortcut"
     var onChange: (String?) -> Void = { _ in }
     var onRecording: (Bool) -> Void = { _ in }
-    private var recording = false { didSet { if recording != oldValue { onRecording(recording); needsDisplay = true } } }
+    private var recording = false {
+        didSet { if recording != oldValue { onRecording(recording); invalidateIntrinsicContentSize(); needsDisplay = true } }
+    }
     /// Modifiers seen while recording, to catch a lone modifier tapped on its own.
     private var loneCandidate: UInt16?
 
     override var acceptsFirstResponder: Bool { true }
+    /// Drawn dimmed: a row that only shows another row's key.
+    var dim = false { didSet { needsDisplay = true } }
+
     override var intrinsicContentSize: NSSize {
-        NSSize(width: max(90, ceil(text.size().width) + 22), height: 22)
+        NSSize(width: max(60, ceil(caps().last?.cap.maxX ?? text.size().width)), height: 24)
     }
+
+    static let keyFace = NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 0x3A / 255, green: 0x3A / 255, blue: 0x3D / 255, alpha: 1)
+            : NSColor(srgbRed: 0xE8 / 255, green: 0xE8 / 255, blue: 0xED / 255, alpha: 1)
+    }
+
+    /// Each keycap's text and frame, left to right from x = 0.
+    private func caps() -> [(text: NSAttributedString, cap: NSRect)] {
+        guard !recording, let spec else { return [] }
+        var x: CGFloat = 0
+        return ShortcutRecorder.parts(spec).map { part in
+            let t = NSAttributedString(string: part, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium),
+                                                                   .foregroundColor: NSColor.labelColor])
+            let w = max(22, ceil(t.size().width) + 12)
+            defer { x += w + 4 }
+            return (t, NSRect(x: x, y: 2, width: w, height: 20))
+        }
+    }
+
+    /// One keycap per part: ["⌃", "Space"], ["Right ⌘"].
+    static func parts(_ spec: String) -> [String] { display(spec).components(separatedBy: " ").reduce(into: []) { out, p in
+        // "Right ⌘" stays one cap.
+        if let last = out.last, last == "Right" || last == "Left" { out[out.count - 1] = last + " " + p } else { out.append(p) }
+    } }
 
     /// Shown as macOS writes shortcuts: ⌃ Space, Right ⌘.
     static func display(_ spec: String) -> String {
@@ -193,24 +224,33 @@ final class ShortcutRecorder: NSView {
 
     private var text: NSAttributedString {
         let s = recording ? "Press keys…" : spec.map(ShortcutRecorder.display) ?? placeholder
-        let color: NSColor = recording || spec == nil ? .secondaryLabelColor : .labelColor
-        return NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: spec == nil ? .regular : .medium),
-                                                          .foregroundColor: color])
+        let color: NSColor = recording ? .controlAccentColor : spec == nil ? .secondaryLabelColor : .labelColor
+        return NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: color])
     }
 
+    /// Keycaps, right-aligned as the design has them; "Set shortcut" or
+    /// "Press keys…" in their place when there is none or one is being typed.
     override func draw(_ dirtyRect: NSRect) {
-        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let box = NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5)
-        (recording ? NSColor.controlAccentColor.withAlphaComponent(0.12) : NSColor.controlBackgroundColor).setFill()
-        box.fill()
-        (recording ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
-        box.lineWidth = 1
-        box.stroke()
-        let t = text, size = t.size()
-        t.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
+        let caps = self.caps()
+        guard let end = caps.last?.cap.maxX else {
+            let t = text, size = t.size()
+            NSGraphicsContext.current?.cgContext.setAlpha(dim ? 0.5 : 1)
+            t.draw(at: NSPoint(x: bounds.width - size.width, y: (bounds.height - size.height) / 2))
+            return
+        }
+        let shift = bounds.width - end
+        NSGraphicsContext.current?.cgContext.setAlpha(dim ? 0.5 : 1)
+        for (t, cap) in caps {
+            let r = cap.offsetBy(dx: shift, dy: (bounds.height - 24) / 2)
+            ShortcutRecorder.keyFace.setFill()
+            NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
+            let size = t.size()
+            t.draw(at: NSPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2))
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard !dim else { return }
         recording.toggle()
         if recording { window?.makeFirstResponder(self) }
     }
@@ -339,6 +379,8 @@ struct HumTheme {
     /// A switch that is on, a slider's fill, the picked radio: the coral of the icon's heart.
     var on: Color { Color(nsColor: PillStyle.coral) }
     var off: Color { c(0xDADADE, 0x3A3A3D) }
+    /// A keycap's face, as the design draws shortcuts.
+    var key: Color { c(0xE8E8ED, 0x3A3A3D) }
     /// The chosen segment: near black on light, near white on dark, so its label reads clearly.
     var picked: Color { c(0x1D1D1F, 0xF5F5F7) }
     var pickedText: Color { c(0xFFFFFF, 0x1D1D1F) }
@@ -470,3 +512,25 @@ struct Segments<Value: Hashable>: View {
         .fixedSize()
     }
 }
+
+/// Keys as the design draws a shortcut: a cap per key, then a word for how
+/// it is pressed ("hold", "twice").
+struct Keycaps: View {
+    let keys: [String]
+    var how: String? = nil
+    var dim = false
+    @Environment(\.humTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
+                Text(key).font(.system(size: 11, weight: .medium))
+                    .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 20)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(theme.key))
+            }
+            if let how { Text(how).font(.system(size: 12)).foregroundStyle(.secondary) }
+        }
+        .opacity(dim ? 0.5 : 1)
+    }
+}
+
