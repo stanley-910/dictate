@@ -136,4 +136,37 @@ struct TeachTests {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         #expect(throws: (any Error).self) { try Teach.Edit.dictionary("kubectl").save(to: url) }
     }
+
+    /// Teach takes whole words: a caret, a half-picked word or picked
+    /// punctuation and spaces at the ends all become the words there.
+    @Test(arguments: [
+        // text, picked (location, length), words taken
+        ("The cube ernetes upgrade.", 11, 0, "ernetes"),
+        ("The cube ernetes upgrade.", 6, 6, "cube ernetes"),
+        ("The cube ernetes upgrade.", 3, 6, "cube"),
+        ("The cube ernetes upgrade.", 16, 9, "upgrade"),
+        ("Book the stand-up now", 10, 0, "stand-up"),
+        ("It's fine", 1, 0, "It's"),
+        ("Move it, then", 7, 0, "it"),
+        ("Hi  there", 3, 0, ""),
+        ("", 0, 0, ""),
+    ])
+    func picksWholeWords(_ text: String, _ location: Int, _ length: Int, _ words: String) {
+        let r = Teach.wordRange(in: text, around: NSRange(location: location, length: length))
+        #expect((text as NSString).substring(with: r) == words)
+    }
+
+    @Test func excerptShowsOnlyTheWordsThatChangeWithSomeAround() {
+        let c = Teach.Change(before: "one two three four five six cube ernetes seven eight nine ten eleven",
+                             after: "one two three four five six Kubernetes seven eight nine ten eleven")
+        #expect(c.excerpt(context: 3) == Teach.Excerpt(lead: "four five six", removed: "cube ernetes", added: "Kubernetes",
+                                                       trail: "seven eight nine", clippedStart: true, clippedEnd: true))
+        let short = Teach.Change(before: "neo vim rocks", after: "Neovim rocks")
+        #expect(short.excerpt == Teach.Excerpt(lead: "", removed: "neo vim", added: "Neovim", trail: "rocks"))
+    }
+
+    @Test func summaryReadsAsPlainWords() {
+        #expect(Teach.Edit.dictionary("Neovim").summary == "Adds “Neovim” to Dictionary")
+        #expect(Teach.Edit.replacement(from: "pie", to: "Pi").summary == "Replaces “pie” with “Pi”")
+    }
 }

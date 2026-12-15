@@ -221,13 +221,16 @@ recordings and history, the signing certificate and the downloaded source.
   and Save to its `.txt`. It plays the audio, and Copy, Paste (back into
   the app you came from; it never sends), Retry (decode again; the text is
   also copied) and Teach act on it.
-- Teach: select the words that came out wrong in Formatted, then type how
-  they should be spelled. Nothing is learned on its own: Teach shows the
-  one edit it would make, a `dictionary` term when fuzzy matching would
-  catch the selection, otherwise a `replacements` entry, and how many of
-  your last 200 dictations in the history it would change, with a few
-  before and after. Save writes only that key of the config file (other
-  keys and a symlink are kept; a file that does not parse is refused). With
+- Teach (Cmd-T, or right-click picked words): put the caret in a word that
+  came out wrong in Formatted or Original, or pick several, and type how
+  it should be spelled. Picks grow to whole words, and Heard can be edited.
+  Nothing is learned on its own: Teach shows the one edit it would make, a
+  `dictionary` term when fuzzy matching would catch the words, otherwise a
+  `replacements` entry, and how many of your last 200 dictations in the
+  history it would change, with a few of the changed words. Teach writes
+  only that key of the config file (other keys and a symlink are kept; a
+  file that does not parse is refused) and fixes the words in this
+  recording's text, saving it unless it had other unsaved edits. With
   `history` off the preview covers only that recording. The words checked
   never go to the log.
 - `history` (default true) appends a line to
