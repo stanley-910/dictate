@@ -94,6 +94,16 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
 /// A page's title, as the first thing in its form: it scrolls away with
 /// the page rather than staying pinned above it.
+/// A section header styled outright. The first section under a `PageTitle`
+/// would otherwise get the small grey caption style, unlike the rest.
+struct SectionHeader: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(.primary).textCase(nil)
+    }
+}
+
 struct PageTitle: View {
     let title: String
     init(_ title: String) { self.title = title }
@@ -229,7 +239,7 @@ struct GeneralPage: View {
     var body: some View {
         Form {
             PageTitle(model.page.title)
-            Section("Microphone") {
+            Section {
                 Picker("Input", selection: Binding(get: { model.actions.selectedMicrophone() ?? "" },
                                                    set: { model.actions.pickMicrophone($0.isEmpty ? nil : $0); model.objectWillChange.send() })) {
                     Text("System Default").tag("")
@@ -239,6 +249,8 @@ struct GeneralPage: View {
                 Toggle(isOn: model.toggle(\.preferBuiltInMic, "preferBuiltInMic")) {
                     Described("Prefer the built-in microphone", "Keeps Bluetooth headphones in high-quality playback mode.")
                 }
+            } header: {
+                SectionHeader("Microphone")
             }
             Section("Sound") {
                 Toggle("Play sounds", isOn: model.toggle(\.sounds, "sounds"))
@@ -284,7 +296,7 @@ struct AppearancePage: View {
         let look = model.look
         Form {
             PageTitle(model.page.title)
-            Section("Theme") {
+            Section {
                 LabeledContent("Appearance") {
                     Segments(selection: model.binding(\.appearance) { model.set("appearance", $0.rawValue) },
                              options: [(.system, "System"), (.light, "Light"), (.dark, "Dark")])
@@ -296,6 +308,8 @@ struct AppearancePage: View {
                 } label: {
                     Described("App icon", "Shown in the Dock while Settings is open.")
                 }
+            } header: {
+                SectionHeader("Theme")
             }
             Section {
                 VStack(spacing: 10) {
@@ -481,7 +495,7 @@ struct TranscriptionPage: View {
         let models = model.models
         Form {
             PageTitle(model.page.title)
-            Section("Model") {
+            Section {
                 if models.isEmpty {
                     Text("No model downloaded.").foregroundStyle(.secondary)
                 }
@@ -542,6 +556,8 @@ struct TranscriptionPage: View {
                     Spacer()
                     Button(model.showDownloads ? "Done" : "Download Models…") { model.showDownloads.toggle() }
                 }
+            } header: {
+                SectionHeader("Model")
             }
             Section("Text formatting") {
                 LabeledContent("Casing") {
@@ -610,7 +626,7 @@ struct DictionaryPage: View {
         let c = model.config
         return Form {
             PageTitle(model.page.title)
-            Section("Words") {
+            Section {
                 if c.dictionary.isEmpty {
                     Text("Names and terms Hum should spell your way.").foregroundStyle(.secondary)
                 } else {
@@ -644,6 +660,8 @@ struct DictionaryPage: View {
                 } label: {
                     Described("Match close spellings", "Loose catches more, like \u{201C}kubernetis\u{201D}, but may change a word you meant.")
                 }
+            } header: {
+                SectionHeader("Words")
             }
             Section("Replacements") {
                 VStack(spacing: 0) {
@@ -789,7 +807,7 @@ struct RecordingsPage: View {
         let c = model.config
         Form {
             PageTitle(model.page.title)
-            Section("Keep") {
+            Section {
                 Picker("Recordings to keep", selection: model.binding(\.keepRecordings) { model.set("keepRecordings", Double($0)) }) {
                     ForEach(Array(Set([0, 5, 20, c.keepRecordings])).sorted(), id: \.self) { n in
                         Text(n == 0 ? "None" : "Last \(n)").tag(n)
@@ -798,6 +816,8 @@ struct RecordingsPage: View {
                 Toggle(isOn: model.toggle(\.history, "history")) {
                     Described("Keep transcript history", "Stays on this Mac.")
                 }
+            } header: {
+                SectionHeader("Keep")
             }
             Section {
                 if model.takes.isEmpty {
