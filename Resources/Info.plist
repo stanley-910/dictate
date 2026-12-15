@@ -6,6 +6,7 @@
   <key>CFBundleDisplayName</key><string>Hum</string>
   <key>CFBundleIdentifier</key><string>cc.stanleywang.hum</string>
   <key>CFBundleExecutable</key><string>hum</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>0.1.0</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>

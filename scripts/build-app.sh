@@ -32,6 +32,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp ".build/release/hum" "$APP/Contents/MacOS/hum"
 cp "Resources/Info.plist" "$APP/Contents/Info.plist"
+# The icon, and its night version for the Dock in dark mode (Settings › Appearance).
+cp "Resources/AppIcon.icns" "Resources/AppIconNight.icns" "$APP/Contents/Resources/"
 # The version is the release tag this is built from (git describe: "0.2.0",
 # or "0.2.0-3-gabc1234" for commits after it); 0.0.0 with no tag at all.
 desc="$(git -C "$ROOT" describe --tags --match 'v[0-9]*' 2>/dev/null || true)"
