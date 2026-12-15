@@ -316,8 +316,9 @@ recordings and history, the signing certificate and the downloaded source.
   `top-left`, `top-right`, `bottom-left` or `bottom-right`, `indicatorMargin`
   points from the edge. Drag the pill to put it anywhere; the dragged spot
   sticks until `indicatorPosition` changes.
-  Drag either end of the pill to make it bigger or smaller (0.8× to 1.6×);
-  the size is kept too, and a double-click on an end puts it back.
+  Drag either side of the pill to widen or narrow it (150 to 420 points)
+  for more or less waveform; its height, corners and text stay as set. The
+  width is kept too, and a double-click on a side puts it back.
 - `pillKeyHints` (default true) shows a small capsule by the pill while
   recording with the stop key and Escape (⌃␣ transcribe, ⎋ cancel by
   default), its corners matching the pill's;

@@ -28,15 +28,21 @@ enum PillStyle {
 
     /// The pill's width for a label `label` points wide (0: none): the resting
     /// width unless the label and a short run of bars need more, capped at `maxWidth`.
-    static func width(label: CGFloat) -> CGFloat {
-        guard label > 0 else { return size.width }
+    static func width(label: CGFloat, resting: CGFloat = size.width) -> CGFloat {
+        guard label > 0 else { return resting }
         let need = labelX + label + labelGap + minWave + rightInset
-        return min(maxWidth, max(size.width, ceil(need)))
+        return min(max(maxWidth, resting), max(resting, ceil(need)))
     }
 
     /// How many bars fill the resting pill's track.
     static var bars: Int {
         let track = size.width - labelX - rightInset
+        return Int((track + barGap) / (barWidth + barGap))
+    }
+
+    /// How many bars fill the widest pill's track.
+    static var maxBars: Int {
+        let track = PillWidth.range.upperBound - labelX - rightInset
         return Int((track + barGap) / (barWidth + barGap))
     }
 

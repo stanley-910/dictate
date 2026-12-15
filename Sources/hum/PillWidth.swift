@@ -1,40 +1,37 @@
 import AppKit
 
-/// How big the pill is drawn: dragging either end scales it as a whole,
-/// light, waveform and label, and the size is kept like its position.
-enum PillScale {
-    static let range: ClosedRange<CGFloat> = 0.8...1.6
-    private static let key = "indicatorScale"
+/// How wide the pill rests: dragging either side widens or narrows it,
+/// showing more or less waveform. Height, corners and text stay as they
+/// are. Kept like its position.
+enum PillWidth {
+    static let range: ClosedRange<CGFloat> = 150...420
+    private static let key = "indicatorWidth"
 
-    static func clamp(_ scale: CGFloat) -> CGFloat {
-        guard scale.isFinite else { return 1 }
-        return min(range.upperBound, max(range.lowerBound, scale))
+    static func clamp(_ width: CGFloat) -> CGFloat {
+        guard width.isFinite else { return PillStyle.size.width }
+        return min(range.upperBound, max(range.lowerBound, width.rounded()))
     }
 
     static var saved: CGFloat {
         get {
             let v = UserDefaults.standard.double(forKey: key)
-            return v == 0 ? 1 : clamp(CGFloat(v))
+            return v == 0 ? PillStyle.size.width : clamp(CGFloat(v))
         }
-        set { UserDefaults.standard.set(Double(clamp(newValue)), forKey: key) }
+        set {
+            if newValue == PillStyle.size.width { UserDefaults.standard.removeObject(forKey: key) }
+            else { UserDefaults.standard.set(Double(clamp(newValue)), forKey: key) }
+        }
     }
 
-    /// A 1x size at `scale`, on whole points.
-    static func size(_ size: NSSize, _ scale: CGFloat) -> NSSize {
-        NSSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-    }
-
-    /// The scale while an end grabbed at `a` is at `b`: the end's distance
-    /// from the middle grows or shrinks the pill in proportion.
-    static func scale(from start: CGFloat, grabbedAt a: CGFloat, now b: CGFloat, center: CGFloat) -> CGFloat {
-        let from = abs(a - center)
-        guard from > 1 else { return start }
-        return clamp(start * abs(b - center) / from)
+    /// The width while a side grabbed at `a` is at `b`, the middle kept:
+    /// the side moves with the pointer and the other side mirrors it.
+    static func width(from start: CGFloat, grabbedAt a: CGFloat, now b: CGFloat, center: CGFloat) -> CGFloat {
+        clamp(start + 2 * (abs(b - center) - abs(a - center)))
     }
 }
 
-/// The pill window's content: the surface laid out at 1x, scaled to fit,
-/// and a grip at each end that resizes instead of moving the pill.
+/// The pill window's content: the surface, and a grip at each side that
+/// resizes instead of moving the pill.
 final class PillContainer: NSView {
     enum Phase { case began, moved, ended, reset }
 
@@ -47,10 +44,6 @@ final class PillContainer: NSView {
             if let surface { addSubview(surface, positioned: .below, relativeTo: nil) }
             layoutContent()
         }
-    }
-
-    var scale: CGFloat = PillScale.saved {
-        didSet { layoutContent() }
     }
 
     /// Off mid-rewind, where the ends hold the rewind's own controls.
@@ -79,14 +72,11 @@ final class PillContainer: NSView {
         layoutContent()
     }
 
-    /// The surface keeps its 1x size inside a frame `scale` times bigger.
     private func layoutContent() {
-        let logical = NSSize(width: frame.width / scale, height: frame.height / scale)
-        setBoundsSize(logical)
-        surface?.frame = NSRect(origin: .zero, size: logical)
-        let w = PillContainer.gripWidth / scale
-        left.frame = NSRect(x: 0, y: 0, width: w, height: logical.height)
-        right.frame = NSRect(x: logical.width - w, y: 0, width: w, height: logical.height)
+        surface?.frame = bounds
+        let w = PillContainer.gripWidth
+        left.frame = NSRect(x: 0, y: 0, width: w, height: bounds.height)
+        right.frame = NSRect(x: bounds.width - w, y: 0, width: w, height: bounds.height)
         window?.invalidateCursorRects(for: left)
         window?.invalidateCursorRects(for: right)
     }
@@ -100,7 +90,7 @@ final class PillContainer: NSView {
             addCursorRect(bounds, cursor: .resizeLeftRight)
         }
 
-        /// A double-click puts the pill back to its own size.
+        /// A double-click puts the pill back to its own width.
         override func mouseDown(with event: NSEvent) {
             onDrag?(event.clickCount == 2 ? .reset : .began, NSEvent.mouseLocation.x)
         }
