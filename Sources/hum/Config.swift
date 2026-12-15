@@ -75,7 +75,7 @@ struct Config: Codable {
     /// Gap between the indicator and the screen edge, in points.
     var indicatorMargin: Double = 14
     /// The pill's waveform: bars, halftone, silk, weave or steps.
-    var pillWave: PillLook.Wave = .bars
+    var pillWave: PillLook.Wave = .halftone
     /// The pill's corners: capsule, rounded or square.
     var pillCorners: PillLook.Corners = .capsule
     /// Whether the desktop shows through the pill, and how much (5-80 percent).

@@ -291,7 +291,7 @@ struct PillRender {
 
     func wave(_ mode: Indicator.Mode, levels: [Float], level: Float, elapsed: TimeInterval = 1,
               remaining: TimeInterval? = nil, note: String? = nil, sweep: CGFloat? = nil,
-              reduceMotion: Bool = false, look: PillLook = PillLook()) -> WaveView {
+              reduceMotion: Bool = false, look: PillLook = .bars) -> WaveView {
         let wave = WaveView()
         wave.look = look
         wave.mode = mode
@@ -534,10 +534,11 @@ struct PillLookTests {
     }
 
     /// With nothing set the pill is exactly the one it always was.
-    @Test func defaultsAreTheOldPill() throws {
+    /// Halftone is the default waveform; the rest is the pill as it always was.
+    @Test func defaultsAreTheOldPillInHalftone() throws {
         let look = PillLook(try config("{}"))
         #expect(look == PillLook())
-        #expect(look.wave == .bars && look.corners == .capsule && look.transparent)
+        #expect(look.wave == .halftone && look.corners == .capsule && look.transparent)
         let tint = try #require(look.tint.usingColorSpace(.sRGB)), old = try #require(PillStyle.tint.usingColorSpace(.sRGB))
         for (a, b) in [(tint.redComponent, old.redComponent), (tint.greenComponent, old.greenComponent),
                        (tint.blueComponent, old.blueComponent), (tint.alphaComponent, old.alphaComponent)] {
@@ -564,7 +565,7 @@ struct PillLookTests {
     /// An unknown style or a stray amount never costs the rest of the config.
     @Test func badValuesFallBack() throws {
         let c = try config(#"{"pillWave": "sparkles", "pillCorners": 3, "pillTransparency": 400, "sounds": false}"#)
-        #expect(c.pillWave == .bars && c.pillCorners == .capsule && !c.sounds)
+        #expect(c.pillWave == .halftone && c.pillCorners == .capsule && !c.sounds)
         #expect(PillLook(c).transparency == PillLook.transparencyRange.upperBound)
     }
 
@@ -579,5 +580,14 @@ struct PillLookTests {
         #expect(WaveView.noise(42, 1) == WaveView.noise(42, 1))
         #expect(WaveView.noise(42, 1) != WaveView.noise(43, 1))
         #expect((0..<200).map { WaveView.noise($0, 7) }.allSatisfy { $0 >= 0 && $0 < 1 })
+    }
+}
+
+extension PillLook {
+    /// The pill as it was before the waveform could change: the geometry tests measure bars.
+    static var bars: PillLook {
+        var look = PillLook()
+        look.wave = .bars
+        return look
     }
 }

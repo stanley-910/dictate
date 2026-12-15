@@ -44,7 +44,7 @@ struct PillLook: Equatable {
         }
     }
 
-    var wave: Wave = .bars
+    var wave: Wave = .halftone
     var corners: Corners = .capsule
     /// Whether the desktop shows through, blurred.
     var transparent = true

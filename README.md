@@ -314,7 +314,7 @@ recordings and history, the signing certificate and the downloaded source.
   `top-left`, `top-right`, `bottom-left` or `bottom-right`, `indicatorMargin`
   points from the edge. Drag the pill to put it anywhere; the dragged spot
   sticks until `indicatorPosition` changes.
-- `pillWave` picks the pill's waveform: `bars` (default), `halftone`, `silk`,
+- `pillWave` picks the pill's waveform: `halftone` (default), `bars`, `silk`,
   `weave` or `steps`. `pillCorners` is `capsule` (default), `rounded` or
   `square`. `pillTransparent: false` makes the pill solid; while it is on,
   `pillTransparency` (5 to 80, default 24) is how much of the desktop shows
