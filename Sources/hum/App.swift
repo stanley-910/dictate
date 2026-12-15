@@ -1243,13 +1243,14 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         let settings = settingsWindow.model
         settings.reload()
         fillersItem.isHidden = !SettingsModel.Model(url: settings.currentModel).takesStyle
-        fillersItem.state = switch config.transcriptStyle {
+        // From the file as it is now: the app's own copy waits for idle to reload.
+        fillersItem.state = switch settings.config.transcriptStyle {
         case .clean: .on
         case .verbatim: .off
         case .default: .mixed
         }
         // The same switch as Settings > Sound > Play sounds.
-        muteItem?.state = config.sounds ? .off : .on
+        muteItem?.state = settings.config.sounds ? .off : .on
         MenuChecks.apply(mainMenu)
     }
 
@@ -1295,7 +1296,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
 
     /// From the model's own default, the first pick removes them.
     @objc private func toggleFillers() {
-        settingsWindow.model.set("transcriptStyle", config.transcriptStyle == .clean ? "verbatim" : "clean")
+        let settings = settingsWindow.model
+        settings.set("transcriptStyle", settings.config.transcriptStyle == .clean ? "verbatim" : "clean")
     }
 
     @objc private func showCheatSheet() {
@@ -1308,7 +1310,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
 
     @objc private func toggleMute(_ sender: NSMenuItem) {
         // Writes Play sounds, so the menu and Settings never disagree.
-        let play = !config.sounds
+        let play = !settingsWindow.model.config.sounds
         log(play ? "sounds unmuted" : "sounds muted")
         settingsWindow.model.set("sounds", play)
     }
@@ -1336,14 +1338,15 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         menu.addItem(NSMenuItem.separator())
         let builtIn = NSMenuItem(title: "Prefer Built-in Microphone", action: #selector(togglePreferBuiltIn), keyEquivalent: "")
         builtIn.target = self
-        builtIn.state = config.preferBuiltInMic ? .on : .off
+        builtIn.state = settingsWindow.model.config.preferBuiltInMic ? .on : .off
         builtIn.image = LineIcon.laptop.image
         menu.addItem(builtIn)
         MenuChecks.apply(menu)
     }
 
     @objc private func togglePreferBuiltIn() {
-        settingsWindow.model.set("preferBuiltInMic", !config.preferBuiltInMic)
+        let settings = settingsWindow.model
+        settings.set("preferBuiltInMic", !settings.config.preferBuiltInMic)
     }
 
     @objc private func pickMicrophone(_ sender: NSMenuItem) {
