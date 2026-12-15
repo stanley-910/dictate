@@ -70,6 +70,12 @@ final class Indicator {
         set { surface.look = newValue }
     }
 
+    /// Keys and what they do, shown by the pill while recording. Empty: none.
+    var keyHints: [KeyHints.Hint] = [] {
+        didSet { if keyHints != oldValue { hints.hints = keyHints; updateHints() } }
+    }
+    private let hints = KeyHints()
+
     /// Anchor used when the pill has not been dragged.
     var position: Config.IndicatorPosition = .bottom {
         didSet { if position != oldValue { Indicator.savedOrigin = nil } }
@@ -97,6 +103,7 @@ final class Indicator {
         surface.wantsLayer = true
         p.contentView = surface
         panel = p
+        p.addChildWindow(hints.panel, ordered: .above)
         wave.onScroll = { [weak self] dx in self?.scrolled(dx) }
         wave.onHold = { [weak self] held in self?.held(held) }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
@@ -104,6 +111,7 @@ final class Indicator {
             // Saved as where a resting-width pill would sit, so a widened one comes back centred.
             let f = self.panel.frame
             Indicator.savedOrigin = NSPoint(x: f.midX - Indicator.size.width / 2, y: f.minY)
+            self.updateHints()
         }
     }
 
@@ -145,6 +153,7 @@ final class Indicator {
         if self.mode == mode { enter() } else { self.mode = mode }
         place()
         panel.orderFrontRegardless()
+        updateHints()
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.15
             panel.animator().alphaValue = 1
@@ -162,6 +171,7 @@ final class Indicator {
     func hide() {
         endRewind(apply: false)
         shown = false
+        updateHints()
         stopTimer()
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.2
@@ -181,6 +191,7 @@ final class Indicator {
         wave.since = since
         if mode == .transcribing || mode == .sendArmed { wave.startSweep() }
         changed(realign: true)
+        updateHints()
     }
 
     /// Something drawn changed outside a tick.
@@ -278,6 +289,7 @@ final class Indicator {
             guard pcm.count >= rate else { return }
             wave.edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(Indicator.editWidth))
             resize(to: NSSize(width: Indicator.editWidth, height: Indicator.editHeight))
+            updateHints()
             rewindCount += 1
             let count = rewindCount
             transcript?(pcm.count) { [weak self] words in
@@ -307,6 +319,7 @@ final class Indicator {
         wave.edit = nil
         wave.needsDisplay = true
         if let frame = collapsedFrame { resize(to: frame.size) }
+        updateHints()
         if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end) }
     }
 
@@ -337,6 +350,32 @@ final class Indicator {
 
     /// The dragged spot if it is still on some screen, else the configured
     /// anchor on the screen under the pointer.
+    /// The hints show while a take records, not mid-rewind; under the pill,
+    /// or over it when the pill sits too low for them.
+    private func updateHints() {
+        let wanted = shown && !rewinding && !keyHints.isEmpty && [.recording, .armed, .ending, .micIssue].contains(mode)
+        if wanted {
+            let pill = panel.frame
+            let size = hints.size
+            let visible = (panel.screen ?? NSScreen.main)?.visibleFrame ?? pill
+            let below = pill.minY - KeyHints.gap - size.height
+            let y = below >= visible.minY ? below : pill.maxY + KeyHints.gap
+            hints.panel.setFrame(NSRect(x: (pill.midX - size.width / 2).rounded(), y: y, width: size.width, height: size.height),
+                                 display: true)
+            if hints.panel.alphaValue < 1 {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.15
+                    hints.panel.animator().alphaValue = 1
+                }
+            }
+        } else if hints.panel.alphaValue > 0 {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.15
+                hints.panel.animator().alphaValue = 0
+            }
+        }
+    }
+
     private func place() {
         placing = true
         defer { placing = false }

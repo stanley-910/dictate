@@ -74,6 +74,9 @@ struct Config: Codable {
     var indicatorPosition: IndicatorPosition = .bottom
     /// Gap between the indicator and the screen edge, in points.
     var indicatorMargin: Double = 14
+    /// A small capsule by the pill while recording, naming the keys that
+    /// copy, send and cancel.
+    var pillKeyHints: Bool = true
     /// The pill's waveform: bars, halftone, silk, weave or steps.
     var pillWave: PillLook.Wave = .halftone
     /// The pill's corners: capsule, rounded or square.
@@ -316,6 +319,7 @@ struct Config: Codable {
         indicator = try c.decodeIfPresent(Bool.self, forKey: .indicator) ?? d.indicator
         indicatorPosition = try c.decodeIfPresent(IndicatorPosition.self, forKey: .indicatorPosition) ?? d.indicatorPosition
         indicatorMargin = try c.decodeIfPresent(Double.self, forKey: .indicatorMargin) ?? d.indicatorMargin
+        pillKeyHints = try c.decodeIfPresent(Bool.self, forKey: .pillKeyHints) ?? d.pillKeyHints
         pillWave = (try? c.decodeIfPresent(PillLook.Wave.self, forKey: .pillWave)) ?? d.pillWave
         pillCorners = (try? c.decodeIfPresent(PillLook.Corners.self, forKey: .pillCorners)) ?? d.pillCorners
         pillTransparent = try c.decodeIfPresent(Bool.self, forKey: .pillTransparent) ?? d.pillTransparent

@@ -10,6 +10,14 @@ import Testing
         #expect(MenuStatus.of(.transcribing, loaded: true) == .transcribing)
     }
 
+    @Test func keyHintsFollowTheModifiers() {
+        let hints = KeyHints.hints(["shift": .copy, "control": .send]).map { "\($0.key) \($0.action)" }
+        #expect(hints == ["⇧ copy", "⌃ send", "⎋ cancel"])
+        let noCopy = KeyHints.hints(["option": .send]).map { "\($0.key) \($0.action)" }
+        #expect(noCopy == ["⌥ send", "⎋ cancel"])
+        #expect(Config().pillKeyHints)
+    }
+
     @Test func iconPathsReadSVG() {
         // A half circle from (3.8, 7.8) to (12.2, 7.8) bulging down: the mic's cup.
         let cup = LineIcon.path("M3.8 7.8a4.2 4.2 0 0 0 8.4 0").boundingBoxOfPath
@@ -45,6 +53,34 @@ extension MenuTests {
         for (i, icon) in icons.enumerated() {
             icon.image.draw(in: NSRect(x: i * cell, y: 0, width: cell, height: cell))
         }
+        NSGraphicsContext.restoreGraphicsState()
+        try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+    }
+}
+
+extension MenuTests {
+    /// The key-hint capsule at 4x, to the PNG at `HUM_KEY_HINTS`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_KEY_HINTS"] != nil)) @MainActor
+    func keyHintSheet() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["HUM_KEY_HINTS"])
+        let k = KeyHints()
+        k.hints = KeyHints.hints(Config().modifiers)
+        let view = try #require(k.panel.contentView)
+        view.frame = NSRect(origin: .zero, size: k.size)
+        let image = NSImage(size: NSSize(width: k.size.width + 40, height: k.size.height + 40), flipped: false) { r in
+            NSColor(srgbRed: 0.9, green: 0.886, blue: 0.86, alpha: 1).setFill()
+            r.fill()
+            NSGraphicsContext.current?.cgContext.translateBy(x: 20, y: 20)
+            view.draw(view.bounds)
+            return true
+        }
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(image.size.width * 4), pixelsHigh: Int(image.size.height * 4),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = image.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(origin: .zero, size: image.size))
         NSGraphicsContext.restoreGraphicsState()
         try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
     }

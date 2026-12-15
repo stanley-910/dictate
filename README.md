@@ -314,6 +314,10 @@ recordings and history, the signing certificate and the downloaded source.
   `top-left`, `top-right`, `bottom-left` or `bottom-right`, `indicatorMargin`
   points from the edge. Drag the pill to put it anywhere; the dragged spot
   sticks until `indicatorPosition` changes.
+- `pillKeyHints` (default true) shows a small capsule by the pill while
+  recording with the keys that copy, send and cancel (⇧ copy ⌃ send ⎋
+  cancel by default); it sits under the pill, or over it when the pill is
+  too low.
 - `pillWave` picks the pill's waveform: `halftone` (default), `bars`, `silk`,
   `weave` or `steps`. `pillCorners` is `capsule` (default), `rounded` or
   `square`. `pillTransparent: false` makes the pill solid; while it is on,

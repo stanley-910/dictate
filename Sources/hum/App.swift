@@ -156,6 +156,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             dictation.recorder.onLevel = { [indicator] level, _ in indicator.push(level: level) }
         }
         indicator.look = PillLook(config)
+        indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config.modifiers) : []
         indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
         indicator.transcript = { [dictation] end, completion in dictation.preview(upTo: end, completion: completion) }
         dictation.recorder.onInputIssue = { [weak self] reason in self?.inputIssue(reason) }
@@ -359,6 +360,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         controlTapsOn = Self.controlTapsAllowed(config, hotkeys: hotkeys)
         dictation.recorder.onLevel = config.indicator ? { [indicator] level, _ in indicator.push(level: level) } : nil
         indicator.look = PillLook(config)
+        indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config.modifiers) : []
         settingsWindow.configChanged()
         if config.hotkey != old.hotkey || config.holdHotkey != old.holdHotkey || config.mode != old.mode
             || config.pasteLastHotkey != old.pasteLastHotkey {
