@@ -177,9 +177,11 @@ final class Dictation {
     }
 
     /// Whether a take the model found no words in had no sound over the
-    /// room either: its loud blocks never rise the end-of-speech margin over
-    /// its quiet ones (and never past a whisper). Sound that does, with no
-    /// words, was speech too quiet to make out.
+    /// room either: less than `Silence.minSpeechSeconds` of it rises the
+    /// end-of-speech margin over its quiet blocks (and past a whisper). Sound
+    /// that does, with no words, was speech too quiet to make out. Counting
+    /// time, not a share of the take, keeps a second of speech in a long
+    /// silence; a take too short to know its room is held to a whisper alone.
     static func isSilent(_ pcm: [Float]) -> Bool {
         let block = Int(Recorder.targetRate / 10)
         var levels: [Float] = []
@@ -193,8 +195,9 @@ final class Dictation {
         let live = levels.dropFirst(EndOfSpeech.warmupBlocks).filter { $0 > EndOfSpeech.deadRMS }.sorted()
         guard !live.isEmpty else { return true }
         let floor = live[Int(Double(live.count - 1) * 0.1)]
-        let peak = live[Int(Double(live.count - 1) * 0.95)]
-        return peak < max(EndOfSpeech.speechRMS, floor * EndOfSpeech.overFloor)
+        let over = live.count >= 5 ? max(EndOfSpeech.speechRMS, floor * EndOfSpeech.overFloor) : EndOfSpeech.speechRMS
+        let loud = live.reversed().prefix { $0 >= over }.count
+        return Double(loud) * 0.1 < Silence.minSpeechSeconds
     }
 
     /// Loudness of a recording, for the log when no speech was found in it:
