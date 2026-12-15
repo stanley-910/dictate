@@ -114,5 +114,20 @@ struct InputNoteTests {
     @Test func tooQuietLooksLikeNoInput() {
         #expect(PillStyle.tone(.nothing).light == PillStyle.tone(.micIssue).light)
         #expect(PillClock.label(.nothing, elapsed: 0, remaining: nil, note: nil) == "Too quiet")
+        // Nothing said at all is not a fault: grey, and says so.
+        #expect(PillClock.label(.silent, elapsed: 0, remaining: nil, note: nil) == "No speech")
+        #expect(PillStyle.tone(.silent).light == PillStyle.slate)
+    }
+
+    /// Room noise alone is silence; soft speech over it is too quiet.
+    @Test func silenceIsTellingApartFromQuietSpeech() {
+        let rate = Int(Recorder.targetRate)
+        func noise(_ seconds: Double, _ rms: Float) -> [Float] {
+            (0..<Int(Double(rate) * seconds)).map { i in rms * 1.414 * sin(Float(i) * 0.37) }
+        }
+        #expect(Dictation.isSilent([Float](repeating: 0, count: rate * 2)))
+        #expect(Dictation.isSilent(noise(3, 0.008)))
+        // A second of soft speech (0.03) in a room at 0.008.
+        #expect(!Dictation.isSilent(noise(1, 0.008) + noise(1, 0.03) + noise(1, 0.008)))
     }
 }

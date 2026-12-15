@@ -14,6 +14,8 @@ struct Transcript: Equatable {
     /// Length of the audio, and the microphone for a live recording.
     var seconds: Double?
     var input: String?
+    /// No words and no sound over the room: nothing was said, rather than said too quietly.
+    var silent = false
     /// The model was not resident when the recording stopped: its load was
     /// part of the wait. Nil when not known.
     var cold: Bool?

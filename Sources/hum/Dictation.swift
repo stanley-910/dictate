@@ -176,6 +176,27 @@ final class Dictation {
         }
     }
 
+    /// Whether a take the model found no words in had no sound over the
+    /// room either: its loud blocks never rise the end-of-speech margin over
+    /// its quiet ones (and never past a whisper). Sound that does, with no
+    /// words, was speech too quiet to make out.
+    static func isSilent(_ pcm: [Float]) -> Bool {
+        let block = Int(Recorder.targetRate / 10)
+        var levels: [Float] = []
+        var i = 0
+        while i + block <= pcm.count {
+            var e: Float = 0
+            for v in pcm[i..<(i + block)] { e += v * v }
+            levels.append((e / Float(block)).squareRoot())
+            i += block
+        }
+        let live = levels.dropFirst(EndOfSpeech.warmupBlocks).filter { $0 > EndOfSpeech.deadRMS }.sorted()
+        guard !live.isEmpty else { return true }
+        let floor = live[Int(Double(live.count - 1) * 0.1)]
+        let peak = live[Int(Double(live.count - 1) * 0.95)]
+        return peak < max(EndOfSpeech.speechRMS, floor * EndOfSpeech.overFloor)
+    }
+
     /// Loudness of a recording, for the log when no speech was found in it:
     /// whether it was silence, a dead input or speech too quiet for the gate.
     static func levels(_ pcm: [Float]) -> String {

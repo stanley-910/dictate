@@ -20,7 +20,8 @@ final class Indicator {
     /// `nothing`: the recording held no speech, shown briefly before hiding.
     /// `sendArmed`: Return follows the paste; the bars are swept with mint. `copied`: focus moved, so the
     /// text was copied instead of pasted.
-    enum Mode { case recording, armed, ending, micIssue, transcribing, nothing, sendArmed, copied }
+    /// `nothing`: sound, but no words in it (too quiet); `silent`: no sound over the room.
+    enum Mode { case recording, armed, ending, micIssue, transcribing, nothing, silent, sendArmed, copied }
 
     private let panel: NSPanel
     private let wave = WaveView()
@@ -481,7 +482,8 @@ enum PillClock {
     /// Drawn in a flat badge after a first Escape.
     static let escape = "⎋"
     static let noInput = "No input"
-    static let noSpeech = "Too quiet"
+    static let tooQuiet = "Too quiet"
+    static let noSpeech = "No speech"
     static let copied = "Copied"
     /// A pending send's mint band starts this far off the left end, moves
     /// this much of the track a frame, and comes round again past the right.
@@ -497,7 +499,7 @@ enum PillClock {
         case .recording:
             // The timer turns over each second even while the waveform is still.
             return moving ? .frames : .countdown(first: untilNextSecond(elapsed))
-        case .armed, .micIssue, .nothing:
+        case .armed, .micIssue, .nothing, .silent:
             return moving ? .frames : .idle
         case .ending:
             if moving { return .frames }
@@ -551,7 +553,8 @@ enum PillClock {
         case .ending: return remaining.map(countdown)
         case .micIssue: return note ?? noInput
         case .transcribing: return elapsed >= slow ? self.elapsed(elapsed) : nil
-        case .nothing: return noSpeech
+        case .nothing: return tooQuiet
+        case .silent: return noSpeech
         case .sendArmed: return nil
         case .copied: return copied
         }
@@ -565,7 +568,8 @@ enum PillClock {
         case .ending: return remaining.map { "Stops in \(countdown($0))" } ?? "Stopping soon"
         case .micIssue: return note ?? noInput
         case .transcribing: return "Transcribing"
-        case .nothing: return noSpeech
+        case .nothing: return tooQuiet
+        case .silent: return noSpeech
         case .sendArmed: return "Will send"
         case .copied: return copied
         }
@@ -744,7 +748,7 @@ final class WaveView: NSView {
     var moving: Bool {
         switch mode {
         case .recording, .armed, .ending, .micIssue: return !flat || WaveView.normalize(target) > 0
-        case .nothing: return !flat
+        case .nothing, .silent: return !flat
         case .transcribing, .sendArmed: return !reduceMotion
         case .copied: return false
         }
@@ -770,7 +774,7 @@ final class WaveView: NSView {
             guard !reduceMotion else { return false }
             phase += PillClock.sendStep
             if phase > PillClock.sendEnd { phase = PillClock.sendStart }
-        case .nothing:
+        case .nothing, .silent:
             // Flatten what was drawn.
             guard !flat else { return false }
             current = 0

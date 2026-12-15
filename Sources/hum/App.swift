@@ -689,9 +689,12 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         }
         let measureQuiet = config.logQuietBeforeStop
         dictation.text(from: pcm, recording: true) { [weak self] result in
+            var result = result
             // Off main, and only when needed: a long recording takes a moment.
-            if case .success(let t) = result, t.text.isEmpty {
-                log("no speech in \(String(format: "%.1f", seconds)) s from \(input); \(Dictation.levels(pcm))")
+            if case .success(var t) = result, t.text.isEmpty {
+                t.silent = Dictation.isSilent(pcm)
+                result = .success(t)
+                log("no speech in \(String(format: "%.1f", seconds)) s from \(input) (\(t.silent ? "silent" : "too quiet")); \(Dictation.levels(pcm))")
             }
             timing.decoded = Date()
             if case .success(let t) = result { timing.cold = t.cold }
@@ -853,7 +856,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 // Silence, or speech too quiet for the gate: say so rather
                 // than leave the user waiting for text that is not coming.
                 playSound(config.soundPack.nothing)
-                lastOutcome = recording ? nil : .nothing
+                lastOutcome = recording ? nil : decoded.silent ? .silent : .nothing
                 log(timing.line("no speech", pasted: Date(), returned: nil, released: nil))
                 return
             }
