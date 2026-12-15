@@ -10,14 +10,14 @@ import Testing
         #expect(MenuStatus.of(.transcribing, loaded: true) == .transcribing)
     }
 
-    @Test func keyHintsNameTheStopAndWhatToHoldWithIt() {
+    @Test func keyHintsAreTheStopAndCancel() {
         func line(_ c: Config) -> [String] { KeyHints.hints(c).map { "\($0.key) \($0.action)" } }
-        #expect(line(Config()) == ["⌃Space transcribe", "+⇧ copy", "+⌃ send", "⎋ cancel"])
+        #expect(line(Config()) == ["⌃␣ transcribe", "⎋ cancel"])
         var c = Config()
-        c.modifiers = ["option": .send]
         c.hotkey = "right_command"
         c.mode = .hold
-        #expect(line(c) == ["Right ⌘ let go", "+⌥ send", "⎋ cancel"])
+        #expect(line(c) == ["Right ⌘ let go", "⎋ cancel"])
+        #expect(KeyHints.keys("option+shift+d") == "⌥⇧D")
         #expect(Config().pillKeyHints)
     }
 
@@ -42,11 +42,14 @@ import Testing
         #expect(off.attributedTitle?.string == "Mute Sounds")
         #expect(mixed.attributedTitle?.string == "Oxford Comma\t–")
         #expect(MenuChecks.base(on.title) == "Remove Fillers")
+        #expect(on.state == .off && mixed.state == .off)
         // Unchecked again, the mark goes when the menu is next updated.
         on.state = .off
         MenuChecks.apply(menu)
         #expect(on.title == "Remove Fillers")
         #expect(on.attributedTitle?.string != "Remove Fillers\t✓")
+        // No mark is left for AppKit to draw on the left.
+        #expect(menu.items.allSatisfy { $0.state == .off })
     }
 
     @Test func miniWaveShowsTheState() {

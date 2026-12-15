@@ -23,6 +23,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private let mainMenu = NSMenu()
     private let statusLine = MenuStatusView()
     private let fillersItem = NSMenuItem(title: "Remove Fillers", action: nil, keyEquivalent: "")
+    private var muteItem: NSMenuItem?
     private lazy var settingsWindow = SettingsWindow(actions: SettingsModel.Actions(
         pickMicrophone: { uid in
             AudioDevices.selectedUID = uid
@@ -1023,8 +1024,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         fillersItem.target = self
         fillersItem.image = LineIcon.fillers.image
         menu.addItem(fillersItem)
-        let muteItem = add("Mute Sounds", .mute, #selector(toggleMute(_:)))
-        muteItem.state = Config.soundsMuted ? .on : .off
+        muteItem = add("Mute Sounds", .mute, #selector(toggleMute(_:)))
         menu.addItem(NSMenuItem.separator())
         _ = add("Recordings…", .recordings, #selector(showRecordingsWindow), key: "r")
         _ = add("Dictionary…", .dictionary, #selector(showDictionary), key: "d")
@@ -1195,6 +1195,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         case .verbatim: .off
         case .default: .mixed
         }
+        muteItem?.state = Config.soundsMuted ? .on : .off
         MenuChecks.apply(mainMenu)
     }
 
@@ -1253,7 +1254,6 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
 
     @objc private func toggleMute(_ sender: NSMenuItem) {
         Config.soundsMuted.toggle()
-        sender.state = Config.soundsMuted ? .on : .off
         log(Config.soundsMuted ? "sounds muted" : "sounds unmuted")
     }
 
@@ -1406,13 +1406,19 @@ enum MenuChecks {
         let items = menu.items.filter { !$0.isSeparatorItem && !$0.isSectionHeader && $0.view == nil && !$0.title.isEmpty }
         // An attributed title also sets `title`: the mark is taken off first.
         for item in items { item.title = base(item.title) }
-        guard items.contains(where: { mark($0.state) != nil }) else { return }
+        guard items.contains(where: { mark($0.state) != nil }) else {
+            for item in items { item.attributedTitle = nil }
+            return
+        }
         let widest = items.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
         let style = NSMutableParagraphStyle()
         style.tabStops = [NSTextTab(textAlignment: .right, location: ceil(widest) + 28)]
         for item in items {
             let text = item.title + (mark(item.state).map { "\t" + $0 } ?? "")
             item.attributedTitle = NSAttributedString(string: text, attributes: [.font: font, .paragraphStyle: style])
+            // The menu bar's menu draws a state's mark on the left even with
+            // the column hidden: the mark is in the title now, so it goes.
+            item.state = .off
         }
     }
 
