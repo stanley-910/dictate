@@ -106,26 +106,6 @@ final class PillGlass: NSView {
         tint.setFill()
         shape.fill()
 
-        if look.wave == .halftone {
-            // A faint dot screen, as if the glass were printed too.
-            NSGraphicsContext.saveGraphicsState()
-            shape.addClip()
-            NSColor(white: 1, alpha: 0.07).setFill()
-            let dots = NSBezierPath()
-            let pitch: CGFloat = 3
-            var y = pitch / 2
-            while y < b.height {
-                var x = pitch / 2
-                while x < b.width {
-                    dots.appendOval(in: NSRect(x: x - 0.6, y: y - 0.6, width: 1.2, height: 1.2))
-                    x += pitch
-                }
-                y += pitch
-            }
-            dots.fill()
-            NSGraphicsContext.restoreGraphicsState()
-        }
-
         // A single even outline keeps the edge visible on dark backgrounds.
         NSColor(white: 1, alpha: highContrast ? 0.34 : 0.12).setStroke()
         let edge = NSBezierPath(roundedRect: b.insetBy(dx: 0.25, dy: 0.25), xRadius: r - 0.25, yRadius: r - 0.25)
