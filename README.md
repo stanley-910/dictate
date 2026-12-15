@@ -231,7 +231,8 @@ recordings and history, the signing certificate and the downloaded source.
   history it would change, with a few of the changed words. Teach writes
   only that key of the config file (other keys and a symlink are kept; a
   file that does not parse is refused) and fixes the words in this
-  recording's text, saving it unless it had other unsaved edits. With
+  recording's text, saving it unless it had other unsaved edits; the
+  fixed words light up in Hum's mint for a moment. With
   `history` off the preview covers only that recording. The words checked
   never go to the log.
 - `history` (default true) appends a line to

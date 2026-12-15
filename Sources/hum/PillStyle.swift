@@ -144,6 +144,11 @@ enum PillStyle {
     static let ice = srgb(0x8CC8FF)
     static let slate = srgb(0x9A9AA2)
     static let mint = srgb(0x5EDC8A)
+    /// Mint for text in a window: the pill's own on dark, deep enough to
+    /// read on light.
+    static let mintText = NSColor(name: "humMintText") { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? srgb(0x5EDC8A) : srgb(0x1B8A4A)
+    }
     static let sky = srgb(0x6FB2FF)
 
     /// Labels: primary for what to act on, secondary for what is only news.

@@ -122,6 +122,16 @@ enum Teach {
         var clippedEnd = false
     }
 
+    /// Where `ranges` (in order, not overlapping) sit once each is replaced
+    /// by text `length` long.
+    static func replaced(_ ranges: [NSRange], with length: Int) -> [NSRange] {
+        var shift = 0
+        return ranges.sorted { $0.location < $1.location }.map { r in
+            defer { shift += length - r.length }
+            return NSRange(location: r.location + shift, length: length)
+        }
+    }
+
     /// `range` of `text` grown to whole words and trimmed of the spaces and
     /// punctuation at its ends; a caret becomes the word it is in or
     /// touches. Empty when there is no word there.
@@ -363,7 +373,7 @@ final class TeachSheet: NSObject, NSTextFieldDelegate {
                 line.append(NSAttributedString(string: " ", attributes: plain))
             }
             line.append(NSAttributedString(string: e.added, attributes: [
-                .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.systemGreen]))
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: PillStyle.mintText]))
             line.append(NSAttributedString(string: (e.trail.isEmpty ? "" : " " + e.trail) + (e.clippedEnd ? " …" : ""), attributes: plain))
             line.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: line.length))
             out.append(line)

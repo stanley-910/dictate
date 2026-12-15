@@ -418,6 +418,23 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
             formatted.didChangeText()
         }
         if !wasEdited { saveText() }
+        flash(Teach.replaced(ranges, with: (correct as NSString).length))
+    }
+
+    /// The fixed words light up in mint, then settle back.
+    private func flash(_ ranges: [NSRange]) {
+        guard let layout = formatted.layoutManager else { return }
+        let length = (formatted.string as NSString).length
+        let shown = ranges.filter { NSMaxRange($0) <= length }
+        for r in shown {
+            layout.addTemporaryAttributes([.foregroundColor: PillStyle.mintText], forCharacterRange: r)
+        }
+        if let first = shown.first { formatted.scrollRangeToVisible(first) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self, let layout = self.formatted.layoutManager else { return }
+            let now = (self.formatted.string as NSString).length
+            layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: now))
+        }
     }
 
     /// Right-click on picked words in either text offers Teach first.

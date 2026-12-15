@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import hum
 
@@ -168,5 +168,29 @@ struct TeachTests {
     @Test func summaryReadsAsPlainWords() {
         #expect(Teach.Edit.dictionary("Neovim").summary == "Adds “Neovim” to Dictionary")
         #expect(Teach.Edit.replacement(from: "pie", to: "Pi").summary == "Replaces “pie” with “Pi”")
+    }
+
+    /// The flash after Teach lands on the fixed words, wherever an earlier
+    /// fix in the same text moved them.
+    @Test func replacedRangesFollowTheEarlierFixes() {
+        let r = Teach.replaced([NSRange(location: 20, length: 4), NSRange(location: 4, length: 12)], with: 10)
+        #expect(r == [NSRange(location: 4, length: 10), NSRange(location: 18, length: 10)])
+    }
+
+    /// Added words are Hum's mint: the pill's own on dark, deeper on light.
+    @Test func addedWordsUseTheThemeMint() throws {
+        func resolved(_ name: NSAppearance.Name) throws -> NSColor {
+            var c = NSColor.clear
+            try #require(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
+                c = PillStyle.mintText.usingColorSpace(.sRGB) ?? .clear
+            }
+            return c
+        }
+        let dark = try resolved(.darkAqua), light = try resolved(.aqua)
+        #expect(abs(dark.greenComponent - 0xDC / 255.0) < 0.01)
+        #expect(light.greenComponent < dark.greenComponent - 0.2)
+        let words = TeachSheet.render([Teach.Excerpt(lead: "the", removed: "cube ernetes", added: "Kubernetes", trail: "upgrade")])
+        let at = (words.string as NSString).range(of: "Kubernetes").location
+        #expect(words.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor == PillStyle.mintText)
     }
 }
