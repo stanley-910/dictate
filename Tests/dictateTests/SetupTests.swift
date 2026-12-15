@@ -83,6 +83,14 @@ struct ModelDefaultTests {
         #expect(Config.resolveModel(Config.previousDefaultModel) { _ in true }.path == ModelDefaultTests.v1)
     }
 
+    /// The quiet-before-stop measurement is off unless the config asks for it.
+    @Test func quietBeforeStopIsOptIn() throws {
+        #expect(!Config().logQuietBeforeStop)
+        #expect(try !JSONDecoder().decode(Config.self, from: Data("{}".utf8)).logQuietBeforeStop)
+        #expect(try JSONDecoder().decode(Config.self, from: Data(#"{"logQuietBeforeStop": true}"#.utf8)).logQuietBeforeStop)
+        #expect(Config.isKey("logQuietBeforeStop"))
+    }
+
     @Test func transcriptStyleIsReadAndDefaultsToTheModels() throws {
         #expect(Config().transcriptStyle == .default)
         let c = try JSONDecoder().decode(Config.self, from: Data(#"{"transcriptStyle": "clean"}"#.utf8))

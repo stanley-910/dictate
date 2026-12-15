@@ -655,6 +655,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopov
             let shown = ms(t0, t1), played = ms(t1, Date())
             if shown + played >= 50 { log("after stop the pill took \(shown) ms and the stop sound \(played) ms") }
         }
+        let measureQuiet = config.logQuietBeforeStop
         dictation.text(from: pcm, recording: true) { [weak self] result in
             // Off main, and only when needed: a long recording takes a moment.
             if case .success(let t) = result, t.text.isEmpty {
@@ -663,7 +664,7 @@ final class DictateApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopov
             timing.decoded = Date()
             if case .success(let t) = result { timing.cold = t.cold }
             // After the decode, so measuring it never holds the text up.
-            timing.quietMs = Int(Silence.quietAtEnd(pcm, rate: Int(Recorder.targetRate)) * 1000)
+            if measureQuiet { timing.quietMs = Int(Silence.quietAtEnd(pcm, rate: Int(Recorder.targetRate)) * 1000) }
             DispatchQueue.main.async {
                 // The delivery logs the timings once the text has actually landed.
                 timing.onMain = Date()
