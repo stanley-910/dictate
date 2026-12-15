@@ -182,17 +182,7 @@ struct Sidebar: View {
     }
 }
 
-/// A label with its icon after the words, small: "Source code ↗".
-struct TrailingIcon: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) {
-            configuration.title
-            configuration.icon.imageScale(.small)
-        }
-    }
-}
-
-/// The name and version, a link to the source, and the bird.
+/// The name and version, the copyright, and the bird.
 struct SidebarFooter: View {
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
@@ -202,12 +192,6 @@ struct SidebarFooter: View {
                     Text(Update.currentVersion?.description ?? Update.current)
                         .font(.system(size: 10)).foregroundStyle(.secondary)
                 }
-                // Said outright: a link hidden in the name went unnoticed.
-                Link(destination: URL(string: "https://github.com/\(Update.repo)")!) {
-                    Label("Source code", systemImage: "arrow.up.right").labelStyle(TrailingIcon())
-                }
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-                .help("github.com/\(Update.repo)")
                 Text("© 2026 Stanley Wang").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
             }
             Spacer(minLength: 0)
@@ -281,6 +265,10 @@ struct GeneralPage: View {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Config.path.resolvingSymlinksInPath()]) }
                     Button("Open") { NSWorkspace.shared.open(Config.path.resolvingSymlinksInPath()) }
                 }
+            }
+            Section("About") {
+                Text("An offline dictation app.")
+                Link("Source code", destination: URL(string: "https://github.com/\(Update.repo)")!)
             }
         }
         .onAppear { model.devices = AudioDevices.inputDevices() }
