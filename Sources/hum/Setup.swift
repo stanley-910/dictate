@@ -35,6 +35,19 @@ enum Setup {
             throw SetError.badValue(key, String(describing: error).components(separatedBy: "debugDescription: \"").last?
                 .components(separatedBy: "\"").first ?? "\(error)")
         }
+        // These read leniently (a bad one falls back), so check them here.
+        let choices: [String: [String]] = [
+            "pillWave": PillLook.Wave.allCases.map(\.rawValue), "pillCorners": PillLook.Corners.allCases.map(\.rawValue),
+            "appearance": Config.Appearance.allCases.map(\.rawValue), "appIcon": Config.AppIconChoice.allCases.map(\.rawValue),
+        ]
+        if let allowed = choices[key] {
+            guard case .string(let s) = value, allowed.contains(s) else {
+                throw SetError.badValue(key, "use one of " + allowed.joined(separator: ", "))
+            }
+        }
+        if key == "pillTransparency", case .number(let n) = value, !PillLook.transparencyRange.contains(n) {
+            throw SetError.badValue(key, "use 5 to 80")
+        }
         try Config.update(key, in: file) { _ in value }
     }
 

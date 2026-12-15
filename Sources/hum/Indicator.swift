@@ -56,6 +56,12 @@ final class Indicator {
     /// The pill's frame before it widened for a rewind.
     private var collapsedFrame: NSRect?
 
+    /// Style, corners, glass and colours.
+    var look: PillLook {
+        get { surface.look }
+        set { surface.look = newValue }
+    }
+
     /// Anchor used when the pill has not been dragged.
     var position: Config.IndicatorPosition = .bottom {
         didSet { if position != oldValue { Indicator.savedOrigin = nil } }
@@ -480,6 +486,10 @@ final class WaveView: NSView {
     var frozenNow: Date?
     /// Mid-rewind, the caption row under the waveform.
     static let captionHeight: CGFloat = 26
+    /// The waveform's style and colours.
+    var look = PillLook()
+    /// Levels appended so far, so a strip style's texture scrolls with them.
+    private var scrolled = 0
 
     override var isOpaque: Bool { false }
     /// Fingers moved this many points (left negative) on a swipe over it.
@@ -600,6 +610,7 @@ final class WaveView: NSView {
         current = 0
         target = 0
         phase = 0
+        scrolled = 0
     }
 
     /// The highlight starts off the left end and sweeps in.
@@ -610,6 +621,7 @@ final class WaveView: NSView {
     /// a decode's sweep is (0...1 across the bars).
     func preview(levels: [Float], level: Float, sweep: CGFloat? = nil) {
         history = Array((Array(repeating: 0, count: bars) + levels).suffix(bars))
+        scrolled = levels.count
         current = level
         if let sweep { phase = sweep }
         needsDisplay = true
@@ -638,6 +650,7 @@ final class WaveView: NSView {
             current = PillStyle.follow(current, toward: t)
             history.removeFirst()
             history.append(current)
+            scrolled &+= 1
         case .transcribing:
             guard !reduceMotion else { return false }
             phase += 0.045
@@ -670,7 +683,7 @@ final class WaveView: NSView {
         if let edit { return draw(edit) }
         let now = frozenNow ?? Date()
         let elapsed = now.timeIntervalSince(since)
-        let tone = PillStyle.tone(mode)
+        let tone = PillStyle.tone(mode, look)
         let mid = bounds.midY
         drawLight(tone.light, at: NSPoint(x: PillStyle.lightX, y: mid))
 
@@ -690,7 +703,11 @@ final class WaveView: NSView {
                        options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             start = PillStyle.labelX + width + PillStyle.labelGap
         }
-        drawBars(from: start, mid: mid, color: tone.bars, elapsed: elapsed)
+        if look.wave == .bars {
+            drawBars(from: start, mid: mid, color: tone.bars, elapsed: elapsed)
+        } else {
+            drawStrip(from: start, mid: mid, color: tone.bars, elapsed: elapsed)
+        }
     }
 
     /// The label for the mode at `now`, set in the pill's font; nil: none.
@@ -764,7 +781,7 @@ final class WaveView: NSView {
             if mode == .sendArmed {
                 // Mint passing through the frozen wave, as the text goes out.
                 let wash = reduceMotion ? PillStyle.sendStill : PillStyle.sendWash(CGFloat(j) / CGFloat(n) - phase)
-                color = PillStyle.mix(color, PillStyle.mint, wash.mint)
+                color = PillStyle.mix(color, look.colors.color(\.sendArmed), wash.mint)
                 alpha = wash.alpha
             }
             alpha *= ink * (0.35 + 0.65 * taper)
@@ -772,6 +789,218 @@ final class WaveView: NSView {
             let rect = NSRect(x: x0 + CGFloat(j) * step, y: mid - bh / 2, width: w, height: bh)
             color.withAlphaComponent(alpha).setFill()
             NSBezierPath(roundedRect: rect, xRadius: w / 2, yRadius: w / 2).fill()
+        }
+    }
+
+    // MARK: Strip styles
+
+    /// How bright a column is and how far toward the send colour, `f` of the
+    /// way across the run with envelope `taper`: the same dimming, sweep and
+    /// send wash as the bars.
+    private func inker(elapsed: TimeInterval) -> (_ f: CGFloat, _ taper: CGFloat) -> (mint: CGFloat, alpha: CGFloat) {
+        let base: CGFloat
+        switch mode {
+        case .transcribing: base = reduceMotion ? 0.5 : PillClock.dim(elapsed)
+        case .copied: base = PillClock.dimAlpha
+        default: base = 1
+        }
+        let sweeping = mode == .transcribing && !reduceMotion && elapsed >= PillClock.settle
+        let sending = mode == .sendArmed, still = reduceMotion, phase = phase
+        return { f, taper in
+            var alpha = base, mint: CGFloat = 0
+            if sweeping { alpha = base + (1 - base) * max(0, 1 - abs(f - phase) * 6) }
+            if sending {
+                let wash = still ? PillStyle.sendStill : PillStyle.sendWash(f - phase)
+                mint = wash.mint
+                alpha = wash.alpha
+            }
+            return (mint, alpha * (0.35 + 0.65 * taper))
+        }
+    }
+
+    /// Shapes grouped by colour, so a frame sets a handful of colours instead of one per dot.
+    /// Dots and line segments are kept as plain lists: drawn one call at a
+    /// time they cost far less than one path of hundreds of subpaths.
+    private struct Batch {
+        let color: NSColor, send: NSColor
+        struct Group { let color: NSColor; var ovals: [CGRect] = []; var rects: [CGRect] = []; var segments: [CGPoint] = [] }
+        var groups: [Int: Group] = [:]
+
+        private mutating func key(_ mint: CGFloat, _ alpha: CGFloat) -> Int {
+            let a = Int((min(1, max(0, alpha)) * 48).rounded()), m = Int((min(1, max(0, mint)) * 24).rounded())
+            let key = m * 64 + a
+            if groups[key] == nil {
+                let ink = PillStyle.mix(color, send, CGFloat(m) / 24)
+                groups[key] = Group(color: ink.withAlphaComponent(ink.alphaComponent * CGFloat(a) / 48))
+            }
+            return key
+        }
+        mutating func oval(_ r: CGRect, mint: CGFloat, alpha: CGFloat) { groups[key(mint, alpha)]!.ovals.append(r) }
+        mutating func rect(_ r: CGRect, mint: CGFloat, alpha: CGFloat) { groups[key(mint, alpha)]!.rects.append(r) }
+        mutating func segment(_ a: CGPoint, _ b: CGPoint, mint: CGFloat, alpha: CGFloat) {
+            let k = key(mint, alpha)
+            groups[k]!.segments.append(a)
+            groups[k]!.segments.append(b)
+        }
+
+        func draw(_ cg: CGContext, lineWidth: CGFloat = 1, cap: CGLineCap = .round) {
+            cg.setLineWidth(lineWidth)
+            cg.setLineCap(cap)
+            for g in groups.values {
+                cg.setFillColor(g.color.cgColor)
+                cg.setStrokeColor(g.color.cgColor)
+                for r in g.ovals { cg.fillEllipse(in: r) }
+                if !g.rects.isEmpty { cg.fill(g.rects) }
+                if !g.segments.isEmpty { cg.strokeLineSegments(between: g.segments) }
+            }
+        }
+    }
+
+    /// A repeatable 0..<1 for column `a`, so texture scrolls with the levels instead of flickering.
+    static func noise(_ a: Int, _ salt: Int) -> CGFloat {
+        var x = UInt64(bitPattern: Int64(a)) &* 0x9E37_79B9_7F4A_7C15 ^ UInt64(bitPattern: Int64(salt)) &* 0xBF58_476D_1CE4_E5B9
+        x ^= x >> 31; x &*= 0x94D0_49BB_1331_11EB; x ^= x >> 29
+        return CGFloat(x >> 11) / CGFloat(UInt64(1) << 53)
+    }
+
+    /// Halftone, silk, weave or steps across `start`...the right inset: the
+    /// newest level at the right, scrolling left as the bars do.
+    private func drawStrip(from start: CGFloat, mid: CGFloat, color: NSColor, elapsed: TimeInterval) {
+        guard let cg = NSGraphicsContext.current?.cgContext else { return }
+        let right = bounds.width - PillStyle.rightInset
+        let span = right - start
+        guard span > 4 else { return }
+        let step = PillStyle.barWidth + PillStyle.barGap
+        let half = (bounds.height - PillStyle.barPad * 2) / 2
+        let shift = CGFloat(scrolled) * step
+        let ink = inker(elapsed: elapsed)
+        let send = look.colors.color(\.sendArmed)
+        let count = span / step, history = history, bars = bars
+        func level(_ x: CGFloat) -> CGFloat {
+            let p = CGFloat(bars - 1) - (right - x) / step
+            guard p >= 0 else { return 0 }
+            let i = min(bars - 1, Int(p)), t = Float(p - CGFloat(i))
+            let a = history[i], b = history[min(bars - 1, i + 1)]
+            return CGFloat(a + (b - a) * t)
+        }
+        func taper(_ x: CGFloat) -> CGFloat { PillStyle.taper(at: (x - start) / span, count: count) }
+        /// Absolute column numbers at `pitch` that land inside the run.
+        func columns(_ pitch: CGFloat, inset: CGFloat) -> ClosedRange<Int>? {
+            let a = Int(((start + inset + shift) / pitch).rounded(.up)), b = Int(((right - inset + shift) / pitch).rounded(.down))
+            return a <= b ? a...b : nil
+        }
+        var batch = Batch(color: color, send: send)
+
+        switch look.wave {
+        case .bars:
+            return
+        case .halftone:
+            let pitch: CGFloat = 1.75
+            let rows = Int((half - 0.4) / pitch)
+            guard let range = columns(pitch, inset: 0.9) else { return }
+            for a in range {
+                let x = CGFloat(a) * pitch - shift, tp = taper(x), e = level(x) * tp
+                let reachBase = (0.15 + 0.85 * e) * (0.7 + 0.3 * WaveView.noise(a, 1)) * (half - 0.4)
+                let spike = pow(WaveView.noise(a, 2), 3) * e * (half - 0.4) * 1.1
+                let reach = reachBase + spike
+                let (mint, alpha) = ink((x - start) / span, tp)
+                for j in -rows...rows {
+                    let d = CGFloat(abs(j)) * pitch
+                    var r: CGFloat
+                    if d <= reachBase {
+                        r = 0.82 * pow(1 - d / (reachBase + 1), 0.55)
+                    } else if d <= reach, WaveView.noise(a * 31 + j, 3) < 0.85 {
+                        r = 0.42 * (1 - (d - reachBase) / (reach - reachBase + 0.01)) + 0.12
+                    } else if WaveView.noise(a * 31 + j, 4) < 0.03 * (0.3 + e) {
+                        r = 0.2
+                    } else { continue }
+                    if r < 0.14 { continue }
+                    r = min(r, 0.82)
+                    let dot = CGRect(x: x - r, y: mid + CGFloat(j) * pitch - r, width: r * 2, height: r * 2)
+                    // A speck a pixel or so across looks the same square, and fills far faster.
+                    if r < 0.32 { batch.rect(dot, mint: mint, alpha: alpha) } else { batch.oval(dot, mint: mint, alpha: alpha) }
+                }
+            }
+            batch.draw(cg)
+        case .silk:
+            let pitch: CGFloat = 0.7
+            let ribbons: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                (0.045, 0.2, 0.95, 0.07, 2.6, 0.55), (0.06, 1.4, 0.8, 0.03, 4.0, 0.9), (0.09, 3.1, 0.6, 0.05, 0.9, 0.7),
+            ]
+            guard let range = columns(pitch, inset: 0.5) else { return }
+            var line = Batch(color: color, send: send)
+            for a in range {
+                let x = CGFloat(a) * pitch - shift, X = CGFloat(a) * pitch, tp = taper(x)
+                let e = (0.1 + 0.9 * level(x)) * tp
+                let (mint, alpha) = ink((x - start) / span, tp)
+                for (f1, p1, a1, f2, p2, a2) in ribbons {
+                    let y1 = mid + e * a1 * (half - 0.8) * sin(X * f1 + p1), y2 = mid + e * a2 * (half - 0.8) * sin(X * f2 + p2)
+                    guard abs(y1 - y2) >= 0.3 else { continue }
+                    batch.segment(CGPoint(x: x, y: y1), CGPoint(x: x, y: y2), mint: mint, alpha: alpha * 0.5)
+                }
+                line.segment(CGPoint(x: x - pitch / 2, y: mid), CGPoint(x: x + pitch / 2, y: mid), mint: mint, alpha: alpha * 0.7)
+            }
+            batch.draw(cg, lineWidth: 0.35)
+            line.draw(cg, lineWidth: 0.6, cap: .butt)
+        case .weave:
+            let pitch: CGFloat = 1
+            guard let range = columns(pitch, inset: 1) else { return }
+            var dots = Batch(color: color, send: send)
+            // Each curve is stroked in runs of one shade, so it stays one smooth line where the shade holds.
+            cg.setLineWidth(1.15)
+            cg.setLineCap(.round)
+            cg.setLineJoin(.round)
+            for (k, f, ph, fade) in [(CGFloat(1), CGFloat(0.11), CGFloat(0), CGFloat(1)), (0.8, 0.075, 2.1, 0.55)] {
+                var run: [CGPoint] = [], shade: (Int, Int)?
+                func flush() {
+                    if let shade, run.count > 1 {
+                        let ink = PillStyle.mix(color, send, CGFloat(shade.0) / 24)
+                        cg.setStrokeColor(ink.withAlphaComponent(ink.alphaComponent * CGFloat(shade.1) / 48).cgColor)
+                        cg.addLines(between: run)
+                        cg.strokePath()
+                    }
+                }
+                for a in range {
+                    let x = CGFloat(a) * pitch - shift, X = CGFloat(a) * pitch, tp = taper(x)
+                    let e = (0.08 + 0.92 * level(x)) * tp
+                    let p = CGPoint(x: x, y: mid - e * (half - 1.5) * k * sin(X * f + ph))
+                    let (mint, alpha) = ink((x - start) / span, tp)
+                    let now = (Int((min(1, max(0, mint)) * 24).rounded()), Int((min(1, max(0, alpha * fade)) * 48).rounded()))
+                    if let s = shade, s != now {
+                        flush()
+                        run = [run.last ?? p]
+                    }
+                    shade = now
+                    run.append(p)
+                }
+                flush()
+            }
+            if let marks = columns(2.8, inset: 1) {
+                for a in marks {
+                    let x = CGFloat(a) * 2.8 - shift, tp = taper(x)
+                    let (mint, alpha) = ink((x - start) / span, tp)
+                    dots.oval(CGRect(x: x - 0.4, y: mid - 0.4, width: 0.8, height: 0.8), mint: mint, alpha: alpha * 0.55)
+                }
+            }
+            dots.draw(cg)
+        case .steps:
+            let pitch: CGFloat = 4.2, sq: CGFloat = 2.6, gap: CGFloat = 0.9
+            guard let range = columns(pitch, inset: sq / 2) else { return }
+            var marks = Batch(color: color, send: send)
+            for a in range {
+                let x = CGFloat(a) * pitch - shift, tp = taper(x), e = level(x) * tp
+                let (mint, alpha) = ink((x - start) / span, tp)
+                marks.rect(CGRect(x: x - sq / 2, y: mid - 0.4, width: sq, height: 0.8), mint: mint, alpha: alpha * 0.5)
+                let n = Int((e * 3.4).rounded())
+                guard n > 0 else { continue }
+                let up = sin(CGFloat(a) * 0.28) >= 0
+                for j in 1...n {
+                    let y = up ? mid + 0.4 + gap + CGFloat(j - 1) * (sq + gap) : mid - 0.4 - CGFloat(j) * (sq + gap)
+                    batch.rect(CGRect(x: x - sq / 2, y: y, width: sq, height: sq), mint: mint, alpha: alpha)
+                }
+            }
+            marks.draw(cg)
+            batch.draw(cg)
         }
     }
 
@@ -872,3 +1101,4 @@ final class WaveView: NSView {
         cg.endTransparencyLayer()
     }
 }
+

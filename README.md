@@ -308,6 +308,13 @@ recordings and history, the signing certificate and the downloaded source.
   `top-left`, `top-right`, `bottom-left` or `bottom-right`, `indicatorMargin`
   points from the edge. Drag the pill to put it anywhere; the dragged spot
   sticks until `indicatorPosition` changes.
+- `pillWave` picks the pill's waveform: `bars` (default), `halftone`, `silk`,
+  `weave` or `steps`. `pillCorners` is `capsule` (default), `rounded` or
+  `square`. `pillTransparent: false` makes the pill solid; while it is on,
+  `pillTransparency` (5 to 80, default 24) is how much of the desktop shows
+  through. `pillColors` sets any of `background`, `waveform`, `recording`,
+  `transcribing`, `copied`, `cancelArmed` and `sendArmed` to an sRGB hex such
+  as `"#FF5A4E"`; unset ones keep the stock colours.
 - The menu bar item has Copy Config Path for opening the file in an editor.
 - `sounds: false` silences everything, as does menu bar > Mute Sounds (stored
   in app defaults); `soundPack` names a sound per event

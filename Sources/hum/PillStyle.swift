@@ -56,6 +56,16 @@ enum PillStyle {
     }
     static let taperShare: CGFloat = 0.22, taperFloor: CGFloat = 0.3
 
+    /// `taper` along a continuous run `count` bars long, at `u` (0...1) of the way across.
+    static func taper(at u: CGFloat, count: CGFloat) -> CGFloat {
+        guard count > 1 else { return 1 }
+        let edge = max(1, count * taperShare)
+        let d = min(u, 1 - u) * (count - 1)
+        guard d < edge else { return 1 }
+        let t = (max(0, d) + 0.5) / edge
+        return taperFloor + (1 - taperFloor) * t * t * (3 - 2 * t)
+    }
+
     /// One frame of the level the bars follow: a quick but eased attack, a
     /// slower release, landing exactly on silence.
     static func follow(_ current: Float, toward target: Float) -> Float {
@@ -115,16 +125,19 @@ enum PillStyle {
         let text: NSColor
     }
 
-    static func tone(_ mode: Indicator.Mode) -> Tone {
+    static func tone(_ mode: Indicator.Mode, _ look: PillLook = PillLook()) -> Tone {
+        let c = look.colors, bar = c.color(\.waveform)
         switch mode {
-        case .recording: return Tone(light: coral, bars: bar, text: primaryText)
-        case .armed: return Tone(light: amber, bars: mix(bar, amber, 0.55), text: amber)
+        case .recording: return Tone(light: c.color(\.recording), bars: bar, text: primaryText)
+        case .armed:
+            let amber = c.color(\.cancelArmed)
+            return Tone(light: amber, bars: mix(bar, amber, 0.55), text: amber)
         case .ending: return Tone(light: violet, bars: mix(bar, violet, 0.45), text: lilac)
         case .micIssue: return Tone(light: tangerine, bars: bar.withAlphaComponent(0.5), text: primaryText)
-        case .transcribing: return Tone(light: ice, bars: bar, text: secondaryText)
+        case .transcribing: return Tone(light: c.color(\.transcribing), bars: bar, text: secondaryText)
         case .nothing: return Tone(light: slate, bars: slate, text: secondaryText)
-        case .sendArmed: return Tone(light: mint, bars: bar, text: primaryText)
-        case .copied: return Tone(light: sky, bars: bar, text: primaryText)
+        case .sendArmed: return Tone(light: c.color(\.sendArmed), bars: bar, text: primaryText)
+        case .copied: return Tone(light: c.color(\.copied), bars: bar, text: primaryText)
         }
     }
 

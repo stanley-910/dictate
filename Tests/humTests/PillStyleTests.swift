@@ -135,6 +135,42 @@ struct PillStyleTests {
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
 
+    /// Opt-in: every waveform style in the main states, with the corner and
+    /// glass options, to one PNG sheet at the path in `HUM_PILL_STYLES`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_PILL_STYLES"] != nil))
+    @MainActor func styleSheet() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["HUM_PILL_STYLES"])
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        try #require(PillRender().styleSheet()).write(to: url)
+    }
+
+    /// Opt-in (`HUM_PILL_PERF`): how long one recording frame takes to draw in
+    /// each style, against Bars. Prints the times; fails only past 4 ms.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_PILL_PERF"] != nil))
+    @MainActor func styleDrawTime() throws {
+        let render = PillRender()
+        for style in PillLook.Wave.allCases {
+            var look = PillLook()
+            look.wave = style
+            let wave = render.wave(.recording, levels: PillRender.speech(PillStyle.bars), level: 0.75, look: look)
+            wave.frame = NSRect(origin: .zero, size: PillStyle.size)
+            let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(PillStyle.size.width * 2),
+                                                    pixelsHigh: Int(PillStyle.size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            rep.size = PillStyle.size
+            let frames = 300
+            let start = Date()
+            for _ in 0..<frames {
+                wave.target = 0.3
+                wave.tick()
+                wave.cacheDisplay(in: wave.bounds, to: rep)
+            }
+            let ms = Date().timeIntervalSince(start) * 1000 / Double(frames)
+            print("pill draw \(style.rawValue): \(String(format: "%.3f", ms)) ms a frame")
+            #expect(ms < 4)
+        }
+    }
+
     /// Opt-in: a scrub back through a long take, frame by frame, to the PNG
     /// at the path in `HUM_REWIND_FRAMES`.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_REWIND_FRAMES"] != nil))
@@ -255,8 +291,9 @@ struct PillRender {
 
     func wave(_ mode: Indicator.Mode, levels: [Float], level: Float, elapsed: TimeInterval = 1,
               remaining: TimeInterval? = nil, note: String? = nil, sweep: CGFloat? = nil,
-              reduceMotion: Bool = false) -> WaveView {
+              reduceMotion: Bool = false, look: PillLook = PillLook()) -> WaveView {
         let wave = WaveView()
+        wave.look = look
         wave.mode = mode
         wave.reduceMotion = reduceMotion
         wave.frozenNow = now
@@ -270,6 +307,7 @@ struct PillRender {
     /// The pill as the panel holds it, at 2x, its blur stood in for.
     func bitmap(_ wave: WaveView, size: NSSize) -> NSBitmapImageRep? {
         let surface = PillSurface(frame: NSRect(origin: .zero, size: size), wave: wave, standIn: true)
+        surface.look = wave.look
         surface.appearance = NSAppearance(named: .darkAqua)
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -367,9 +405,42 @@ struct PillRender {
         ]
     }
 
+    /// Each waveform style recording, decoding, sending and copied, then the
+    /// corner and glass options, on a light and a dark desktop.
+    func styleSheet() -> Data? {
+        let speech = PillRender.speech(PillStyle.bars)
+        var rows: [Sample] = []
+        for style in PillLook.Wave.allCases {
+            var look = PillLook()
+            look.wave = style
+            rows.append(Sample(title: "\(style.title) · recording", wave: wave(.recording, levels: speech, level: 0.75, look: look)))
+            rows.append(Sample(title: "\(style.title) · decoding", wave: wave(.transcribing, levels: speech, level: 0, elapsed: 2.4, sweep: 0.42, look: look)))
+            rows.append(Sample(title: "\(style.title) · sending", wave: wave(.sendArmed, levels: speech, level: 0, sweep: 0.45, look: look)))
+            let copied = wave(.copied, levels: speech, level: 0, look: look)
+            rows.append(Sample(title: "\(style.title) · copied", wave: copied, width: PillStyle.width(label: copied.labelWidth(at: now))))
+            rows.append(Sample(title: "\(style.title) · silent", wave: wave(.recording, levels: [], level: 0, look: look)))
+        }
+        for corners in PillLook.Corners.allCases {
+            var look = PillLook()
+            look.wave = .halftone
+            look.corners = corners
+            rows.append(Sample(title: "Corners · \(corners.title)", wave: wave(.recording, levels: speech, level: 0.75, look: look)))
+        }
+        var clear = PillLook()
+        clear.transparency = 70
+        rows.append(Sample(title: "Glass · 70%", wave: wave(.recording, levels: speech, level: 0.75, look: clear)))
+        var solid = PillLook()
+        solid.transparent = false
+        solid.colors.background = "#2B2440"
+        solid.colors.waveform = "#FFD9A0"
+        rows.append(Sample(title: "Solid · custom", wave: wave(.recording, levels: speech, level: 0.75, look: solid)))
+        return sheet(rows)
+    }
+
     /// Every state on a light and a dark desktop, as PNG data.
-    func sheet() -> Data? {
-        let rows = samples()
+    func sheet() -> Data? { sheet(samples()) }
+
+    func sheet(_ rows: [Sample]) -> Data? {
         let margin: CGFloat = 40, titleWidth: CGFloat = 130, pane: CGFloat = 540, gutter: CGFloat = 20
         let header: CGFloat = 104, rowGap: CGFloat = 26
         let rowHeights = rows.map { $0.height + rowGap }
@@ -453,5 +524,60 @@ struct PillRender {
 
     private func text(_ s: String, size: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSAttributedString {
         NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color])
+    }
+}
+
+/// Settings › Appearance: the pill's look, read from the config file.
+struct PillLookTests {
+    private func config(_ json: String) throws -> Config {
+        try JSONDecoder().decode(Config.self, from: Data(json.utf8))
+    }
+
+    /// With nothing set the pill is exactly the one it always was.
+    @Test func defaultsAreTheOldPill() throws {
+        let look = PillLook(try config("{}"))
+        #expect(look == PillLook())
+        #expect(look.wave == .bars && look.corners == .capsule && look.transparent)
+        let tint = try #require(look.tint.usingColorSpace(.sRGB)), old = try #require(PillStyle.tint.usingColorSpace(.sRGB))
+        for (a, b) in [(tint.redComponent, old.redComponent), (tint.greenComponent, old.greenComponent),
+                       (tint.blueComponent, old.blueComponent), (tint.alphaComponent, old.alphaComponent)] {
+            #expect(abs(a - b) < 0.001)
+        }
+        #expect(PillStyle.tone(.recording, look).light == PillStyle.coral)
+        #expect(PillLook.Corners.capsule.radius(PillStyle.size.height) == PillStyle.size.height / 2)
+        // A rewind's taller pill stays a rounded rectangle.
+        #expect(PillLook.Corners.capsule.radius(80) == PillStyle.size.height / 2)
+    }
+
+    @Test func readsTheKeys() throws {
+        let c = try config(##"{"pillWave": "halftone", "pillCorners": "square", "pillTransparent": false, "pillTransparency": 50,"##
+            + ##" "pillColors": {"waveform": "#FFD9A0", "recording": "nope"}, "appearance": "dark", "appIcon": "night"}"##)
+        let look = PillLook(c)
+        #expect(look.wave == .halftone && look.corners == .square && !look.transparent)
+        #expect(look.tint.alphaComponent == 1)
+        #expect(PillLook.hex(look.colors.color(\.waveform)) == "#FFD9A0")
+        // A colour that does not parse keeps its default.
+        #expect(PillLook.hex(look.colors.color(\.recording)) == PillLook.hex(PillStyle.coral))
+        #expect(c.appearance == .dark && c.appIcon == .night)
+    }
+
+    /// An unknown style or a stray amount never costs the rest of the config.
+    @Test func badValuesFallBack() throws {
+        let c = try config(#"{"pillWave": "sparkles", "pillCorners": 3, "pillTransparency": 400, "sounds": false}"#)
+        #expect(c.pillWave == .bars && c.pillCorners == .capsule && !c.sounds)
+        #expect(PillLook(c).transparency == PillLook.transparencyRange.upperBound)
+    }
+
+    @Test func hexRoundTrips() {
+        #expect(PillLook.color(hex: "#1a1a1e").map(PillLook.hex) == "#1A1A1E")
+        #expect(PillLook.color(hex: "1A1A1E") != nil)
+        #expect(PillLook.color(hex: "#12345") == nil)
+    }
+
+    /// The strip styles key their texture to the column, so it scrolls rather than flickers.
+    @Test func noiseIsRepeatable() {
+        #expect(WaveView.noise(42, 1) == WaveView.noise(42, 1))
+        #expect(WaveView.noise(42, 1) != WaveView.noise(43, 1))
+        #expect((0..<200).map { WaveView.noise($0, 7) }.allSatisfy { $0 >= 0 && $0 < 1 })
     }
 }

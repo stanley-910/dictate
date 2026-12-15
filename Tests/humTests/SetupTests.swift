@@ -36,6 +36,10 @@ struct SetupTests {
         ("nope", JSONValue.number(1)),
         ("holdToTalkAfterSeconds", .string("soon")),
         ("mode", .string("sideways")),
+        ("pillWave", .string("sparkles")),
+        ("pillCorners", .number(3)),
+        ("appearance", .string("sepia")),
+        ("pillTransparency", .number(400)),
     ])
     func refusesWhatConfigWouldNotRead(_ key: String, _ value: JSONValue) throws {
         let url = file()

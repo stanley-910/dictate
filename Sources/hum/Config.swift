@@ -74,6 +74,19 @@ struct Config: Codable {
     var indicatorPosition: IndicatorPosition = .bottom
     /// Gap between the indicator and the screen edge, in points.
     var indicatorMargin: Double = 14
+    /// The pill's waveform: bars, halftone, silk, weave or steps.
+    var pillWave: PillLook.Wave = .bars
+    /// The pill's corners: capsule, rounded or square.
+    var pillCorners: PillLook.Corners = .capsule
+    /// Whether the desktop shows through the pill, and how much (5-80 percent).
+    var pillTransparent: Bool = true
+    var pillTransparency: Double = 24
+    /// Colours for the pill, each an sRGB hex; unset ones keep their default.
+    var pillColors: PillLook.Colors = PillLook.Colors()
+    /// Light or dark for the Settings window: system, light or dark.
+    var appearance: Appearance = .system
+    /// The app icon: paper (light), night (dark) or system (follows the appearance).
+    var appIcon: AppIconChoice = .system
     /// Add a trailing space after pasted text.
     var trailingSpace: Bool = false
     /// Read the text before the cursor (Accessibility) to put a space before
@@ -227,6 +240,8 @@ struct Config: Codable {
     var style: Style? {
         Style.allCases.first { $0.casing == casing && $0.endPeriod == endPeriod }
     }
+    enum Appearance: String, Codable, CaseIterable { case system, light, dark }
+    enum AppIconChoice: String, Codable, CaseIterable { case system, paper, night }
     enum IndicatorPosition: String, Codable {
         case bottom, top
         case topLeft = "top-left", topRight = "top-right"
@@ -301,6 +316,13 @@ struct Config: Codable {
         indicator = try c.decodeIfPresent(Bool.self, forKey: .indicator) ?? d.indicator
         indicatorPosition = try c.decodeIfPresent(IndicatorPosition.self, forKey: .indicatorPosition) ?? d.indicatorPosition
         indicatorMargin = try c.decodeIfPresent(Double.self, forKey: .indicatorMargin) ?? d.indicatorMargin
+        pillWave = (try? c.decodeIfPresent(PillLook.Wave.self, forKey: .pillWave)) ?? d.pillWave
+        pillCorners = (try? c.decodeIfPresent(PillLook.Corners.self, forKey: .pillCorners)) ?? d.pillCorners
+        pillTransparent = try c.decodeIfPresent(Bool.self, forKey: .pillTransparent) ?? d.pillTransparent
+        pillTransparency = try c.decodeIfPresent(Double.self, forKey: .pillTransparency) ?? d.pillTransparency
+        pillColors = (try? c.decodeIfPresent(PillLook.Colors.self, forKey: .pillColors)) ?? d.pillColors
+        appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? d.appearance
+        appIcon = (try? c.decodeIfPresent(AppIconChoice.self, forKey: .appIcon)) ?? d.appIcon
         trailingSpace = try c.decodeIfPresent(Bool.self, forKey: .trailingSpace) ?? d.trailingSpace
         cursorContext = try c.decodeIfPresent(Bool.self, forKey: .cursorContext) ?? d.cursorContext
         minimumSeconds = try c.decodeIfPresent(Double.self, forKey: .minimumSeconds) ?? d.minimumSeconds
