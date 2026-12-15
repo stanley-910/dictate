@@ -49,8 +49,15 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     /// their text is delivered in the order they stopped.
     private var deliveries = DeliveryQueue<Job, Result<Transcript, Error>>()
     private var state: State {
-        recording ? .recording : deliveries.isEmpty && ready.isEmpty && pendingSend == nil ? .idle : .transcribing
+        recording ? .recording
+            : deliveries.isEmpty && ready.isEmpty && pendingSend == nil && landing.isEmpty ? .idle : .transcribing
     }
+    /// Pastes and sends handed to `Paster` whose last key has not gone yet:
+    /// the pill stays busy until it has, so it never says done too soon.
+    private var landing: Set<Int> = []
+    private var landingID = 0
+    /// The pending hide of an outcome; a newer take or outcome cancels it.
+    private var hideWork: DispatchWorkItem?
     /// Decoded, in order, waiting on `HeldModifiers.wait` to be delivered.
     private var ready: [(Job, Result<Transcript, Error>)] = []
     /// The flush `HeldModifiers.wait` put off; a release runs it sooner.
@@ -541,6 +548,9 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         if ms >= 100 { log("recording took \(ms) ms to start") }
         takeNumber += 1
         recording = true
+        // An outcome from the take before is not this one's.
+        lastOutcome = nil
+        hideWork?.cancel()
         // An earlier dictation's Return must not land in this one.
         if pendingSend != nil {
             pendingSend?.gate.withdraw(.recording)
@@ -724,14 +734,38 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         case .idle:
             if reloadPending { reloadIfChanged() }
             setIdleIcon()
+            hideWork?.cancel()
             guard let note = lastOutcome else { return indicator.hide() }
             lastOutcome = nil
             indicator.mode = note
-            DispatchQueue.main.asyncAfter(deadline: .now() + (note == .pasted || note == .sent ? Indicator.pastedHold : 0.8)) { [weak self] in
+            let work = DispatchWorkItem { [weak self] in
                 guard let self, self.state == .idle else { return }
                 self.indicator.hide()
             }
+            hideWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + (note == .pasted || note == .sent ? Indicator.pastedHold : 0.8), execute: work)
         }
+    }
+
+    /// A paste or send handed to `Paster`, not landed yet. If its callback
+    /// never comes, the pill is let go after a few seconds anyway.
+    private func startLanding() -> Int {
+        landingID += 1
+        let id = landingID
+        landing.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.landing.remove(id) != nil else { return }
+            log("paste \(id) never reported landing")
+            self.showState()
+        }
+        return id
+    }
+
+    /// The text went: green for `take`, unless another has started since.
+    private func land(_ outcome: Indicator.Mode, take: Int, id: Int? = nil) {
+        if let id { guard landing.remove(id) != nil else { return } }
+        if takeNumber == take && !recording { lastOutcome = outcome }
+        showState()
     }
 
     /// Whether the text that lands next is already headed for a send: its
@@ -918,7 +952,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             lastPaste = nil
             lastDelivered = ClipboardHistory.text(parts)
             // Paste and send end on a beat of green, so the pill does not just vanish.
-            if delivery != .copy && !recording { lastOutcome = delivery == .send ? .sent : .pasted }
+            // Green only once it has landed (`land`), and only for this take.
+            let take = takeNumber
             // A terminal pastes text on Cmd-V; the programs in it take an image on Ctrl-V.
             let richKey: CGEventFlags = PasteTarget.terminals.contains(front?.bundleIdentifier ?? "") ? .maskControl : .maskCommand
             if case .text(let last) = parts[parts.count - 1], delivery == .paste, let pid = front?.processIdentifier {
@@ -932,7 +967,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                     // After a Return the text before the cursor is a new line.
                     if returned != nil { self.lastPaste = nil }
                     // The send's sweep already showed it going: its end lights the border, not a second fill.
-                    if !self.recording { self.lastOutcome = returned != nil ? .sent : .pasted }
+                    self.land(returned != nil ? .sent : .pasted, take: take)
                     record(returned == nil ? "paste" : "send", final: final, at: pastedAt)
                     if let withdrawn { log("pasted; not sent: \(withdrawn.rawValue)") } else { log("sent") }
                     log(timing.line("paste", pasted: pastedAt, returned: returned, released: self.modifierUpAt))
@@ -946,8 +981,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 // The pill shows the Return that will follow if Control stays down.
                 showState()
             case .paste:
+                let id = startLanding()
                 Paster.paste(parts, restoreClipboard: config.restoreClipboard, restoreAfter: config.restoreClipboardAfterSeconds,
                              richKey: richKey, pasted: { [weak self] at in
+                    self?.land(.pasted, take: take, id: id)
                     record("paste", final: final, at: at)
                     log(timing.line("paste", pasted: at, returned: nil, released: self?.modifierUpAt))
                 })
@@ -958,12 +995,14 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 log("copied")
                 log(timing.line("copy", pasted: at, returned: nil, released: modifierUpAt))
             case .send:
+                let id = startLanding()
                 var pastedAt: Date?
                 Paster.paste(parts, restoreClipboard: config.restoreClipboard, restoreAfter: config.restoreClipboardAfterSeconds,
                              thenReturn: true, richKey: richKey, pasted: { at in
                     pastedAt = at
                     record("send", final: final, at: at)
                 }, returned: { [weak self] at in
+                    self?.land(.sent, take: take, id: id)
                     log("sent")
                     log(timing.line("paste", pasted: pastedAt, returned: at, released: self?.modifierUpAt))
                 })
@@ -1133,8 +1172,11 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private func levelHandler() -> (Float, Int) -> Void {
         let pill = config.indicator ? indicator : nil
         return { [weak self] level, _ in
-            pill?.push(level: level)
-            DispatchQueue.main.async { self?.pulseHeart(level) }
+            // The pill's wave and timer belong to main, as the heart does.
+            DispatchQueue.main.async {
+                pill?.push(level: level)
+                self?.pulseHeart(level)
+            }
         }
     }
 
