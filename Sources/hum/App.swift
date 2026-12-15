@@ -1032,6 +1032,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         fillersItem.image = LineIcon.fillers.image
         menu.addItem(fillersItem)
         muteItem = add("Mute Sounds", .mute, #selector(toggleMute(_:)))
+        // A mute left in the old menu-only switch becomes Play sounds off.
+        if Config.takeOldMute(), config.sounds { settingsWindow.model.set("sounds", false) }
         menu.addItem(NSMenuItem.separator())
         _ = add("Recordings…", .recordings, #selector(showRecordingsWindow), key: "r")
         _ = add("Dictionary…", .dictionary, #selector(showDictionary), key: "d")
@@ -1176,7 +1178,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private func beep() { NSSound.beep() }
 
     private func playSound(_ name: String?) {
-        if config.sounds && !Config.soundsMuted { Sounds.play(name) }
+        if config.sounds { Sounds.play(name) }
     }
 
     // MARK: menus
@@ -1202,7 +1204,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         case .verbatim: .off
         case .default: .mixed
         }
-        muteItem?.state = Config.soundsMuted ? .on : .off
+        // The same switch as Settings > Sound > Play sounds.
+        muteItem?.state = config.sounds ? .off : .on
         MenuChecks.apply(mainMenu)
     }
 
@@ -1260,8 +1263,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     }
 
     @objc private func toggleMute(_ sender: NSMenuItem) {
-        Config.soundsMuted.toggle()
-        log(Config.soundsMuted ? "sounds muted" : "sounds unmuted")
+        // Writes Play sounds, so the menu and Settings never disagree.
+        let play = !config.sounds
+        log(play ? "sounds unmuted" : "sounds muted")
+        settingsWindow.model.set("sounds", play)
     }
 
     /// Rebuilt each time the submenu opens so newly plugged devices show up.

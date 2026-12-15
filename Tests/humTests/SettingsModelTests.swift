@@ -111,4 +111,12 @@ struct SettingsModelTests {
         #expect(ShortcutRecorder.parts("right_command") == ["Right ⌘"])
         #expect(ShortcutRecorder.parts("option+shift+d") == ["⌥", "⇧", "D"])
     }
+
+    /// A mute left in the old menu-only switch is carried over once, then gone.
+    @Test func oldMenuMuteIsTakenOnce() {
+        UserDefaults.standard.set(true, forKey: "muteSounds")
+        #expect(Config.takeOldMute())
+        #expect(!Config.takeOldMute())
+        #expect(UserDefaults.standard.object(forKey: "muteSounds") == nil)
+    }
 }

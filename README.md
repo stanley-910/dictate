@@ -331,8 +331,8 @@ recordings and history, the signing certificate and the downloaded source.
   `transcribing`, `copied`, `cancelArmed` and `sendArmed` to an sRGB hex such
   as `"#FF5A4E"`; unset ones keep the stock colours.
 - Settings › General has Show in Finder and Open for the config file.
-- `sounds: false` silences everything, as does menu bar > Mute Sounds (stored
-  in app defaults); `soundPack` names a sound per event
+- `sounds: false` silences everything. Settings › Sound › Play sounds and
+  menu bar › Mute Sounds both switch it; `soundPack` names a sound per event
   (`start`, `stop`, `cancel`, `arm`, `warn`, `copied`, `nothing`), each a name from /System/Library/Sounds
   or a file path; `null` skips that one.
 - A floating pill above the Dock shows a live waveform while recording

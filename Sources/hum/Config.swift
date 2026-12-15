@@ -489,12 +489,14 @@ struct Config: Codable {
         set { UserDefaults.standard.set(newValue?.rawValue, forKey: styleKey) }
     }
 
-    private static let muteKey = "muteSounds"
+    /// Where Menu > Mute Sounds used to keep its own switch, apart from
+    /// `sounds`. Read once to carry a mute over (`takeOldMute`), then removed.
+    private static let oldMuteKey = "muteSounds"
 
-    /// Menu > Mute Sounds, stored in app defaults; on silences every sound.
-    static var soundsMuted: Bool {
-        get { UserDefaults.standard.bool(forKey: muteKey) }
-        set { UserDefaults.standard.set(newValue, forKey: muteKey) }
+    /// Whether a mute was left in the old menu-only switch; clears it either way.
+    static func takeOldMute() -> Bool {
+        defer { UserDefaults.standard.removeObject(forKey: oldMuteKey) }
+        return UserDefaults.standard.bool(forKey: oldMuteKey)
     }
 
     /// This config with the menu pick applied over it; the daemon only.
