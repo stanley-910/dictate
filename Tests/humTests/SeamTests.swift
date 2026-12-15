@@ -80,4 +80,32 @@ struct SeamTests {
         #expect(out.0 == left)
         #expect(out.1 == right)
     }
+
+    /// The last seam decoded with the tail: lined up on the piece's last
+    /// words, the rest taken as the model heard it in context.
+    @Test func splicesTheTailOnInContext() throws {
+        // The piece lost "it" at the cut and ended a sentence there; in context neither happens.
+        let a = try #require(Seam.splice("You can just answer.", "you can just answer it in one go and the duplicate goes."))
+        #expect(a.left == "You can just answer")
+        #expect(a.rest == "it in one go and the duplicate goes.")
+        // A real sentence break stays one.
+        let b = try #require(Seam.splice("Then it stopped.", "then it stopped. After that, nothing."))
+        #expect(b.left == "Then it stopped.")
+        #expect(b.rest == "After that, nothing.")
+        // A comma the context adds is taken, and the piece keeps its own words before it.
+        let c = try #require(Seam.splice("I looked at Sanger sequencing.", "at sanger sequencing, which is older"))
+        #expect(c.left == "I looked at Sanger sequencing,")
+        #expect(c.rest == "which is older")
+        // Nothing after the piece: the rest is empty.
+        #expect(Seam.splice("one two three.", "two three.")?.rest == "")
+    }
+
+    /// No sure place to join: the words are not there, or are there twice.
+    @Test func splicesOnlyWhenSure() {
+        #expect(Seam.splice("the cat sat.", "a dog ran off") == nil)
+        #expect(Seam.splice("go on.", "go on and go on and stop") == nil)
+        // One matching word is not enough when the piece has more.
+        #expect(Seam.splice("the end.", "end of it") == nil)
+        #expect(Seam.splice("", "anything") == nil)
+    }
 }

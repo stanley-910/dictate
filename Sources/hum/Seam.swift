@@ -78,6 +78,42 @@ enum Seam {
         return (best.at, best.dropped)
     }
 
+    /// Joins `left`, a piece's text, to `combined`, a decode that heard the
+    /// end of that piece and everything after it in one pass. The two are
+    /// lined up on left's last words; past them, `combined` is what the
+    /// model heard in context, so it keeps a word left lost at the cut and
+    /// decides the sentence break and capital there. Left keeps its text but
+    /// takes combined's punctuation on its last word. Returns the new left
+    /// and the rest; nil when the two cannot be lined up for sure.
+    static func splice(_ left: String, _ combined: String) -> (left: String, rest: String)? {
+        let lt = tokens(left), ct = tokens(combined)
+        let lw = lt.indices.filter { !lt[$0].key.isEmpty }, cw = ct.indices.filter { !ct[$0].key.isEmpty }
+        guard let last = lw.last else { return nil }
+        // Left's last words, newest first, against combined's from each place.
+        let need = min(2, lw.count)
+        var best: (at: Int, hits: Int)?
+        var tied = false
+        for (n, at) in cw.enumerated() {
+            var hits = 0
+            while hits < min(anchorWords, lw.count), n - hits >= 0,
+                  ct[cw[n - hits]].key == lt[lw[lw.count - 1 - hits]].key { hits += 1 }
+            guard hits >= need else { continue }
+            if let b = best, b.hits == hits { tied = true }
+            if best == nil || hits > best!.hits { best = (at, hits); tied = false }
+        }
+        guard let best, !tied else { return nil }
+        var head = lt[..<last].map(\.text)
+        head.append(stripped(lt[last].text) + trailing(ct[best.at].text))
+        return (head.joined(separator: " "), ct[(best.at + 1)...].map(\.text).joined(separator: " "))
+    }
+
+    /// Every whitespace-separated token, with its key (empty for bare punctuation).
+    private static func tokens(_ text: String) -> [Word] {
+        text.split(whereSeparator: \.isWhitespace).map { token in
+            Word(text: String(token), key: token.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "'" || $0 == "’" })
+        }
+    }
+
     struct Word: Equatable {
         let text: String
         /// Lowercase letters, digits and apostrophes: how words are compared.

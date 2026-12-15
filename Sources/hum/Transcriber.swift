@@ -319,6 +319,8 @@ private struct Pieces {
     private var lastError: Error?
     private var probes = 0
     private var probeTime: TimeInterval = 0
+    /// Whether the last seam was decoded with the tail (`takeLast`), for the log.
+    private var spliced: Bool?
 
     private struct Part {
         /// Empty when it had no speech, `gap` when it failed.
@@ -365,6 +367,42 @@ private struct Pieces {
             lastError = error
             part.text = Self.gap
         }
+    }
+
+    /// Decodes `chunk`, the end of the recording, together with the end of
+    /// the piece before it when that seam has no probe yet: one decode in
+    /// place of the tail's and then the probe's, and the words at the cut
+    /// heard in context (`Seam.splice`). Otherwise, or when the two cannot be
+    /// lined up, as `take`, the combined decode serving as the seam's probe.
+    /// `audio(range)` is the recording in that range.
+    mutating func takeLast(_ chunk: [Float], at start: Int, audio: (Range<Int>) -> [Float], with transcriber: Transcriber) {
+        guard let i = parts.indices.last, parts[i].cut, parts[i].spoken, !parts[i].probed, chunker.maxSeconds > 0,
+              Silence.speechSeconds(chunk, rate: chunker.rate) >= Silence.minSpeechSeconds else {
+            return take(chunk, at: start, cut: false, with: transcriber)
+        }
+        let end = parts[i].end, threshold = parts[i].threshold
+        let before = audio(max(0, end - Int(Chunker.probeLimit * Double(chunker.rate)))..<end)
+        let back = chunker.probeReach(before.reversed(), threshold: threshold, complete: true) ?? before.count
+        let window = Silence.squeeze(Array(before.suffix(back)) + chunk, maxPause: chunker.maxPause, rate: chunker.rate, threshold: threshold)
+        guard window.count <= Int(chunker.maxSeconds * Double(chunker.rate)) else {
+            return take(chunk, at: start, cut: false, with: transcriber)
+        }
+        let combined: String
+        do { combined = try transcriber.decode(window) } catch {
+            log("last seam with the tail failed: \(error)")
+            return take(chunk, at: start, cut: false, with: transcriber)
+        }
+        parts[i].probed = true
+        guard let joined = Seam.splice(parts[i].text, combined) else {
+            spliced = false
+            parts[i].probe = combined
+            return take(chunk, at: start, cut: false, with: transcriber)
+        }
+        spliced = true
+        parts[i].text = joined.left
+        var part = Part(text: joined.rest, end: start + chunk.count, threshold: chunker.threshold(chunk[...]), cut: false)
+        part.fed = window.count
+        parts.append(part)
     }
 
     /// Decodes a short stretch across each cut whose audio is in, so the
@@ -437,6 +475,7 @@ private struct Pieces {
     var summary: String {
         "\(count) chunk\(count == 1 ? "" : "s")" + (skipped > 0 ? ", \(skipped) failed" : "")
             + (probes > 0 ? ", \(probes) seam\(probes == 1 ? "" : "s") probed in \(Int(probeTime * 1000)) ms, \(stitched.joined) joined" : "")
+            + (spliced == true ? ", last seam decoded with the tail" : spliced == false ? ", last seam not lined up with the tail" : "")
     }
 }
 
@@ -541,9 +580,14 @@ final class LiveTranscript {
             var at = self.decoded
             let tail = at < pcm.count ? Array(pcm[at...]) : []
             let chunks = self.chunker.splitAtStop(tail).filter { !$0.isEmpty }
-            for (i, chunk) in chunks.enumerated() {
-                self.pieces.take(chunk, at: at, cut: i < chunks.count - 1, with: self.transcriber)
-                at += chunk.count
+            if chunks.count == 1 {
+                // The last seam, if not yet probed, is decoded along with the tail.
+                self.pieces.takeLast(chunks[0], at: at, audio: LiveAudio(pcm).read, with: self.transcriber)
+            } else {
+                for (i, chunk) in chunks.enumerated() {
+                    self.pieces.take(chunk, at: at, cut: i < chunks.count - 1, with: self.transcriber)
+                    at += chunk.count
+                }
             }
             self.pieces.probe(LiveAudio(pcm).read, done: true, with: self.transcriber)
             let ms = Int(Date().timeIntervalSince(t0) * 1000)

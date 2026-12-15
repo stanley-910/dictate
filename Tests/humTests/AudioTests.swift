@@ -143,12 +143,12 @@ struct AudioTests {
         let room = { (s: Double) in AudioTests.noise(s, amplitude: 0.002) }
         let head = Self.tone(9, amplitude: 0.1) + room(0.5)
         let chunker = Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate, eagerSeconds: 8)
-        #expect(chunker.split(head + Self.tone(3, amplitude: 0.1)).count == 1)
-        #expect(chunker.firstCut((head + Self.tone(3, amplitude: 0.1))[...]) == nil)
-        #expect(chunker.eagerCut((head + Self.tone(3, amplitude: 0.1))[...]) == .waiting)
-        #expect(chunker.split(head + Self.tone(5, amplitude: 0.1)).count == 2)
+        #expect(chunker.split(head + Self.tone(1, amplitude: 0.1)).count == 1)
+        #expect(chunker.firstCut((head + Self.tone(1, amplitude: 0.1))[...]) == nil)
+        #expect(chunker.eagerCut((head + Self.tone(1, amplitude: 0.1))[...]) == .waiting)
+        #expect(chunker.split(head + Self.tone(2.5, amplitude: 0.1)).count == 2)
         // What is left at a stop is decoded whole: an early cut there saves nothing.
-        #expect(chunker.splitAtStop(head + Self.tone(5, amplitude: 0.1)).count == 1)
+        #expect(chunker.splitAtStop(head + Self.tone(2.5, amplitude: 0.1)).count == 1)
         let long = Self.tone(45, amplitude: 0.1) + room(0.5) + Self.tone(45, amplitude: 0.1)
         #expect(chunker.splitAtStop(long) == Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate).split(long))
     }
