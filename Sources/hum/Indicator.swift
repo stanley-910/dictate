@@ -1228,7 +1228,74 @@ final class WaveView: NSView {
             }
             marks.draw(cg)
             batch.draw(cg)
+        case .waterfall:
+            // Five traces, each further back a little higher and to the right,
+            // reading older sound. A nearer trace hides what is behind it, by
+            // clipping rather than painting over, so the glass stays clear.
+            let pitch = (PillStyle.barWidth + PillStyle.barGap) / 2, layers = 5
+            let lift = half / 11, reach = 6.5 * lift
+            let fades: [CGFloat] = [1, 0.75, 0.55, 0.38, 0.23], widths: [CGFloat] = [1, 0.75, 0.7, 0.7, 0.65]
+            let back = CGFloat(layers - 1) * 2
+            guard let range = columns(pitch, inset: 0.5) else { return }
+            let top = mid + half + 2
+            cg.saveGState()
+            cg.setLineJoin(.round)
+            for k in 0..<layers {
+                let dx = CGFloat(k) * 2, base = mid + (-4 + CGFloat(k) * 2) * lift
+                var pts: [(CGPoint, CGFloat, CGFloat)] = []
+                for a in range {
+                    let x = CGFloat(a) * pitch - shift
+                    guard x + dx <= right - 0.5 else { continue }
+                    let tp = taper(x)
+                    let older = level(x - CGFloat(k) * 2 * (PillStyle.barWidth + PillStyle.barGap))
+                    let p = CGPoint(x: x + dx, y: base + reach * pow(older, 0.8) * tp)
+                    let (mint, alpha) = ink((x + dx - start) / span, tp)
+                    pts.append((p, mint, alpha * fades[k]))
+                }
+                guard let first = pts.first, let last = pts.last else { continue }
+                WaveView.strokeRuns(cg, pts, color: color, send: send, width: widths[k])
+                // Everything further back shows only above this trace.
+                if k < layers - 1 {
+                    let above = CGMutablePath()
+                    above.move(to: CGPoint(x: start - back, y: first.0.y))
+                    for (p, _, _) in pts { above.addLine(to: p) }
+                    above.addLine(to: CGPoint(x: right + back, y: last.0.y))
+                    above.addLine(to: CGPoint(x: right + back, y: top))
+                    above.addLine(to: CGPoint(x: start - back, y: top))
+                    above.closeSubpath()
+                    cg.addPath(above)
+                    cg.clip()
+                }
+            }
+            cg.restoreGState()
         }
+    }
+
+    /// Strokes a line whose shade changes along it, in runs of one shade so
+    /// it stays one smooth line where the shade holds.
+    static func strokeRuns(_ cg: CGContext, _ pts: [(CGPoint, CGFloat, CGFloat)], color: NSColor, send: NSColor, width: CGFloat) {
+        cg.setLineWidth(width)
+        // Butt ends: round caps where two runs meet overlap into bright dots.
+        cg.setLineCap(.butt)
+        var run: [CGPoint] = [], shade: (Int, Int)?
+        func flush() {
+            if let shade, run.count > 1 {
+                let ink = PillStyle.mix(color, send, CGFloat(shade.0) / 24)
+                cg.setStrokeColor(ink.withAlphaComponent(ink.alphaComponent * CGFloat(shade.1) / 48).cgColor)
+                cg.addLines(between: run)
+                cg.strokePath()
+            }
+        }
+        for (p, mint, alpha) in pts {
+            let now = (Int((min(1, max(0, mint)) * 24).rounded()), Int((min(1, max(0, alpha)) * 48).rounded()))
+            if let s = shade, s != now {
+                flush()
+                run = [run.last ?? p]
+            }
+            shade = now
+            run.append(p)
+        }
+        flush()
     }
 
     /// The whole take, kept part solid and the part to cut dim, the line

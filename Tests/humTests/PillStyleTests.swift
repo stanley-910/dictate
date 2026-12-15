@@ -221,6 +221,16 @@ struct PillStyleTests {
 
 /// Halftone's grid moves a whole number of dots each frame: a grid that
 /// slips part of a dot shimmers and the scroll reads as slow.
+/// Every style can be named in the config file by its lowercase name.
+@Suite struct WaveNameTests {
+    @Test func configNamesEveryStyle() throws {
+        for wave in PillLook.Wave.allCases {
+            let json = #"{"pillWave": "\#(wave.rawValue)"}"#.data(using: .utf8)!
+            #expect(try JSONDecoder().decode(Config.self, from: json).pillWave == wave)
+        }
+    }
+}
+
 /// Steps' LED rows: a quiet syllable lights the first row on both sides, the loudest fills all three.
 @Suite struct StepsMeterTests {
     @Test func rowsLightByLevel() {
