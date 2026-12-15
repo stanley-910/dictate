@@ -1221,7 +1221,41 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         guard step != heartStep else { return }
         heartStep = step
         // Only the heart changed: swap its image, leave the button as it is.
-        let overlay = MenuBarIcon.overlay(.recording, update: updates.available != nil, pulse: step)
+        let overlay = MenuBarIcon.overlay(.recording, update: updates.available != nil, pulse: step, frame: birdFrame)
+        iconOverlay.image = overlay
+        iconOverlay.isHidden = overlay == nil
+    }
+
+    // MARK: flight
+
+    /// The wings, beating with the voice while recording and steadily while
+    /// transcribing; after either they finish the stroke and land.
+    private var flight = BirdFlight.Driver()
+    private var flightTimer: Timer?
+    private var birdFrame = MenuBarIcon.Frame()
+
+    private func flightMode(_ state: MenuBarIcon.State) -> BirdFlight.Driver.Mode {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return .idle }
+        return state == .recording ? .listening : state == .transcribing ? .transcribing : .idle
+    }
+
+    /// Starts the wings when `state` moves them; the timer stops itself once they land.
+    private func startFlight(_ state: MenuBarIcon.State) {
+        guard flightTimer == nil, flightMode(state) != .idle else { return }
+        let timer = Timer(timeInterval: 1 / BirdFlight.fps, repeats: true) { [weak self] _ in self?.flapStep() }
+        // Common modes: it keeps beating while the menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        flightTimer = timer
+    }
+
+    private func flapStep() {
+        flight.step(1 / BirdFlight.fps, level: Double(heartLevel), mode: flightMode(iconState))
+        let frame = MenuBarIcon.frame(phi: flight.phi, amp: flight.shownAmp)
+        if flight.resting { flightTimer?.invalidate(); flightTimer = nil }
+        guard frame != birdFrame, let button = statusItem?.button else { return }
+        birdFrame = frame
+        button.image = MenuBarIcon.bird(frame)
+        let overlay = MenuBarIcon.overlay(iconState, update: updates.available != nil, pulse: heartStep, frame: frame)
         iconOverlay.image = overlay
         iconOverlay.isHidden = overlay == nil
     }
@@ -1229,9 +1263,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private func setIcon(_ state: MenuBarIcon.State) {
         if state != .recording { heartLevel = 0; heartStep = 0 }
         iconState = state
+        startFlight(state)
         guard let button = statusItem?.button else { return }
         button.title = ""
-        button.image = MenuBarIcon.bird
+        button.image = MenuBarIcon.bird(birdFrame)
         button.imagePosition = .imageOnly
         // Dimmed while a stop could not paste, as the old hollow ring was.
         button.appearsDisabled = state == .dim
@@ -1244,7 +1279,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             button.addSubview(iconOverlay)
         }
         // The dot beside the bird while an update is waiting, seen without opening the menu.
-        let overlay = MenuBarIcon.overlay(state, update: updates.available != nil, pulse: heartStep)
+        let overlay = MenuBarIcon.overlay(state, update: updates.available != nil, pulse: heartStep, frame: birdFrame)
         iconOverlay.image = overlay
         iconOverlay.isHidden = overlay == nil
         button.setAccessibilityLabel(["Hum", state == .recording ? "recording" : state == .transcribing ? "transcribing" : nil,

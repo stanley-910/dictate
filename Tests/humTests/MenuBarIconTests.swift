@@ -118,4 +118,97 @@ struct MenuBarIconTests {
         }
         #expect(MenuBarIcon.overlay(.recording, update: false) != nil)
     }
+
+    // MARK: flight
+
+    /// At rest the flying bird is the icon itself, dot for dot.
+    @Test func restIsTheIcon() {
+        #expect(MenuBarIcon.frame(phi: 0, amp: 0) == MenuBarIcon.Frame())
+        #expect(BirdFlight.pose(key: 0, amp: 0).count == BirdDots.dots.count)
+        #expect(MenuBarIcon.bird(MenuBarIcon.Frame()) === MenuBarIcon.bird)
+    }
+
+    /// Every pose stays inside the icon's box, and keeps most of the bird.
+    @Test func posesStayInTheBox() {
+        for key in 0..<BirdFlight.keys {
+            for step in 1...MenuBarIcon.ampSteps {
+                let dots = BirdFlight.pose(key: key, amp: Double(step) / Double(MenuBarIcon.ampSteps))
+                #expect(dots.count > 130, "key \(key) step \(step): \(dots.count) dots")
+                for (x, y, r) in dots {
+                    #expect(x - r > -0.5 && x + r < BirdDots.width + 0.5 && y - r > -0.5 && y + r < BirdDots.height + 0.5,
+                            "key \(key) step \(step) has a dot at \(x), \(y)")
+                }
+            }
+        }
+    }
+
+    /// At the bottom of a full stroke the near wing reaches forward past the belly, where the resting bird has nothing.
+    @Test func downstrokeEndsInFrontOfTheBelly() {
+        let ahead = { (dots: [(CGFloat, CGFloat, CGFloat)]) in dots.filter { $0.0 > 22.5 && $0.1 > 14 && $0.1 < 22 }.count }
+        #expect(ahead(BirdDots.dots) == 0)
+        #expect(ahead(BirdFlight.pose(key: BirdFlight.keys / 2, amp: 1)) >= 3)
+    }
+
+    /// One image per frame is kept, and the heart rides with the body.
+    @Test func framesAreCached() {
+        let f = MenuBarIcon.Frame(key: 2, amp: 5)
+        #expect(MenuBarIcon.bird(f) === MenuBarIcon.bird(f))
+        #expect(MenuBarIcon.bird(f) !== MenuBarIcon.bird)
+        #expect(MenuBarIcon.bird(f).isTemplate)
+        #expect(MenuBarIcon.overlay(.recording, update: false, frame: f) !== MenuBarIcon.overlay(.recording, update: false))
+    }
+
+    private func run(_ d: inout BirdFlight.Driver, _ seconds: Double, level: (Double) -> Double, mode: BirdFlight.Driver.Mode) -> (strokes: Double, amp: Double) {
+        let dt = 1 / BirdFlight.fps
+        var turned = 0.0, last = d.phi, amp = 0.0, n = 0
+        for i in 0..<Int(seconds / dt) {
+            d.step(dt, level: level(Double(i) * dt), mode: mode)
+            turned += d.phi >= last ? d.phi - last : d.phi + 2 * .pi - last
+            last = d.phi
+            amp += d.shownAmp; n += 1
+        }
+        return (turned / (2 * .pi), amp / Double(max(n, 1)))
+    }
+
+    /// Quiet hovers; talking beats wider and faster; a stop lands on the icon pose within a stroke.
+    @Test func wingsFollowTheVoice() {
+        var quiet = BirdFlight.Driver()
+        _ = run(&quiet, 2, level: { _ in 0 }, mode: .listening) // past the hotkey's stroke
+        let hover = run(&quiet, 4, level: { _ in 0 }, mode: .listening)
+        var loud = BirdFlight.Driver()
+        _ = run(&loud, 2, level: { _ in 0.8 }, mode: .listening)
+        let talk = run(&loud, 4, level: { _ in 0.8 }, mode: .listening)
+        #expect(hover.strokes > 1 && hover.amp < 0.3)
+        #expect(talk.strokes > hover.strokes * 1.8 && talk.amp > hover.amp * 2.5)
+        _ = run(&loud, 1.2, level: { _ in 0 }, mode: .idle)
+        #expect(loud.resting && loud.phi == 0 && loud.shownAmp == 0)
+        var still = BirdFlight.Driver()
+        _ = run(&still, 1, level: { _ in 1 }, mode: .idle)
+        #expect(still.resting)
+    }
+
+    /// Each pose at each stroke size, 6x, to the PNG at `HUM_FLIGHT_SHEET`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_FLIGHT_SHEET"] != nil))
+    @MainActor func flightSheet() throws {
+        let size = MenuBarIcon.size, scale: CGFloat = 6, cols = BirdFlight.keys, rows = 3
+        let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale) * cols, pixelsHigh: Int(size.height * scale) * rows,
+                                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: CGFloat(rep.pixelsWide), height: CGFloat(rep.pixelsHigh)).fill()
+        for (row, amp) in [MenuBarIcon.ampSteps, MenuBarIcon.ampSteps / 2, 1].enumerated() {
+            for key in 0..<cols {
+                let r = NSRect(x: CGFloat(key) * size.width * scale, y: CGFloat(rows - 1 - row) * size.height * scale,
+                               width: size.width * scale, height: size.height * scale)
+                let f = MenuBarIcon.Frame(key: key, amp: amp)
+                MenuBarIcon.bird(f).draw(in: r)
+                MenuBarIcon.overlay(.recording, update: false, frame: f)?.draw(in: r)
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let path = try #require(ProcessInfo.processInfo.environment["HUM_FLIGHT_SHEET"])
+        try #require(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
+    }
 }
