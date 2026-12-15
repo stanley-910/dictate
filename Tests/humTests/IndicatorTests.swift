@@ -172,4 +172,18 @@ struct InputNoteTests {
         // A click is not speech.
         #expect(Dictation.isSilent(noise(1.4, 0.008) + noise(0.1, 0.1) + noise(1.5, 0.008)))
     }
+
+    /// A send's clock stops when its text pastes, not when the Return goes.
+    @Test func aSendsClockStopsAtItsPaste() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 0)
+        let at = { (s: Double) in t0.addingTimeInterval(s) }
+        let shown = { (mode: Indicator.Mode, now: Double, pasted: Double?) in
+            PillClock.shown(mode, now: at(now), since: t0, takeStart: t0, decodeStart: t0,
+                            decodedIn: mode == .sent ? 0.12 : nil, pastedAt: pasted.map(at))
+        }
+        #expect(shown(.sendArmed, 0.10, nil) == 0.10)
+        #expect(shown(.sendArmed, 0.35, 0.12) == 0.12)
+        #expect(shown(.transcribing, 0.35, nil) == 0.35)
+        #expect(shown(.sent, 0.60, 0.12) == 0.12)
+    }
 }

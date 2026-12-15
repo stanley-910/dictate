@@ -990,6 +990,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 Paster.paste(parts, restoreClipboard: config.restoreClipboard, restoreAfter: config.restoreClipboardAfterSeconds,
                              richKey: richKey, pasted: { [weak self] at in
                     guard let self, self.pendingSend != nil else { return }
+                    if take == self.takeNumber { self.indicator.pastedAhead(at: at) }
                     self.pendingSend?.gate.pasted(at: at.timeIntervalSinceReferenceDate)
                     self.advanceSend()
                 })
@@ -1013,8 +1014,9 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 let id = startLanding()
                 var pastedAt: Date?
                 Paster.paste(parts, restoreClipboard: config.restoreClipboard, restoreAfter: config.restoreClipboardAfterSeconds,
-                             thenReturn: true, richKey: richKey, pasted: { at in
+                             thenReturn: true, richKey: richKey, pasted: { [weak self] at in
                     pastedAt = at
+                    if take == self?.takeNumber { self?.indicator.pastedAhead(at: at) }
                     record("send", final: final, at: at)
                 }, returned: { [weak self] at in
                     self?.land(.sent, take: take, id: id)

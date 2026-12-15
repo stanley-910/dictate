@@ -23,6 +23,8 @@ final class Indicator {
     /// `nothing`: sound, but no words in it (too quiet); `silent`: no sound over the room.
     /// `pasted`: the text landed; a beat of green so the pill does not just vanish.
     /// `sent`: the Return went too: the wave is already green from the send, so the border lights instead.
+    /// A send's text pastes before its Return: the clock stops there and the border lights plain
+    /// (`pastedAhead`), turning green when the Return goes.
     enum Mode { case recording, armed, ending, micIssue, transcribing, nothing, silent, sendArmed, copied, pasted, sent }
 
     private let panel: NSPanel
@@ -45,6 +47,17 @@ final class Indicator {
     /// From the stop to the text landing, held on Pasted and Sent; nil when
     /// the pill did not see the decode.
     private var decodedIn: TimeInterval?
+    /// When a send's text pasted, ahead of its Return; nil until then.
+    private var pastedAt: Date?
+
+    /// A pending send's text has pasted: its time stops here, and the border
+    /// lights plain until the Return turns it green.
+    func pastedAhead(at: Date) {
+        guard mode == .sendArmed, pastedAt == nil else { return }
+        pastedAt = at
+        wave.pastedAt = at
+        changed(realign: true)
+    }
 
     /// Seconds `mode`'s animation has run, for `PillClock.tick`.
     private func clockElapsed(_ now: Date = Date()) -> TimeInterval {
@@ -227,10 +240,15 @@ final class Indicator {
             decodeStart = since
             wave.decodeStart = since
         }
+        // A paste ahead of a send belongs to that send alone.
+        if ![.sendArmed, .pasted, .sent].contains(mode) || (mode == .sendArmed && !decoding.contains(old)) {
+            pastedAt = nil
+            wave.pastedAt = nil
+        }
         if mode == .pasted || mode == .sent {
-            // A send after its paste keeps counting to the Return.
+            // Up to when the text landed: a send's paste, not its Return.
             let decoding: Set<Mode?> = [.transcribing, .sendArmed, .pasted]
-            decodedIn = decoding.contains(old) ? since.timeIntervalSince(decodeStart) : nil
+            decodedIn = decoding.contains(old) ? (pastedAt ?? since).timeIntervalSince(decodeStart) : nil
             wave.decodedIn = decodedIn
         }
         wave.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -511,6 +529,8 @@ enum PillClock {
     static let fillEdge: CGFloat = 0.3
     /// On a send, the border lights over this long.
     static let litIn: TimeInterval = 0.12
+    /// The border once a send's text has pasted, before the Return turns it green.
+    static let pastedEdge = NSColor(white: 1, alpha: 0.8)
 
     /// How far the landed wave goes toward the send's green.
     static let pastedTint: CGFloat = 0.85
@@ -595,6 +615,20 @@ enum PillClock {
     /// A decode's time in hundredths, as most take well under a second: "0.42s".
     static func elapsed(_ seconds: TimeInterval) -> String { String(format: "%.2fs", max(0, seconds)) }
 
+    /// The time a label shows: the take's while recording, the decode's while
+    /// it runs, and once the text has landed the time it took, held. A send's
+    /// text lands at its paste, so its clock stops there, not at the Return.
+    static func shown(_ mode: Indicator.Mode, now: Date, since: Date, takeStart: Date, decodeStart: Date,
+                      decodedIn: TimeInterval?, pastedAt: Date?) -> TimeInterval {
+        switch mode {
+        case .recording: return now.timeIntervalSince(takeStart)
+        case .transcribing: return now.timeIntervalSince(decodeStart)
+        case .sendArmed: return (pastedAt ?? now).timeIntervalSince(decodeStart)
+        case .pasted, .sent: return decodedIn ?? 0
+        default: return now.timeIntervalSince(since)
+        }
+    }
+
     /// The text drawn beside the dot; nil draws only the waveform.
     static func label(_ mode: Indicator.Mode, elapsed: TimeInterval, remaining: TimeInterval?, note: String?) -> String? {
         switch mode {
@@ -649,6 +683,8 @@ final class WaveView: NSView {
     var decodeStart = Date()
     /// The decode's time, held on Pasted and Sent (`Indicator.decodedIn`).
     var decodedIn: TimeInterval?
+    /// When a pending send's text pasted (`Indicator.pastedAhead`).
+    var pastedAt: Date?
     var endsAt: Date?
     var note: String?
     /// With Reduce Motion a decode and a pending send hold still instead of sweeping.
@@ -886,7 +922,14 @@ final class WaveView: NSView {
         } else {
             drawStrip(from: start, mid: mid, color: barColor, elapsed: elapsed)
         }
-        if mode == .sent { drawLitBorder(tone.light, elapsed: elapsed) }
+        if mode == .sendArmed, let pastedAt {
+            drawLitBorder(PillClock.pastedEdge, elapsed: reduceMotion ? PillClock.litIn : now.timeIntervalSince(pastedAt))
+        }
+        if mode == .sent {
+            // Lit plain at the paste already: the green comes up over it.
+            if pastedAt != nil { drawLitBorder(PillClock.pastedEdge, elapsed: PillClock.litIn) }
+            drawLitBorder(tone.light, elapsed: elapsed)
+        }
     }
 
     /// The pill's edge in the send's green, coming up over `litIn`: the Return went.
@@ -903,9 +946,8 @@ final class WaveView: NSView {
     /// The label for the mode at `now`, set in the pill's font; nil: none.
     private func styledLabel(at now: Date, color: NSColor) -> NSAttributedString? {
         if (mode == .pasted || mode == .sent) && decodedIn == nil { return nil }
-        let clock = mode == .recording ? now.timeIntervalSince(takeStart)
-            : mode == .transcribing || mode == .sendArmed ? now.timeIntervalSince(decodeStart)
-            : mode == .pasted || mode == .sent ? decodedIn ?? 0 : now.timeIntervalSince(since)
+        let clock = PillClock.shown(mode, now: now, since: since, takeStart: takeStart, decodeStart: decodeStart,
+                                    decodedIn: decodedIn, pastedAt: pastedAt)
         guard let text = PillClock.label(mode, elapsed: clock,
                                          remaining: endsAt?.timeIntervalSince(now), note: note) else { return nil }
         let style = NSMutableParagraphStyle()
