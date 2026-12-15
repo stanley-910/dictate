@@ -331,6 +331,9 @@ struct HumTheme {
     /// A switch that is on, a slider's fill, the picked radio.
     var on: Color { c(0x4A4A4F, 0x8E8E93) }
     var off: Color { c(0xDADADE, 0x3A3A3D) }
+    /// The chosen segment: near black on light, near white on dark, so its label reads clearly.
+    var picked: Color { c(0x1D1D1F, 0xF5F5F7) }
+    var pickedText: Color { c(0xFFFFFF, 0x1D1D1F) }
 }
 
 extension EnvironmentValues {
@@ -443,10 +446,11 @@ struct Segments<Value: Hashable>: View {
                 Button { selection = value } label: {
                     Text(title)
                         .font(.system(size: 12))
-                        .foregroundStyle(on ? Color.white : Color.secondary)
+                        .fontWeight(on ? .medium : .regular)
+                        .foregroundStyle(on ? theme.pickedText : Color.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(on ? theme.on : .clear))
+                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(on ? theme.picked : .clear))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

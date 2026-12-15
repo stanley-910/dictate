@@ -540,48 +540,48 @@ struct DictionaryPage: View {
                 }
             }
             Section("Replacements") {
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                    GridRow {
-                        Text("Recognizes").font(.caption).foregroundStyle(.secondary)
-                        Text("Replace with").font(.caption).foregroundStyle(.secondary)
-                        Color.clear.frame(width: 16, height: 1)
-                    }
+                VStack(spacing: 0) {
+                    TableRow { Text("Recognizes").font(.caption).foregroundStyle(.secondary) }
+                        right: { Text("Replace with").font(.caption).foregroundStyle(.secondary) }
+                        action: { EmptyView() }
                     ForEach(Array(c.replacements.enumerated()), id: \.offset) { i, r in
-                        GridRow {
-                            Text(r.from)
-                            Text(r.to.isEmpty ? "(nothing)" : r.to).foregroundStyle(r.to.isEmpty ? .secondary : .primary)
-                            Button { model.removeReplacement(at: i) } label: { Image(systemName: "trash") }
-                                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
-                        }
+                        TableRow { Text(r.from) }
+                            right: { Text(r.to.isEmpty ? "(nothing)" : r.to).foregroundStyle(r.to.isEmpty ? .secondary : .primary) }
+                            action: {
+                                Button { model.removeReplacement(at: i) } label: { Image(systemName: "trash") }
+                                    .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
+                            }
                     }
-                    GridRow {
-                        TextField("Recognizes", text: $model.replaceFrom, prompt: Text("Recognizes…")).labelsHidden()
-                        TextField("Replace with", text: $model.replaceTo, prompt: Text("Replace with…")).labelsHidden()
+                    TableRow {
+                        TextField("Recognizes", text: $model.replaceFrom, prompt: Text("Recognizes…")).labelsHidden().textFieldStyle(.plain)
+                    } right: {
+                        TextField("Replace with", text: $model.replaceTo, prompt: Text("Replace with…")).labelsHidden().textFieldStyle(.plain)
                             .onSubmit { model.addReplacement(from: model.replaceFrom, to: model.replaceTo); model.replaceFrom = ""; model.replaceTo = "" }
+                    } action: {
                         Button { model.addReplacement(from: model.replaceFrom, to: model.replaceTo); model.replaceFrom = ""; model.replaceTo = "" } label: { Image(systemName: "plus") }
                             .buttonStyle(.borderless).disabled(model.replaceFrom.trimmingCharacters(in: .whitespaces).isEmpty).help("Add")
                     }
                 }
             }
             Section {
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                    GridRow {
-                        Text("Say").font(.caption).foregroundStyle(.secondary)
-                        Text("Get").font(.caption).foregroundStyle(.secondary)
-                        Color.clear.frame(width: 16, height: 1)
-                    }
+                VStack(spacing: 0) {
+                    TableRow { Text("Say").font(.caption).foregroundStyle(.secondary) }
+                        right: { Text("Get").font(.caption).foregroundStyle(.secondary) }
+                        action: { EmptyView() }
                     ForEach(model.cheatSheet, id: \.self) { p in
-                        GridRow {
-                            Text(p).foregroundStyle(.secondary)
-                            Text(model.result(p)).textSelection(.enabled)
-                            Button { model.removePhrase(p) } label: { Image(systemName: "trash") }
-                                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
-                        }
+                        TableRow { Text(p).foregroundStyle(.secondary) }
+                            right: { Text(model.result(p)).textSelection(.enabled) }
+                            action: {
+                                Button { model.removePhrase(p) } label: { Image(systemName: "trash") }
+                                    .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
+                            }
                     }
-                    GridRow {
-                        TextField("Phrase", text: $model.newPhrase, prompt: Text("Add a phrase…")).labelsHidden()
+                    TableRow {
+                        TextField("Phrase", text: $model.newPhrase, prompt: Text("Add a phrase…")).labelsHidden().textFieldStyle(.plain)
                             .onSubmit { model.addPhrase(model.newPhrase); model.newPhrase = "" }
+                    } right: {
                         Text(model.newPhrase.isEmpty ? "" : model.result(model.newPhrase)).foregroundStyle(.secondary)
+                    } action: {
                         Button { model.addPhrase(model.newPhrase); model.newPhrase = "" } label: { Image(systemName: "plus") }
                             .buttonStyle(.borderless).disabled(model.newPhrase.trimmingCharacters(in: .whitespaces).isEmpty).help("Add")
                     }
@@ -592,6 +592,25 @@ struct DictionaryPage: View {
                 Text("What you can say. The right side follows your current settings.").font(.callout).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// One row of a two-column table: equal columns split by a hairline that runs
+/// the row's full height, and a narrow slot for its button.
+struct TableRow<Left: View, Right: View, Action: View>: View {
+    @ViewBuilder var left: Left
+    @ViewBuilder var right: Right
+    @ViewBuilder var action: Action
+    @Environment(\.humTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 0) {
+            left.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5).padding(.trailing, 10)
+            Rectangle().fill(theme.border).frame(width: 0.5)
+            right.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5).padding(.leading, 10)
+            action.frame(width: 28, alignment: .trailing)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
