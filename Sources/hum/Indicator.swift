@@ -579,20 +579,6 @@ enum PillClock {
         return 1 - (1 - dimAlpha) * CGFloat(t)
     }
 
-    /// How long the frozen wave takes to start working, and how fast its
-    /// swell travels across (cycles a second).
-    static let workIn: TimeInterval = 0.12, workSpeed = 1.1
-
-    /// A decode's height at `f` (0...1 across) for a frozen `level`: from the
-    /// stop the wave swells up and down in a wave travelling left to right, so
-    /// it is plainly at work from the first frame, in whatever style is drawn.
-    /// Silent stretches lift a little so the whole run takes part.
-    static func working(_ level: CGFloat, at f: CGFloat, elapsed: TimeInterval) -> CGFloat {
-        let swell = 0.5 + 0.5 * sin(2 * .pi * (Double(f) * 1.3 - elapsed * workSpeed))
-        let target = (0.14 + 0.86 * level) * CGFloat(0.35 + 0.65 * swell)
-        let t = CGFloat(min(1, max(0, elapsed / workIn)))
-        return level + (target - level) * t
-    }
 }
 
 /// Draws the light, the label and the bars. Levels enter on the right and
@@ -904,8 +890,7 @@ final class WaveView: NSView {
         let sweeping = mode == .transcribing && !reduceMotion
         let ink = color.alphaComponent
         for j in 0..<n {
-            var level = CGFloat(history[bars - n + j])
-            if sweeping { level = PillClock.working(level, at: CGFloat(j) / CGFloat(max(1, n - 1)), elapsed: elapsed) }
+            let level = CGFloat(history[bars - n + j])
             let taper = PillStyle.taper(j, of: n)
             var alpha = base
             if sweeping {
@@ -1012,14 +997,12 @@ final class WaveView: NSView {
         let ink = inker(elapsed: elapsed)
         let send = look.colors.color(\.sendArmed)
         let count = span / step, history = history, bars = bars
-        let working = mode == .transcribing && !reduceMotion
         func level(_ x: CGFloat) -> CGFloat {
             let p = CGFloat(bars - 1) - (right - x) / step
             guard p >= 0 else { return 0 }
             let i = min(bars - 1, Int(p)), t = Float(p - CGFloat(i))
             let a = history[i], b = history[min(bars - 1, i + 1)]
-            let l = CGFloat(a + (b - a) * t)
-            return working ? PillClock.working(l, at: (x - start) / span, elapsed: elapsed) : l
+            return CGFloat(a + (b - a) * t)
         }
         func taper(_ x: CGFloat) -> CGFloat { PillStyle.taper(at: (x - start) / span, count: count) }
         strip(cg, start: start, right: right, mid: mid, half: half, shift: shift, color: color, send: send,

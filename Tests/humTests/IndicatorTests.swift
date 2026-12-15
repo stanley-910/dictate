@@ -99,17 +99,6 @@ struct IndicatorTests {
         #expect(abs(Double(PillClock.dim(elapsed)) - alpha) < 1e-6)
     }
 
-    /// A decode's wave starts as it was drawn and within a few frames swells
-    /// up and down, silence included, the swell travelling across.
-    @Test func decodeWaveWorksFromTheStop() {
-        #expect(PillClock.working(0.6, at: 0.3, elapsed: 0) == 0.6)
-        let flat = (0..<10).map { PillClock.working(0, at: CGFloat($0) / 9, elapsed: 0.5) }
-        #expect(flat.max()! > 0.1)
-        #expect(flat.max()! - flat.min()! > 0.05)
-        let later = PillClock.working(0.6, at: 0.3, elapsed: 0.7)
-        #expect(later != PillClock.working(0.6, at: 0.3, elapsed: 0.5))
-        #expect((0...1).contains(later))
-    }
 }
 
 struct InputNoteTests {
