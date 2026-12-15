@@ -21,7 +21,8 @@ final class Indicator {
     /// `sendArmed`: Return follows the paste; the bars are swept with mint. `copied`: focus moved, so the
     /// text was copied instead of pasted.
     /// `nothing`: sound, but no words in it (too quiet); `silent`: no sound over the room.
-    enum Mode { case recording, armed, ending, micIssue, transcribing, nothing, silent, sendArmed, copied }
+    /// `pasted`: the text landed; a beat of green so the pill does not just vanish.
+    enum Mode { case recording, armed, ending, micIssue, transcribing, nothing, silent, sendArmed, copied, pasted }
 
     private let panel: NSPanel
     private let wave = WaveView()
@@ -174,6 +175,9 @@ final class Indicator {
         guard !framesRunning, WaveView.normalize(level) > 0 else { return }
         DispatchQueue.main.async { [weak self] in self?.reschedule() }
     }
+
+    /// How long the green after a paste or send stays before the pill fades.
+    static let pastedHold: TimeInterval = 0.2
 
     func hide() {
         endRewind(apply: false)
@@ -510,7 +514,7 @@ enum PillClock {
             return .frames
         case .sendArmed:
             return reduceMotion ? .idle : .frames
-        case .copied:
+        case .copied, .pasted:
             return .idle
         }
     }
@@ -555,6 +559,7 @@ enum PillClock {
         case .silent: return noSpeech
         case .sendArmed: return nil
         case .copied: return copied
+        case .pasted: return nil
         }
     }
 
@@ -570,6 +575,7 @@ enum PillClock {
         case .silent: return noSpeech
         case .sendArmed: return "Will send"
         case .copied: return copied
+        case .pasted: return "Pasted"
         }
     }
 
@@ -748,7 +754,7 @@ final class WaveView: NSView {
         case .recording, .armed, .ending, .micIssue: return !flat || WaveView.normalize(target) > 0
         case .nothing, .silent: return !flat
         case .transcribing, .sendArmed: return !reduceMotion
-        case .copied: return false
+        case .copied, .pasted: return false
         }
     }
 
@@ -777,7 +783,7 @@ final class WaveView: NSView {
             guard !flat else { return false }
             current = 0
             history = history.map { $0 < 0.01 ? 0 : $0 * 0.8 }
-        case .copied:
+        case .copied, .pasted:
             return false
         }
         // Mid-rewind the take is drawn instead; the waveform carries on unseen.
@@ -884,7 +890,7 @@ final class WaveView: NSView {
         let base: CGFloat
         switch mode {
         case .transcribing: base = reduceMotion ? 0.5 : PillClock.dim(elapsed)
-        case .copied: base = PillClock.dimAlpha
+        case .copied, .pasted: base = PillClock.dimAlpha
         default: base = 1
         }
         let sweeping = mode == .transcribing && !reduceMotion
@@ -922,7 +928,7 @@ final class WaveView: NSView {
         let base: CGFloat
         switch mode {
         case .transcribing: base = reduceMotion ? 0.5 : PillClock.dim(elapsed)
-        case .copied: base = PillClock.dimAlpha
+        case .copied, .pasted: base = PillClock.dimAlpha
         default: base = 1
         }
         let sweeping = mode == .transcribing && !reduceMotion

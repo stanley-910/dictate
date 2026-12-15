@@ -425,6 +425,7 @@ struct PillRender {
             Sample(title: "Too quiet", wave: wave(.nothing, levels: [], level: 0)),
             Sample(title: "Send pending", wave: wave(.sendArmed, levels: speech, level: 0, sweep: 0.45)),
             Sample(title: "Send, Reduce Motion", wave: wave(.sendArmed, levels: speech, level: 0, reduceMotion: true)),
+            Sample(title: "Pasted", wave: wave(.pasted, levels: speech, level: 0)),
             Sample(title: "Copied", wave: wave(.copied, levels: speech, level: 0)),
             Sample(title: "Rewind", wave: rewind(), height: PillStyle.size.height + WaveView.captionHeight, width: 460),
         ]

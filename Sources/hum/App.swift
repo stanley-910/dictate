@@ -725,7 +725,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             guard let note = lastOutcome else { return indicator.hide() }
             lastOutcome = nil
             indicator.mode = note
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + (note == .pasted ? Indicator.pastedHold : 0.8)) { [weak self] in
                 guard let self, self.state == .idle else { return }
                 self.indicator.hide()
             }
@@ -915,6 +915,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             }
             lastPaste = nil
             lastDelivered = ClipboardHistory.text(parts)
+            // Paste and send end on a beat of green, so the pill does not just vanish.
+            if delivery != .copy && !recording { lastOutcome = .pasted }
             // A terminal pastes text on Cmd-V; the programs in it take an image on Ctrl-V.
             let richKey: CGEventFlags = PasteTarget.terminals.contains(front?.bundleIdentifier ?? "") ? .maskControl : .maskCommand
             if case .text(let last) = parts[parts.count - 1], delivery == .paste, let pid = front?.processIdentifier {

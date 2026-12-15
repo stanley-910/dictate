@@ -117,6 +117,16 @@ struct InputNoteTests {
         #expect(PillStyle.tone(.silent).light == PillStyle.slate)
     }
 
+    /// A paste lands on a short beat of the send's green, wave kept and still,
+    /// then the pill fades.
+    @Test func pastedHoldsABeatOfGreen() {
+        #expect(PillStyle.tone(.pasted).light == PillStyle.tone(.sendArmed).light)
+        #expect(PillClock.label(.pasted, elapsed: 0, remaining: nil, note: nil) == nil)
+        #expect(PillClock.spoken(.pasted, elapsed: 0, remaining: nil, note: nil) == "Pasted")
+        #expect(PillClock.tick(.pasted, elapsed: 0, moving: false, remaining: nil) == .idle)
+        #expect(Indicator.pastedHold == 0.2)
+    }
+
     /// Room noise alone is silence; soft speech over it is too quiet.
     @Test func silenceIsTellingApartFromQuietSpeech() {
         let rate = Int(Recorder.targetRate)

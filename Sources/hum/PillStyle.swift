@@ -147,6 +147,8 @@ enum PillStyle {
         case .silent: return Tone(light: slate, bars: slate, text: secondaryText)
         case .sendArmed: return Tone(light: c.color(\.sendArmed), bars: bar, text: primaryText)
         case .copied: return Tone(light: c.color(\.copied), bars: bar, text: primaryText)
+        // Landed: the send's green, as a Return going out is the same success.
+        case .pasted: return Tone(light: c.color(\.sendArmed), bars: bar, text: primaryText)
         }
     }
 
