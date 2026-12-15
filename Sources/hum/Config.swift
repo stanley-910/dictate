@@ -77,7 +77,7 @@ struct Config: Codable {
     /// A small capsule by the pill while recording, naming the keys that
     /// copy, send and cancel.
     var pillKeyHints: Bool = true
-    /// The pill's waveform: bars, halftone, silk, weave, steps or waterfall.
+    /// The pill's waveform: bars, halftone, silk, weave, steps, waterfall or mosaic.
     var pillWave: PillLook.Wave = .halftone
     /// The pill's corners: capsule, rounded or square.
     var pillCorners: PillLook.Corners = .capsule

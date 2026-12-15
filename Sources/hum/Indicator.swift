@@ -1289,6 +1289,44 @@ final class WaveView: NSView {
                 }
             }
             cg.restoreGState()
+        case .mosaic:
+            // Tiles in seven rows, one column to a scroll step. Which tiles a
+            // column has, and which join into longer or taller pieces, is fixed
+            // by the column's number: a piece travels with its syllable.
+            let step = PillStyle.barWidth + PillStyle.barGap
+            let rowPitch = min(3, (half - 1.2) / 3), tileW: CGFloat = 3.7, tileH = rowPitch * 0.8
+            guard let range = columns(step, inset: 1.9) else { return }
+            func column(_ a: Int) -> (x: CGFloat, reach: CGFloat) {
+                let x = CGFloat(a) * step - shift
+                return (x, level(x) * taper(x) * 3.6)
+            }
+            func tile(_ a: Int, _ r: Int) -> Bool {
+                r == 0 || (CGFloat(abs(r)) <= column(a).reach + 0.15 && WaveView.noise(a &* 7 &+ r, 11) > 0.15)
+            }
+            var taken = Set<Int>()
+            func key(_ a: Int, _ r: Int) -> Int { a &* 8 &+ r &+ 4 }
+            for a in range {
+                let (x, reach) = column(a)
+                guard x <= right - tileW else { continue }
+                let tp = taper(x), (mint, alpha) = ink((x - start) / span, tp)
+                // A sharp rise knocks an outer piece one row further out.
+                let onset = level(x) - level(x - step) > 0.22
+                for r in -3...3 where !taken.contains(key(a, r)) && tile(a, r) {
+                    var w = tileW, h = tileH, row = r
+                    if r != 0, WaveView.noise(a, r + 20) < 0.28, tile(a + 1, r), x + step + tileW <= right {
+                        w = step + tileW
+                        taken.insert(key(a + 1, r))
+                    } else if r != 0, r < 3, WaveView.noise(a, r + 40) < 0.1, tile(a, r + 1) {
+                        h = rowPitch + tileH
+                        taken.insert(key(a, r + 1))
+                    }
+                    if onset, r != 0, abs(r) < 3, abs(r) == Int(reach), WaveView.noise(a, r + 60) < 0.5 { row = r + r.signum() }
+                    let shade = r == 0 && reach < 0.5 ? 0.3 : 0.6 + 0.4 * WaveView.noise(a, r + 80)
+                    let y = mid + CGFloat(row) * rowPitch - tileH / 2
+                    batch.rect(CGRect(x: x - tileW / 2, y: y, width: w, height: h), mint: mint, alpha: alpha * shade)
+                }
+            }
+            batch.draw(cg)
         }
     }
 

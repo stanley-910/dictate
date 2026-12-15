@@ -5,7 +5,7 @@ import AppKit
 /// colours. The defaults are the pill as it always was.
 struct PillLook: Equatable {
     enum Wave: String, Codable, CaseIterable {
-        case bars, halftone, silk, weave, steps, waterfall
+        case bars, halftone, silk, weave, steps, waterfall, mosaic
         var title: String { rawValue.capitalized }
     }
 
