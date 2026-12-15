@@ -218,7 +218,8 @@ recordings and history, the signing certificate and the downloaded source.
   with the kept recordings. For the one picked it shows Original (the
   model's own words, from the history; "History off" or "Not in history"
   when there is none) and Formatted (after the rules), which you can edit
-  and Save to its `.txt`. It plays the audio, and Copy, Paste (back into
+  and Save to its `.txt`; picking another recording or closing the window
+  with edits not saved asks first. It plays the audio, and Copy, Paste (back into
   the app you came from; it never sends), Retry (decode again; the text is
   also copied) and Teach act on it.
 - Teach (Cmd-T, or right-click picked words): put the caret in a word that

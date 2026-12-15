@@ -247,16 +247,7 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
     }()
 
     /// Asks before dropping unsaved edits to the shown text.
-    func selectionShouldChange(in tableView: NSTableView) -> Bool {
-        guard let window, window.isDocumentEdited else { return true }
-        let alert = NSAlert()
-        alert.messageText = "Discard changes?"
-        alert.addButton(withTitle: "Discard")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return false }
-        window.isDocumentEdited = false
-        return true
-    }
+    func selectionShouldChange(in tableView: NSTableView) -> Bool { discardEditsIfAsked() }
 
     /// Also fires when a new recording shifts the rows; the same one stays as it is.
     func tableViewSelectionDidChange(_ notification: Notification) {
@@ -437,10 +428,26 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
         teach(from: item.representedObject as? NSTextView ?? formatted)
     }
 
+    /// Closing asks first, as picking another row does.
+    func windowShouldClose(_ sender: NSWindow) -> Bool { discardEditsIfAsked() }
+
     func windowWillClose(_ notification: Notification) {
         stopPlaying()
         window?.isDocumentEdited = false
     }
+
+    /// True when there are no unsaved edits, or the user discards them.
+    private func discardEditsIfAsked() -> Bool {
+        guard let window, window.isDocumentEdited else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Discard changes?"
+        alert.addButton(withTitle: "Discard")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        window.isDocumentEdited = false
+        return true
+    }
+
 }
 
 /// A row in the list: when, how long, and the start of its text.
