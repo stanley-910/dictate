@@ -1132,10 +1132,11 @@ final class WaveView: NSView {
             // Six threads to a scroll step, so the threads hold still as the wave
             // moves through them (see Halftone).
             let pitch = (PillStyle.barWidth + PillStyle.barGap) / 6
-            // Each ribbon: a centre that drifts and an opening of its own, so one
-            // is always open where the voice is loud, and each pinches and reopens.
+            // Each ribbon: a centre that wanders and an opening of its own, pinching
+            // at its own places. They drift apart as much as they overlap, so dark
+            // glass shows between them: the threads outline shapes, not one fill.
             let ribbons: [(fc: CGFloat, pc: CGFloat, fr: CGFloat, pr: CGFloat, fade: CGFloat)] = [
-                (0.055, 0.4, 0.085, 0, 0.55), (0.047, 2.3, 0.085, .pi / 3, 0.38), (0.063, 4.1, 0.085, 2 * .pi / 3, 0.25),
+                (0.083, 0.4, 0.071, 0, 0.55), (0.109, 2.3, 0.093, .pi / 3, 0.45), (0.067, 4.1, 0.117, 2 * .pi / 3, 0.35),
             ]
             guard let range = columns(pitch, inset: 0.5) else { return }
             var line = Batch(color: color, send: send)
@@ -1145,9 +1146,9 @@ final class WaveView: NSView {
                 let A = (half - 0.5) * pow(0.06 + 0.94 * level(x), 0.72) * tp
                 let (mint, alpha) = ink((x - start) / span, tp)
                 for r in ribbons {
-                    // Overdriven a third and kept inside the pill: the sines seldom
-                    // peak together, so without it a loud ribbon opens to about 60%.
-                    let centre = 0.3 * A * sin(X * r.fc + r.pc), radius = 1.05 * A * sin(X * r.fr + r.pr)
+                    // Centre and opening share the height, so a loud ribbon still
+                    // reaches the edge, but only where it has wandered there.
+                    let centre = 0.55 * A * sin(X * r.fc + r.pc), radius = 0.6 * A * sin(X * r.fr + r.pr)
                     guard abs(radius) >= 0.15 else { continue }
                     let lim = half - 0.3
                     let y1 = min(lim, max(-lim, centre + radius)), y2 = min(lim, max(-lim, centre - radius))
