@@ -84,7 +84,7 @@ final class Indicator {
 
     init() {
         let p = NSPanel(
-            contentRect: NSRect(origin: .zero, size: Indicator.size),
+            contentRect: NSRect(origin: .zero, size: PillScale.size(Indicator.size, PillScale.saved)),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         p.level = .statusBar
         p.isOpaque = false
@@ -101,8 +101,11 @@ final class Indicator {
 
         surface = PillSurface(frame: NSRect(origin: .zero, size: Indicator.size), wave: wave)
         surface.wantsLayer = true
-        p.contentView = surface
+        container.surface = surface
+        p.contentView = container
+        container.frame = NSRect(origin: .zero, size: p.frame.size)
         panel = p
+        container.onResize = { [weak self] phase, x in self?.dragEnd(phase, x) }
         p.addChildWindow(hints.panel, ordered: .above)
         wave.onScroll = { [weak self] dx in self?.scrolled(dx) }
         wave.onHold = { [weak self] held in self?.held(held) }
@@ -110,7 +113,7 @@ final class Indicator {
             guard let self, !self.placing, self.panel.alphaValue > 0 else { return }
             // Saved as where a resting-width pill would sit, so a widened one comes back centred.
             let f = self.panel.frame
-            Indicator.savedOrigin = NSPoint(x: f.midX - Indicator.size.width / 2, y: f.minY)
+            Indicator.savedOrigin = NSPoint(x: f.midX - self.restingWidth / 2, y: f.minY)
             self.updateHints()
         }
     }
@@ -217,7 +220,7 @@ final class Indicator {
     private func fit() {
         // Not under a rewind or mid-resize: those own the frame.
         guard shown, !rewinding, !placing else { return }
-        let width = PillStyle.width(label: wave.labelWidth(at: Date()))
+        let width = PillStyle.width(label: wave.labelWidth(at: Date())) * container.scale
         let old = panel.frame
         guard abs(width - old.width) > 0.5 else { return }
         placing = true
@@ -288,7 +291,8 @@ final class Indicator {
             let rate = Int(Recorder.targetRate)
             guard pcm.count >= rate else { return }
             wave.edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(Indicator.editWidth))
-            resize(to: NSSize(width: Indicator.editWidth, height: Indicator.editHeight))
+            resize(to: PillScale.size(NSSize(width: Indicator.editWidth, height: Indicator.editHeight), container.scale))
+            container.grips = false
             updateHints()
             rewindCount += 1
             let count = rewindCount
@@ -319,6 +323,7 @@ final class Indicator {
         wave.edit = nil
         wave.needsDisplay = true
         if let frame = collapsedFrame { resize(to: frame.size) }
+        container.grips = true
         updateHints()
         if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end) }
     }
@@ -346,6 +351,44 @@ final class Indicator {
             // Back from a rewind: a label that changed meanwhile gets its width.
             if !self.rewinding { self.fit() }
         })
+    }
+
+    /// The resting pill's width on screen, at its size.
+    private var restingWidth: CGFloat { Indicator.size.width * container.scale }
+
+    /// Holds the pill and scales it: everything inside is laid out at 1x.
+    private let container = PillContainer()
+    private var dragStart: (scale: CGFloat, x: CGFloat, center: CGFloat, bottom: CGFloat)?
+
+    /// An end of the pill dragged: it scales about its middle, bottom edge kept.
+    private func dragEnd(_ phase: PillContainer.Phase, _ x: CGFloat) {
+        let f = panel.frame
+        switch phase {
+        case .reset:
+            dragStart = (container.scale, f.maxX, f.midX, f.minY)
+            dragEnd(.moved, f.midX + (f.maxX - f.midX) / container.scale)
+            dragEnd(.ended, x)
+        case .began:
+            dragStart = (container.scale, x, f.midX, f.minY)
+        case .moved:
+            guard let start = dragStart else { return }
+            let scale = PillScale.scale(from: start.scale, grabbedAt: start.x, now: x, center: start.center)
+            guard abs(scale - container.scale) > 0.001 else { return }
+            let logical = NSSize(width: f.width / container.scale, height: f.height / container.scale)
+            container.scale = scale
+            let size = PillScale.size(logical, scale)
+            placing = true
+            panel.setFrame(NSRect(x: (start.center - size.width / 2).rounded(), y: start.bottom, width: size.width, height: size.height),
+                           display: true)
+            placing = false
+            panel.invalidateShadow()
+            updateHints()
+        case .ended:
+            guard dragStart != nil else { return }
+            dragStart = nil
+            PillScale.saved = container.scale
+            Indicator.savedOrigin = NSPoint(x: f.midX - restingWidth / 2, y: f.minY)
+        }
     }
 
     /// The dragged spot if it is still on some screen, else the configured
@@ -380,7 +423,7 @@ final class Indicator {
         placing = true
         defer { placing = false }
         // A label may have widened it; it stays centred on the resting spot.
-        let extra = (panel.frame.width - Indicator.size.width) / 2
+        let extra = (panel.frame.width - restingWidth) / 2
         if let saved = Indicator.savedOrigin,
            NSScreen.screens.contains(where: { $0.visibleFrame.insetBy(dx: -Indicator.size.width / 2, dy: 0).contains(saved) }) {
             panel.setFrameOrigin(NSPoint(x: saved.x - extra, y: saved.y))
@@ -390,7 +433,7 @@ final class Indicator {
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let screen else { return }
         let f = screen.visibleFrame
-        let w = Indicator.size.width, h = Indicator.size.height, m = margin
+        let w = restingWidth, h = Indicator.size.height * container.scale, m = margin
         let x: CGFloat, y: CGFloat
         switch position {
         case .bottom:      x = f.midX - w / 2;  y = f.minY + m
