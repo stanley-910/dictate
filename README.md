@@ -203,7 +203,8 @@ recordings and history, the signing certificate and the downloaded source.
 - Menu bar > Settings… (Cmd-, while the menu is open) opens a window for
   everything in the config file: General, Appearance (theme, app icon, the
   pill's waveform, corners, transparency and colours, with a preview that
-  plays on hover), Shortcuts, Transcription, Dictionary, Recordings and
+  plays on hover), Shortcuts, Transcription (with Download Models…, the
+  installer's own list, checksums checked), Dictionary, Recordings and
   Updates. Each control writes only its own key, so hand edits and keys it
   does not show are kept.
 - Menu bar > Recordings… (Cmd-R while the menu is open) opens a window

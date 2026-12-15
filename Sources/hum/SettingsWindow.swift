@@ -426,7 +426,7 @@ struct TranscriptionPage: View {
         Form {
             Section("Model") {
                 if models.isEmpty {
-                    Text("No model downloaded. Run hum setup in Terminal.").foregroundStyle(.secondary)
+                    Text("No model downloaded.").foregroundStyle(.secondary)
                 }
                 ForEach(models) { m in
                     let current = m.url.standardizedFileURL == model.currentModel
@@ -456,6 +456,33 @@ struct TranscriptionPage: View {
                         }
                         .padding(.leading, 24)
                     }
+                }
+                if model.showDownloads {
+                    let more = model.downloadable
+                    if more.isEmpty {
+                        Text(ModelCatalog.scripts == nil ? "Run hum setup in Terminal to download models." : "Every model is downloaded.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(more) { entry in
+                        HStack(spacing: 12) {
+                            Described(entry.name, entry.summary)
+                            Spacer()
+                            if let done = model.downloading[entry.id] {
+                                ProgressView(value: done).frame(width: 90)
+                                Text("\(Int(done * 100))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 36, alignment: .trailing)
+                            } else {
+                                Text(entry.size).foregroundStyle(.secondary)
+                                Button("Download") { model.download(entry) }
+                            }
+                        }
+                    }
+                    if let error = model.downloadError {
+                        Text(error).foregroundStyle(.red).font(.callout)
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button(model.showDownloads ? "Done" : "Download Models…") { model.showDownloads.toggle() }
                 }
             }
             Section("Text formatting") {

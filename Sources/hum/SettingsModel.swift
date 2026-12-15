@@ -39,6 +39,11 @@ final class SettingsModel: ObservableObject {
     @Published var takes: [Recovery.Take] = []
     @Published var updateStatus = ""
     @Published var checking = false
+    /// The catalog list under the models, open or not.
+    @Published var showDownloads = false
+    /// Downloads under way: catalog id → share done.
+    @Published var downloading: [String: Double] = [:]
+    @Published var downloadError: String?
     @Published private(set) var config: Config
     /// The last write that was refused, shown under the page title.
     @Published var problem: String?
@@ -216,6 +221,25 @@ final class SettingsModel: ObservableObject {
     }
 
     var currentModel: URL { config.modelURL.standardizedFileURL }
+
+    /// Catalog models not yet in the models folder.
+    var downloadable: [ModelCatalog.Entry] {
+        let have = Set(models.map { $0.url.lastPathComponent })
+        return ModelCatalog.load().filter { !have.contains($0.file) }
+    }
+
+    func download(_ entry: ModelCatalog.Entry) {
+        guard downloading[entry.id] == nil else { return }
+        downloadError = nil
+        downloading[entry.id] = 0
+        ModelCatalog.download(entry, progress: { [weak self] in self?.downloading[entry.id] = $0 }) { [weak self] error in
+            guard let self else { return }
+            self.downloading[entry.id] = nil
+            self.downloadError = error.map { "\(entry.name): \($0)" }
+            // The models folder changed: the list reads it again.
+            self.objectWillChange.send()
+        }
+    }
 
     func pickModel(_ model: Model) {
         let path = (model.url.path as NSString).abbreviatingWithTildeInPath
