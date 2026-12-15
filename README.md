@@ -215,7 +215,7 @@ recordings and history, the signing certificate and the downloaded source.
   Updates. Each control writes only its own key, so hand edits and keys it
   does not show are kept.
 - Menu bar > Recordings… (Cmd-R while the menu is open) opens a window
-  with the kept recordings. For the one picked it shows Original (the
+  with the kept recordings, kept current while it is open. For the one picked it shows Original (the
   model's own words, from the history; "History off" or "Not in history"
   when there is none) and Formatted (after the rules), which you can edit
   and Save to its `.txt`; picking another recording or closing the window

@@ -42,6 +42,7 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
         if window == nil { build() }
         guard let window else { return }
         reload()
+        watch()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(table)
@@ -52,6 +53,7 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
     func reload() {
         guard let window else { return }
         takes = Recovery.recent()
+        seen = RecordingsWindow.signature(takes)
         lines = [:]
         if config().history {
             for e in History.read(History.url) { if let id = e.recording { lines[id] = e } }
@@ -261,7 +263,8 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
 
     private func showSelected() {
         let take = selected
-        if take?.id != shownID { stopPlaying() }
+        let moved = take?.id != shownID
+        if moved { stopPlaying() }
         shownID = take?.id
         buttons.forEach { $0.isEnabled = take != nil }
         guard let take else {
@@ -273,8 +276,12 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
         if !config().history { setOriginal(nil, note: "History off") }
         else if let line = lines[take.id] { setOriginal(line.raw, note: "") }
         else { setOriginal(nil, note: "Not in history") }
-        formatted.string = formattedText(take)
-        formatted.undoManager?.removeAllActions()
+        // The same text stays as it is: caret, scroll and a Teach flash too.
+        let text = formattedText(take)
+        if moved || formatted.string != text {
+            formatted.string = text
+            formatted.undoManager?.removeAllActions()
+        }
         window?.isDocumentEdited = false
     }
 
@@ -433,6 +440,8 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
 
     func windowWillClose(_ notification: Notification) {
         stopPlaying()
+        watcher?.cancel()
+        watcher = nil
         window?.isDocumentEdited = false
     }
 
@@ -448,6 +457,51 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
         return true
     }
 
+    // MARK: Watching
+
+    private var watcher: DispatchSourceFileSystemObject?
+    private var refreshWork: DispatchWorkItem?
+    private var seen = ""
+
+    /// New, pruned and re-saved recordings show while the window is open.
+    private func watch() {
+        guard watcher == nil else { return }
+        let dir = Recovery.recordings
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let fd = open(dir.path, O_EVTONLY)
+        guard fd >= 0 else { return log("Recordings: could not watch \(dir.path)") }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .delete, .rename], queue: .main)
+        source.setEventHandler { [weak self] in self?.changed() }
+        source.setCancelHandler { close(fd) }
+        source.resume()
+        watcher = source
+    }
+
+    /// Waits for writes to settle, then reloads if a recording or its text changed.
+    private func changed() {
+        refreshWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            DispatchQueue.global(qos: .userInitiated).async {
+                Recovery.flush()
+                History.flush()
+                let now = RecordingsWindow.signature(Recovery.recent())
+                DispatchQueue.main.async {
+                    guard let self, self.window?.isVisible == true, now != self.seen else { return }
+                    self.reload()
+                }
+            }
+        }
+        refreshWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// What the list shows from disk: each recording and when its text last changed.
+    static func signature(_ takes: [Recovery.Take]) -> String {
+        takes.map { take -> String in
+            let date = (try? FileManager.default.attributesOfItem(atPath: take.textURL.path)[.modificationDate] as? Date)
+            return "\(take.id):\(date?.timeIntervalSinceReferenceDate ?? 0)"
+        }.joined(separator: "|")
+    }
 }
 
 /// A row in the list: when, how long, and the start of its text.

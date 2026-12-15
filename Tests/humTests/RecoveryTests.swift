@@ -32,6 +32,26 @@ import Testing
         #expect(mode == 0o600)
     }
 
+    /// Recordings reloads its list when this changes: a new recording,
+    /// one pruned, or its text saved again.
+    @Test func listSignatureChangesWithRecordingsAndTheirText() throws {
+        let a = Self.take(1), b = Self.take(2)
+        a.saveAudio([Float](repeating: 0.1, count: 16_000), done: true)
+        a.saveText("first")
+        Recovery.flush()
+        let one = RecordingsWindow.signature(Recovery.recent())
+        #expect(RecordingsWindow.signature(Recovery.recent()) == one)
+        b.saveAudio([Float](repeating: 0.1, count: 16_000), done: true)
+        Recovery.flush()
+        let two = RecordingsWindow.signature(Recovery.recent())
+        #expect(two != one)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: a.textURL.path)
+        let older = RecordingsWindow.signature(Recovery.recent())
+        a.saveText("fixed", newest: false)
+        Recovery.flush()
+        #expect(RecordingsWindow.signature(Recovery.recent()) != older)
+    }
+
     @Test func editingAnOlderRecordingKeepsLastTextOnTheNewest() {
         let a = Self.take(1), b = Self.take(2)
         a.saveAudio([Float](repeating: 0.1, count: 16_000), done: true)
