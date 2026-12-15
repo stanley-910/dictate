@@ -341,6 +341,15 @@ struct ShortcutsPage: View {
 
     static let symbols = ["control": "⌃", "option": "⌥", "command": "⌘", "shift": "⇧"]
 
+    /// What holding Start Hum does when push to talk has no key of its own:
+    /// as `Trigger` has it, a lone modifier and a 0 s threshold never hold.
+    static func sharedHold(_ c: Config, hold: String) -> String {
+        if c.mode == .hold { return "Start Hum already talks while you hold it." }
+        let lone = Hotkey.parse(c.hotkey)?.loneModifierKeyCode != nil
+        if lone || c.holdToTalkAfterSeconds <= 0 { return "Give it its own key to hold to talk." }
+        return "Hold Start Hum past \(hold) s, let go to paste."
+    }
+
     /// A modifier held as it stops, picked from a menu on its keycap.
     private func held(_ title: String, _ detail: String, _ delivery: Config.Delivery) -> some View {
         let current = model.modifier(for: delivery)
@@ -370,6 +379,9 @@ struct ShortcutsPage: View {
         let c = model.config
         let pttOwn = c.holdHotkey != nil || model.pttOwn
         let hold = String(format: "%g", c.holdToTalkAfterSeconds)
+        // Control alone as a hotkey: its taps start and stop, so they cannot also cancel.
+        let controlIsStart = c.doubleTapControlCancels
+            && !HumApp.controlTapsAllowed(c, hotkeys: [c.hotkey, c.holdHotkey].compactMap { $0.flatMap(Hotkey.parse) })
         Form {
             Section {
                 LabeledContent {
@@ -400,7 +412,7 @@ struct ShortcutsPage: View {
                     }
                 } label: {
                     Described("Push to talk", pttOwn ? "Its own key. Hold to talk, let go to paste."
-                              : "Hold Start Hum past \(hold) s, let go to paste.")
+                              : ShortcutsPage.sharedHold(c, hold: hold))
                 }
                 held("Send", "Hold while you transcribe: pastes, then presses Return.", .send)
                 held("Copy only", "Hold while you transcribe: copies instead of pasting.", .copy)
@@ -409,17 +421,20 @@ struct ShortcutsPage: View {
                         Button("⌃ Control twice") { model.set("doubleTapControlCancels", true) }
                         Button("Off") { model.set("doubleTapControlCancels", false) }
                     } label: {
-                        if c.doubleTapControlCancels { Keycaps(keys: ["⌃"], how: "twice") }
+                        if c.doubleTapControlCancels { Keycaps(keys: ["⌃"], how: "twice", dim: controlIsStart) }
                         else { Text("Off").foregroundStyle(.secondary) }
                     }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .disabled(controlIsStart)
                 } label: {
-                    Described("Cancel", "Throws the recording away.")
+                    Described("Cancel", controlIsStart ? "Off while Start Hum is Control on its own." : "Throws the recording away.")
                 }
                 LabeledContent {
-                    Keycaps(keys: ["esc"], how: "twice")
+                    Keycaps(keys: ["esc"], how: c.cancelConfirmAfterSeconds > 0 ? "twice" : nil)
                 } label: {
-                    Described("Escape also cancels", "Press it twice, so a stray Escape never costs you a recording.")
+                    Described("Escape also cancels", c.cancelConfirmAfterSeconds > 0
+                              ? "Once in the first \(String(format: "%g", c.cancelConfirmAfterSeconds)) s; after that twice, so a stray Escape never costs you a long recording."
+                              : "One press throws the recording away.")
                 }
                 LabeledContent {
                     HStack(spacing: 4) {

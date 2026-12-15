@@ -119,4 +119,17 @@ struct SettingsModelTests {
         #expect(!Config.takeOldMute())
         #expect(UserDefaults.standard.object(forKey: "muteSounds") == nil)
     }
+
+    /// Push to talk's wording follows what holding Start Hum really does.
+    @Test func sharedHoldSaysWhatHoldingDoes() {
+        var c = Config()
+        #expect(ShortcutsPage.sharedHold(c, hold: "0.4") == "Hold Start Hum past 0.4 s, let go to paste.")
+        c.hotkey = "right_command"
+        #expect(ShortcutsPage.sharedHold(c, hold: "0.4") == "Give it its own key to hold to talk.")
+        c.hotkey = "control+space"
+        c.holdToTalkAfterSeconds = 0
+        #expect(ShortcutsPage.sharedHold(c, hold: "0") == "Give it its own key to hold to talk.")
+        c.mode = .hold
+        #expect(ShortcutsPage.sharedHold(c, hold: "0") == "Start Hum already talks while you hold it.")
+    }
 }
