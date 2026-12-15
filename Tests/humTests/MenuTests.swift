@@ -28,6 +28,27 @@ import Testing
         #expect(KeyHints.radius(.square) < KeyHints.radius(.rounded))
     }
 
+    /// Checks sit at the right, not in a column of their own on the left.
+    @Test @MainActor func checksAreOnTheRight() {
+        let menu = NSMenu()
+        let on = menu.addItem(withTitle: "Remove Fillers", action: nil, keyEquivalent: "")
+        on.state = .on
+        let off = menu.addItem(withTitle: "Mute Sounds", action: nil, keyEquivalent: "")
+        let mixed = menu.addItem(withTitle: "Oxford Comma", action: nil, keyEquivalent: "")
+        mixed.state = .mixed
+        MenuChecks.apply(menu)
+        #expect(!menu.showsStateColumn)
+        #expect(on.attributedTitle?.string == "Remove Fillers\t✓")
+        #expect(off.attributedTitle?.string == "Mute Sounds")
+        #expect(mixed.attributedTitle?.string == "Oxford Comma\t–")
+        #expect(MenuChecks.base(on.title) == "Remove Fillers")
+        // Unchecked again, the mark goes when the menu is next updated.
+        on.state = .off
+        MenuChecks.apply(menu)
+        #expect(on.title == "Remove Fillers")
+        #expect(on.attributedTitle?.string != "Remove Fillers\t✓")
+    }
+
     @Test func iconPathsReadSVG() {
         // A half circle from (3.8, 7.8) to (12.2, 7.8) bulging down: the mic's cup.
         let cup = LineIcon.path("M3.8 7.8a4.2 4.2 0 0 0 8.4 0").boundingBoxOfPath

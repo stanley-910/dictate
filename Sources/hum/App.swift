@@ -1191,6 +1191,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         case .verbatim: .off
         case .default: .mixed
         }
+        MenuChecks.apply(mainMenu)
     }
 
     /// Casing and punctuation, the same choices as Settings › Transcription.
@@ -1215,6 +1216,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         oxford.target = self
         oxford.state = settings.config.oxfordComma ? .on : .off
         styleMenu.addItem(oxford)
+        MenuChecks.apply(styleMenu)
     }
 
     @objc private func pickCasing(_ sender: NSMenuItem) {
@@ -1277,6 +1279,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         builtIn.state = config.preferBuiltInMic ? .on : .off
         builtIn.image = LineIcon.laptop.image
         menu.addItem(builtIn)
+        MenuChecks.apply(menu)
     }
 
     @objc private func togglePreferBuiltIn() {
@@ -1285,7 +1288,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
 
     @objc private func pickMicrophone(_ sender: NSMenuItem) {
         AudioDevices.selectedUID = sender.representedObject as? String
-        log("microphone: \(sender.title)")
+        log("microphone: \(MenuChecks.base(sender.title))")
     }
 
     private func requestPermissions() {
@@ -1339,7 +1342,7 @@ final class MenuStatusView: NSView {
     private let label = NSTextField(labelWithString: "")
 
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        super.init(frame: NSRect(x: 0, y: 0, width: 160, height: 24))
         autoresizingMask = [.width]
         name.font = .boldSystemFont(ofSize: 13)
         label.font = .systemFont(ofSize: 12)
@@ -1370,6 +1373,40 @@ final class MenuStatusView: NSView {
         label.stringValue = status.title
         dot.layer?.backgroundColor = status.color.cgColor
         setAccessibilityLabel("Hum, \(status.title)")
+    }
+}
+
+/// Checkmarks at the right end of each item, as the design has them,
+/// instead of in a column of their own on the left. `state` stays the
+/// truth; the column is hidden and the mark drawn into the title.
+enum MenuChecks {
+    static func mark(_ state: NSControl.StateValue) -> String? {
+        switch state {
+        case .on: "✓"
+        case .mixed: "–"
+        default: nil
+        }
+    }
+
+    static func apply(_ menu: NSMenu) {
+        menu.showsStateColumn = false
+        let font = NSFont.menuFont(ofSize: 0)
+        let items = menu.items.filter { !$0.isSeparatorItem && !$0.isSectionHeader && $0.view == nil && !$0.title.isEmpty }
+        // An attributed title also sets `title`: the mark is taken off first.
+        for item in items { item.title = base(item.title) }
+        guard items.contains(where: { mark($0.state) != nil }) else { return }
+        let widest = items.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        let style = NSMutableParagraphStyle()
+        style.tabStops = [NSTextTab(textAlignment: .right, location: ceil(widest) + 28)]
+        for item in items {
+            let text = item.title + (mark(item.state).map { "\t" + $0 } ?? "")
+            item.attributedTitle = NSAttributedString(string: text, attributes: [.font: font, .paragraphStyle: style])
+        }
+    }
+
+    /// A title without the mark `apply` added.
+    static func base(_ title: String) -> String {
+        title.components(separatedBy: "\t")[0]
     }
 }
 
