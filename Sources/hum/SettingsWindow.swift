@@ -366,6 +366,20 @@ struct AppearancePage: View {
                     Segments(selection: model.binding(\.pillCorners) { model.set("pillCorners", $0.rawValue) },
                              options: PillLook.Corners.allCases.map { ($0, $0.title) })
                 }
+                Picker(selection: Binding(get: { model.config.pillFont ?? "" },
+                                          set: { model.set("pillFont", $0.isEmpty ? nil : $0) })) {
+                    Text("System").tag("")
+                    Divider()
+                    ForEach(SettingsModel.fontFamilies, id: \.self) { Text($0).tag($0) }
+                } label: {
+                    Described("Font", "For the pill and the key hints. Any font in Font Book.")
+                }
+                LabeledContent("Size") {
+                    Stepper(value: Binding(get: { model.config.pillFontSize }, set: { model.set("pillFontSize", $0) }),
+                            in: 9...16, step: 0.5) {
+                        Text(String(format: "%g pt", model.config.pillFontSize)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
                 Toggle(isOn: model.toggle(\.pillTransparent, "pillTransparent")) {
                     Described("Transparency", "Lets what is behind the pill show through.")
                 }

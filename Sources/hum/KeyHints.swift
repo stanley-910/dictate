@@ -9,8 +9,11 @@ final class KeyHints {
 
     static let gap: CGFloat = 6
     static let height: CGFloat = 24
-    static let font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-    static let keyFont = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+    /// The pill's typeface, a touch smaller, as the hints were beside 11.5 pt words.
+    static var font: NSFont { PillStyle.font(size: PillStyle.typeface.size * 10.5 / 11.5, weight: .medium) }
+    /// Keycaps stay in the system font at that size: its ⌃ ⌥ ⌘ ⎋ and arrows
+    /// are the ones people know, where another family draws its own or none.
+    static var keyFont: NSFont { .systemFont(ofSize: PillStyle.typeface.size * 10.5 / 11.5, weight: .semibold) }
 
     /// The key that stops and transcribes, and Escape. Held to record: letting go stops.
     /// `pushToTalk`: the take began on `holdHotkey`, so letting go of that is what stops it.

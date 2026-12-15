@@ -24,7 +24,37 @@ enum PillStyle {
     /// The flat ⎋ badge shown after a first Escape.
     static let keycap = NSSize(width: 24, height: 18)
 
-    static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+    /// The pill's typeface, from Settings › Appearance: a family (nil: the
+    /// system's) and the label's size. Set from the config, on main.
+    struct Typeface: Equatable {
+        var family: String?
+        var size: CGFloat = 11.5
+        init(family: String? = nil, size: CGFloat = 11.5) { self.family = family; self.size = size }
+        init(_ config: Config) { self.init(family: config.pillFont, size: CGFloat(config.pillFontSize)) }
+    }
+    static var typeface = Typeface() {
+        didSet { if typeface != oldValue { fonts = [:] } }
+    }
+    private static var fonts: [String: NSFont] = [:]
+
+    static var labelFont: NSFont { font(size: typeface.size, weight: .medium) }
+
+    /// The typeface at `size` and `weight`, with digits all one width where the
+    /// font has them, so a running clock does not jiggle. A family that is not
+    /// installed, or not found, falls back to the system font.
+    static func font(size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        let key = "\(size) \(weight.rawValue)"
+        if let f = fonts[key] { return f }
+        var f = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+        if let family = typeface.family,
+           let named = NSFontManager.shared.font(withFamily: family, traits: [], weight: weight == .medium ? 6 : 8, size: size)
+                ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size) {
+            let even: [NSFontDescriptor.FeatureKey: Int] = [.typeIdentifier: kNumberSpacingType, .selectorIdentifier: kMonospacedNumbersSelector]
+            f = NSFont(descriptor: named.fontDescriptor.addingAttributes([.featureSettings: [even]]), size: size) ?? named
+        }
+        fonts[key] = f
+        return f
+    }
 
     /// The pill's width for a label `label` points wide (0: none): the resting
     /// width unless the label and a short run of bars need more, capped at `maxWidth`.

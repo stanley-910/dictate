@@ -86,6 +86,11 @@ struct Config: Codable {
     var pillTransparency: Double = 24
     /// Colours for the pill, each an sRGB hex; unset ones keep their default.
     var pillColors: PillLook.Colors = PillLook.Colors()
+    /// The font family for the pill's words and its key hints, as Font Book
+    /// names it; nil: the system font.
+    var pillFont: String?
+    /// The pill's text size in points, 9-16; the key hints follow it.
+    var pillFontSize: Double = 11.5
     /// Light or dark for the Settings window: system, light or dark.
     var appearance: Appearance = .system
     /// The app icon: paper (light), night (dark) or system (follows the appearance).
@@ -325,6 +330,8 @@ struct Config: Codable {
         pillTransparent = try c.decodeIfPresent(Bool.self, forKey: .pillTransparent) ?? d.pillTransparent
         pillTransparency = try c.decodeIfPresent(Double.self, forKey: .pillTransparency) ?? d.pillTransparency
         pillColors = (try? c.decodeIfPresent(PillLook.Colors.self, forKey: .pillColors)) ?? d.pillColors
+        pillFont = (try? c.decodeIfPresent(String.self, forKey: .pillFont)).flatMap { $0?.isEmpty == false ? $0 : nil }
+        pillFontSize = min(16, max(9, (try? c.decodeIfPresent(Double.self, forKey: .pillFontSize)) ?? nil ?? d.pillFontSize))
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? d.appearance
         appIcon = (try? c.decodeIfPresent(AppIconChoice.self, forKey: .appIcon)) ?? d.appIcon
         trailingSpace = try c.decodeIfPresent(Bool.self, forKey: .trailingSpace) ?? d.trailingSpace

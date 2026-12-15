@@ -161,6 +161,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         self.deliveryFlags = config.deliveryModifierFlags
         super.init()
         dictation.recorder.onLevel = levelHandler()
+        PillStyle.typeface = .init(config)
         indicator.look = PillLook(config)
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
         indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
@@ -366,6 +367,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         deliveryFlags = config.deliveryModifierFlags
         controlTapsOn = Self.controlTapsAllowed(config, hotkeys: hotkeys)
         dictation.recorder.onLevel = levelHandler()
+        PillStyle.typeface = .init(config)
         indicator.look = PillLook(config)
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
         settingsWindow.configChanged()

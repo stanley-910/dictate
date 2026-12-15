@@ -70,6 +70,12 @@ final class SettingsModel: ObservableObject {
     func reload() { config = SettingsModel.read(file) }
 
     /// Writes one key, then reads the file back so the window shows what took.
+    /// Every font family installed, Font Book's own included, by name;
+    /// the system's hidden ones (named from a dot) left out.
+    static let fontFamilies: [String] = NSFontManager.shared.availableFontFamilies
+        .filter { !$0.hasPrefix(".") }
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+
     func set(_ key: String, _ value: JSONValue) {
         do {
             try Setup.set(key, to: value, in: file)

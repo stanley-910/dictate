@@ -225,6 +225,37 @@ struct PillStyleTests {
 
 /// Halftone's grid moves a whole number of dots each frame: a grid that
 /// slips part of a dot shimmers and the scroll reads as slow.
+/// The pill's font: any installed family, the system's when unset or missing.
+@Suite(.serialized) @MainActor struct TypefaceTests {
+    @Test func picksTheFamilyAndFallsBack() {
+        defer { PillStyle.typeface = .init() }
+        PillStyle.typeface = .init(family: "Menlo", size: 13)
+        #expect(PillStyle.labelFont.familyName == "Menlo")
+        #expect(PillStyle.labelFont.pointSize == 13)
+        #expect(abs(KeyHints.font.pointSize - 13 * 10.5 / 11.5) < 0.01)
+        PillStyle.typeface = .init(family: "No Such Font Anywhere", size: 12)
+        #expect(PillStyle.labelFont.familyName == NSFont.systemFont(ofSize: 12).familyName)
+        PillStyle.typeface = .init()
+        #expect(PillStyle.labelFont.pointSize == 11.5)
+    }
+
+    /// A proportional family still gets digits of one width, so the clock holds still.
+    @Test func digitsKeepOneWidth() {
+        defer { PillStyle.typeface = .init() }
+        PillStyle.typeface = .init(family: "Helvetica Neue", size: 12)
+        let font = PillStyle.labelFont
+        func width(_ s: String) -> CGFloat { NSAttributedString(string: s, attributes: [.font: font]).size().width }
+        #expect(abs(width("1:11") - width("0:00")) < 0.01)
+    }
+
+    @Test func configClampsTheSize() throws {
+        let big = try JSONDecoder().decode(Config.self, from: #"{"pillFont": "Menlo", "pillFontSize": 40}"#.data(using: .utf8)!)
+        #expect(big.pillFont == "Menlo" && big.pillFontSize == 16)
+        let none = try JSONDecoder().decode(Config.self, from: #"{"pillFont": ""}"#.data(using: .utf8)!)
+        #expect(none.pillFont == nil && none.pillFontSize == 11.5)
+    }
+}
+
 /// Every style can be named in the config file by its lowercase name.
 @Suite struct WaveNameTests {
     @Test func configNamesEveryStyle() throws {
