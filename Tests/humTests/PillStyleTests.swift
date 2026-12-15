@@ -219,6 +219,15 @@ struct PillStyleTests {
     }
 }
 
+/// Halftone's grid moves a whole number of dots each frame: a grid that
+/// slips part of a dot shimmers and the scroll reads as slow.
+struct HalftoneGridTests {
+    @Test func scrollStepIsWholeDots() {
+        let dots = (PillStyle.barWidth + PillStyle.barGap) / WaveView.halftonePitch
+        #expect(abs(dots - dots.rounded()) < 1e-9)
+    }
+}
+
 /// With Reduce Motion a decode does not sweep; only its clock moves.
 struct PillMotionTests {
     /// With Reduce Motion the waveform holds still, but the decode's clock

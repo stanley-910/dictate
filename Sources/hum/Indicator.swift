@@ -1033,6 +1033,9 @@ final class WaveView: NSView {
     }
 
     /// A repeatable 0..<1 for column `a`, so texture scrolls with the levels instead of flickering.
+    /// Halftone's dot spacing: three to the scroll step, so the grid holds still.
+    static let halftonePitch = (PillStyle.barWidth + PillStyle.barGap) / 3
+
     static func noise(_ a: Int, _ salt: Int) -> CGFloat {
         var x = UInt64(bitPattern: Int64(a)) &* 0x9E37_79B9_7F4A_7C15 ^ UInt64(bitPattern: Int64(salt)) &* 0xBF58_476D_1CE4_E5B9
         x ^= x >> 31; x &*= 0x94D0_49BB_1331_11EB; x ^= x >> 29
@@ -1080,7 +1083,12 @@ final class WaveView: NSView {
         case .bars:
             return
         case .halftone:
-            let pitch: CGFloat = 1.75
+            // Three dots to a scroll step: the grid holds still while the wave
+            // moves through it whole dots at a time. A grid that slips part of
+            // a dot each frame shimmers and reads as slow.
+            let pitch = WaveView.halftonePitch
+            // Dots sized as they were at the old 1.75 pitch, scaled to this one.
+            let k = pitch / 1.75
             let rows = Int((half - 0.4) / pitch)
             guard let range = columns(pitch, inset: 0.9) else { return }
             for a in range {
@@ -1093,17 +1101,18 @@ final class WaveView: NSView {
                     let d = CGFloat(abs(j)) * pitch
                     var r: CGFloat
                     if d <= reachBase {
-                        r = 0.82 * pow(1 - d / (reachBase + 1), 0.55)
+                        r = 0.82 * k * pow(1 - d / (reachBase + 1), 0.55)
                     } else if d <= reach, WaveView.noise(a * 31 + j, 3) < 0.85 {
-                        r = 0.42 * (1 - (d - reachBase) / (reach - reachBase + 0.01)) + 0.12
-                    } else if WaveView.noise(a * 31 + j, 4) < 0.03 * (0.3 + e) {
-                        r = 0.2
+                        r = (0.42 * (1 - (d - reachBase) / (reach - reachBase + 0.01)) + 0.12) * k
+                    } else if WaveView.noise(a * 31 + j, 4) < 0.03 * k * k * (0.3 + e) {
+                        // Stray specks, as rare per area as they were with fewer dots.
+                        r = 0.2 * k
                     } else { continue }
-                    if r < 0.14 { continue }
-                    r = min(r, 0.82)
+                    if r < 0.14 * k { continue }
+                    r = min(r, 0.82 * k)
                     let dot = CGRect(x: x - r, y: mid + CGFloat(j) * pitch - r, width: r * 2, height: r * 2)
                     // A speck a pixel or so across looks the same square, and fills far faster.
-                    if r < 0.32 { batch.rect(dot, mint: mint, alpha: alpha) } else { batch.oval(dot, mint: mint, alpha: alpha) }
+                    if r < 0.32 * k { batch.rect(dot, mint: mint, alpha: alpha) } else { batch.oval(dot, mint: mint, alpha: alpha) }
                 }
             }
             batch.draw(cg)
