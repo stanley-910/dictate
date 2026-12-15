@@ -737,12 +737,20 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         case .idle:
             if reloadPending { reloadIfChanged() }
             setIdleIcon()
+            // A second look at idle (a send's own step ends on one) keeps a
+            // green still holding rather than cutting it short.
+            let holding = hideWork.map { !$0.isCancelled } ?? false
+            guard let note = lastOutcome else {
+                if Indicator.hidesAtIdle(outcome: nil, holding: holding) { indicator.hide() }
+                return
+            }
             hideWork?.cancel()
-            guard let note = lastOutcome else { return indicator.hide() }
             lastOutcome = nil
             indicator.mode = note
             let work = DispatchWorkItem { [weak self] in
-                guard let self, self.state == .idle else { return }
+                guard let self else { return }
+                self.hideWork = nil
+                guard self.state == .idle else { return }
                 self.indicator.hide()
             }
             hideWork = work

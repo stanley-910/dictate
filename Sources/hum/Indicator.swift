@@ -189,9 +189,12 @@ final class Indicator {
         DispatchQueue.main.async { [weak self] in self?.reschedule() }
     }
 
-    /// How long the green after a paste or send stays before the pill fades:
-    /// long enough to read the decode time it holds.
-    static let pastedHold: TimeInterval = PillClock.fillIn + 1.3
+    /// How long the green after a paste or send stays before the pill fades.
+    static let pastedHold: TimeInterval = PillClock.fillIn + 0.5
+
+    /// Whether going idle with no new outcome hides the pill now: not while
+    /// the last one's green is still holding (`holding`).
+    static func hidesAtIdle(outcome: Mode?, holding: Bool) -> Bool { outcome == nil && !holding }
 
     func hide() {
         endRewind(apply: false)

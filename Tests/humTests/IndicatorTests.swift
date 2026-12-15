@@ -117,15 +117,18 @@ struct InputNoteTests {
     }
 
     /// A paste fills the dimmed wave with the send's green from the left,
-    /// holds it at full strength long enough to read the time, then the pill fades.
+    /// holds it at full strength for half a second, then the pill fades.
     @Test func pastedHoldsABeatOfGreen() {
         #expect(PillStyle.tone(.pasted).light == PillStyle.tone(.sendArmed).light)
         #expect(PillClock.label(.pasted, elapsed: 0.42, remaining: nil, note: nil) == "0.42s")
         #expect(PillClock.spoken(.pasted, elapsed: 0, remaining: nil, note: nil) == "Pasted")
-        // Green fills in from the left over a beat, then holds still for 1.3 s.
+        // Green fills in from the left over a beat, then holds still for half a second.
         #expect(PillClock.tick(.pasted, elapsed: 0, moving: false, remaining: nil) == .frames)
         #expect(PillClock.tick(.pasted, elapsed: 0.3, moving: false, remaining: nil) == .idle)
-        #expect(Indicator.pastedHold == PillClock.fillIn + 1.3)
+        #expect(Indicator.pastedHold == PillClock.fillIn + 0.5)
+        // A second idle while the green holds leaves it be; with nothing holding, the pill goes.
+        #expect(!Indicator.hidesAtIdle(outcome: nil, holding: true))
+        #expect(Indicator.hidesAtIdle(outcome: nil, holding: false))
         #expect(PillClock.landed(0, elapsed: 0) == 0)
         #expect(PillClock.landed(0.2, elapsed: PillClock.fillIn / 2) > PillClock.landed(0.8, elapsed: PillClock.fillIn / 2))
         #expect((0...1).allSatisfy { PillClock.landed(CGFloat($0), elapsed: PillClock.fillIn) == 1 })
