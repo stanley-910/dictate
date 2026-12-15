@@ -36,6 +36,18 @@ struct SeamTests {
         Case(left: "Then we call the.", right: "API twice.",
              probe: "then we call the api twice",
              mended: ("Then we call the", "API twice.")),
+        // No stop at the end of the left piece: a word it lost still comes back,
+        Case(left: "You can just answer", right: "In one go.",
+             probe: "you can just answer it in one go",
+             mended: ("You can just answer it", "in one go.")),
+        // and a capital the right piece started with comes down,
+        Case(left: "and then the", right: "Duplicate goes away.",
+             probe: "and then the duplicate goes away",
+             mended: ("and then the", "duplicate goes away.")),
+        // after its own comma too.
+        Case(left: "We tried it,", right: "But it failed.",
+             probe: "we tried it but it failed",
+             mended: ("We tried it,", "but it failed.")),
     ]
 
     /// The probe ends a sentence there, or cannot be lined up: left alone.

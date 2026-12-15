@@ -17,21 +17,27 @@ enum Seam {
     /// go back in, and `right`'s first word is lowercased unless it is "I"
     /// or the probe capitalizes it too. Unchanged when the probe ends a
     /// sentence there, or cannot be lined up with both sides for sure.
+    /// A left piece that ends with no stop (a comma, or nothing) gets the
+    /// same: its lost words back and `right`'s capital taken down.
     static func mend(_ left: String, _ right: String, probe: String) -> (String, String) {
         let l = words(left), r = words(right), p = words(probe)
-        guard let lastLeft = l.last, let firstRight = r.first,
-              lastLeft.text.hasSuffix("."), !lastLeft.text.hasSuffix("..."),
+        guard let lastLeft = l.last, let firstRight = r.first else { return (left, right) }
+        let stop = lastLeft.text.hasSuffix(".") && !lastLeft.text.hasSuffix("...")
+        // Without a stop, only a comma or the like may end it: a question stays one.
+        let own = trailing(lastLeft.text)
+        guard stop || own.allSatisfy({ ",;:".contains($0) }),
               let (at, dropped) = align(l, r, in: p) else { return (left, right) }
         // `at` is the probe's copy of left's last word; the cut follows it or the dropped words.
         let through = p[at...(at + dropped)]
         guard !through.contains(where: { endsSentence($0.text) }) else { return (left, right) }
 
         let carried = trailing(p[at + dropped].text).filter { ",;:".contains($0) }
-        var head = String(left.dropLast())
+        var head = String(left.dropLast(stop ? 1 : own.count))
         if dropped > 0 {
             head += " " + p[(at + 1)...(at + dropped)].map { stripped($0.text) }.joined(separator: " ")
         }
-        head += carried
+        // The piece's own comma stays unless the probe put the words after it.
+        head += stop || (dropped > 0 && !carried.isEmpty) ? carried : own.isEmpty ? carried : own
 
         var tail = right
         if !keepsCapital(firstRight, probe: p[at + dropped + 1].text),
