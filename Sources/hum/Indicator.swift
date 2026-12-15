@@ -189,8 +189,9 @@ final class Indicator {
         DispatchQueue.main.async { [weak self] in self?.reschedule() }
     }
 
-    /// How long the green after a paste or send stays before the pill fades.
-    static let pastedHold: TimeInterval = PillClock.fillIn + 0.5
+    /// How long the green after a paste or send stays before the pill fades:
+    /// long enough to read the decode time it holds.
+    static let pastedHold: TimeInterval = PillClock.fillIn + 1.3
 
     func hide() {
         endRewind(apply: false)
