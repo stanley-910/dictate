@@ -29,11 +29,20 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     /// The config file changed: show it, and follow a new theme or icon.
     func configChanged() {
-        guard window != nil else { return }
+        guard window != nil else { return syncBundleIcon() }
         model.reload()
         applyAppearance()
-        if isOpen { applyIcon() }
+        applyIcon()
     }
+
+    /// From launch: the icon follows the theme while Settings is closed too.
+    func watchIcon() {
+        syncBundleIcon()
+        launchAppearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.applyIcon() }
+        }
+    }
+    private var launchAppearanceObservation: NSKeyValueObservation?
 
     private func build() {
         let host = NSHostingController(rootView: SettingsView(model: model))
@@ -54,13 +63,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         // A theme or icon picked here applies at once, not at the daemon's next reload.
         configObservation = model.$config.receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.applyAppearance()
-            if self?.isOpen == true { self?.applyIcon() }
-        }
-        appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
-            DispatchQueue.main.async { if self?.isOpen == true { self?.applyIcon() } }
+            self?.applyIcon()
         }
     }
-    private var appearanceObservation: NSKeyValueObservation?
     private var configObservation: AnyCancellable?
 
     private func applyAppearance() {
@@ -73,14 +78,46 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     /// The Dock icon: paper or night, or whichever matches the window's look.
     private func applyIcon() {
-        let night: Bool = switch model.config.appIcon {
-        case .paper: false
-        case .night: true
-        case .system:
-            (window?.effectiveAppearance ?? NSApp.effectiveAppearance).bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        if isOpen {
+            let name = night ? "AppIconNight" : "AppIcon"
+            NSApp.applicationIconImage = Bundle.main.image(forResource: name) ?? NSApp.applicationIconImage
         }
-        let name = night ? "AppIconNight" : "AppIcon"
-        NSApp.applicationIconImage = Bundle.main.image(forResource: name) ?? NSApp.applicationIconImage
+        syncBundleIcon()
+    }
+
+    /// Night or paper, from App icon and, for System, the look Settings would have.
+    private var night: Bool {
+        SettingsWindow.wantsNight(icon: model.config.appIcon, appearance: model.config.appearance,
+                                  systemDark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+    }
+
+    static func wantsNight(icon: Config.AppIconChoice, appearance: Config.Appearance, systemDark: Bool) -> Bool {
+        switch icon {
+        case .paper: return false
+        case .night: return true
+        case .system:
+            switch appearance {
+            case .light: return false
+            case .dark: return true
+            case .system: return systemDark
+            }
+        }
+    }
+
+    /// With Settings closed Hum has no Dock icon of its own: a Dock tile kept
+    /// for it, Finder and Launchpad show the app file's icon, which is paper.
+    /// So night goes on the file as a custom icon, and comes off for paper.
+    private func syncBundleIcon() {
+        let app = Bundle.main.bundlePath
+        guard app.hasSuffix(".app") else { return }
+        let custom = FileManager.default.fileExists(atPath: app + "/Icon\r")
+        let night = self.night
+        guard night != custom else { return }
+        let image = night ? Bundle.main.image(forResource: "AppIconNight") : nil
+        if NSWorkspace.shared.setIcon(image, forFile: app, options: []) {
+            NSWorkspace.shared.noteFileSystemChanged(app)
+            log("app icon set to \(night ? "night" : "paper")")
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

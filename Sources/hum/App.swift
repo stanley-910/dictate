@@ -194,6 +194,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        settingsWindow.watchIcon()
         for page in [nil] + SettingsModel.Page.allCases.map(Optional.some) {
             DistributedNotificationCenter.default().addObserver(forName: Self.showSettings(page?.rawValue), object: nil, queue: .main) { [weak self] _ in
                 self?.settingsWindow.show(page)

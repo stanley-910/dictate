@@ -132,4 +132,14 @@ struct SettingsModelTests {
         c.mode = .hold
         #expect(ShortcutsPage.sharedHold(c, hold: "0") == "Start Hum already talks while you hold it.")
     }
+
+    /// The app file's icon follows App icon, and for System the look Settings would have.
+    @Test func appIconFollowsTheTheme() {
+        #expect(!SettingsWindow.wantsNight(icon: .paper, appearance: .dark, systemDark: true))
+        #expect(SettingsWindow.wantsNight(icon: .night, appearance: .light, systemDark: false))
+        #expect(SettingsWindow.wantsNight(icon: .system, appearance: .system, systemDark: true))
+        #expect(!SettingsWindow.wantsNight(icon: .system, appearance: .system, systemDark: false))
+        #expect(SettingsWindow.wantsNight(icon: .system, appearance: .dark, systemDark: false))
+        #expect(!SettingsWindow.wantsNight(icon: .system, appearance: .light, systemDark: true))
+    }
 }
