@@ -109,6 +109,21 @@ struct AudioTests {
         #expect(Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate).split(pcm).count == 1)
     }
 
+    /// A voice only about four times the room's noise, as on a laptop mic,
+    /// still has its pauses found.
+    @Test func eagerCutFindsPausesOnANoisyMic() {
+        var g = Seeded(5)
+        let room = { (s: Double) in (0..<Int(s * Double(Self.rate))).map { _ in Float.random(in: -0.006...0.006, using: &g) } }
+        let voice = { (s: Double) in Self.tone(s, amplitude: 0.02).map { $0 + Float.random(in: -0.006...0.006, using: &g) } }
+        var pcm: [Float] = []
+        for _ in 0..<5 { pcm += voice(1.4) + room(0.25) }  // 8.25 s, gaps too short to cut at
+        pcm += voice(1.5) + room(0.5) + voice(6)
+        let pieces = Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate, eagerSeconds: 8).split(pcm)
+        #expect(pieces.count == 2)
+        let cut = Double(pieces[0].count) / Double(Self.rate)
+        #expect(abs(cut - 9.9) < 0.05)
+    }
+
     /// A pause too near the end makes no cut: the stop would leave two
     /// pieces and a probe to decode. Arriving, it waits until it can tell.
     @Test func eagerCutWaitsForAudioAfterIt() {

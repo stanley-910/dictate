@@ -28,8 +28,11 @@ struct Chunker {
     /// How much quiet counts as a pause for an early cut: longer than the
     /// gaps inside and between words.
     static let eagerPause = 0.3
-    /// And at most this fraction of the loud frames' level (-20 dB).
-    static let eagerQuiet: Float = 0.1
+    /// And at most this fraction of the loud frames' level (-6 dB), only so
+    /// a start with hardly a quiet frame, whose room estimate is the voice
+    /// itself, cannot call speech a pause. Lower would miss real pauses on a
+    /// mic whose voice is only a few times the room's noise.
+    static let eagerQuiet: Float = 0.5
     /// An early cut is made only once this much recording follows it: a stop
     /// just after a pause would otherwise leave two pieces and the seam's
     /// probe to decode after it, one after another. With this much past the
