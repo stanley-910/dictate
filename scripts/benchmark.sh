@@ -7,7 +7,7 @@
 #
 # Synthesizes fixed speech with `say` (a short note, a list, and a long
 # passage that crosses chunk cuts and seam probes), then runs each through
-# `dictate transcribe` (whole file) and `dictate transcribe --live` (played
+# `hum transcribe` (whole file) and `hum transcribe --live` (played
 # in at real time, cut and decoded as a recording is). Text must match the
 # baseline byte for byte; the times are wall clock per run.
 #
@@ -19,12 +19,12 @@
 # --daemon-log summarizes. Nothing here reads or prints transcripts of your
 # own recordings.
 #
-# DICTATE_BIN picks the binary (default .build/release/dictate);
-# DICTATE_BENCH_DIR the work folder (default .build/bench, git-ignored).
+# HUM_BIN picks the binary (default .build/release/hum);
+# HUM_BENCH_DIR the work folder (default .build/bench, git-ignored).
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="${DICTATE_BIN:-$ROOT/.build/release/dictate}"
-DIR="${DICTATE_BENCH_DIR:-$ROOT/.build/bench}"
+BIN="${HUM_BIN:-$ROOT/.build/release/hum}"
+DIR="${HUM_BENCH_DIR:-$ROOT/.build/bench}"
 SAVE=0
 DAEMON=0
 for arg in "$@"; do
@@ -81,7 +81,7 @@ echo "decode times (from each run's log):"
 grep -h "transcribed .* in [0-9]* ms" "$DIR"/out/*.log | sed 's/^[^ ]* /  /' || true
 
 if [ "$DAEMON" = 1 ]; then
-  LOG="${XDG_STATE_HOME:-$HOME/.local/state}/dictate/dictate.log"
+  LOG="${XDG_STATE_HOME:-$HOME/.local/state}/hum/hum.log"
   echo "daemon: stop key to paste key, ms (last 50 dictations)"
   grep -o 'stop key to paste, ms: .*' "$LOG" | tail -50 | grep -o 'paste +[0-9]*' | grep -o '[0-9]*' | sort -n \
     | awk '{a[NR]=$1} END {if (NR) printf "  n %d  median %d  p90 %d  max %d\n", NR, a[int((NR+1)/2)], a[int(NR*0.9+0.5)], a[NR]; else print "  none yet"}'

@@ -1,0 +1,643 @@
+import Foundation
+import TranscribeCpp
+
+/// Owns the model. Loads lazily on first use and drops it after an idle period
+/// so the process sits at a few MB when you are not dictating.
+///
+/// A recording in progress and every queued or running decode hold the model
+/// (`hold` / `release`, `ModelLifecycle`); only once nothing does is the idle
+/// unload scheduled. Loads and unloads happen only on `queue`.
+final class Transcriber {
+    private let lock = NSLock()
+    // Guarded by `lock`: set from main, read on `queue`.
+    private var _config: Config
+    private var lifecycle = ModelLifecycle()
+    private var loadedFlag = false
+    // Touched only on `queue`.
+    private var model: Model?
+    private var session: Session?
+    private var loadedPath: String?
+    /// The `model` setting `loadedPath` came from. While it is the same, the
+    /// loaded model stays, even when what it resolves to changes (the default
+    /// falling back to the previous model until Transcribe 2 is downloaded),
+    /// so a model never changes between the pieces of one recording.
+    private var loadedFor: String?
+    /// Whether the loaded model takes `transcriptStyle`. On `queue` only.
+    private var takesStyle = false
+    fileprivate let queue = DispatchQueue(label: "hum.transcriber")
+    private var pressure: DispatchSourceMemoryPressure?
+
+    init(config: Config) {
+        _config = config
+        Transcribe.setLogHandler { level, message in
+            if level == .error || level == .warn { log("ggml: \(message)") }
+        }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
+        source.setEventHandler { [weak self] in self?.memoryPressure() }
+        source.resume()
+        pressure = source
+    }
+
+    deinit { pressure?.cancel() }
+
+    /// Read at each use. A new `model` drops the loaded model on `queue`,
+    /// after the work already queued, so the next load uses the new path.
+    var config: Config {
+        get { lock.lock(); defer { lock.unlock() }; return _config }
+        set {
+            lock.lock()
+            let moved = newValue.model != _config.model
+            _config = newValue
+            lock.unlock()
+            if moved { queue.async { self.unloadIfStale() } }
+        }
+    }
+
+    /// Whether the model is resident now. Any thread.
+    var isLoaded: Bool { lock.lock(); defer { lock.unlock() }; return loadedFlag }
+
+    /// Loads on `queue` only. Safe to call repeatedly; a model from an old
+    /// path is dropped first.
+    fileprivate func load() throws {
+        let config = self.config
+        if model != nil, loadedFor == config.model { return }
+        let path = config.modelURL.path
+        unload()
+        guard FileManager.default.fileExists(atPath: path) else {
+            throw HumError.modelMissing(path)
+        }
+        let t0 = Date()
+        let m = try Model(path: path, options: ModelOptions(backend: .auto))
+        let s = try m.session()
+        model = m
+        session = s
+        loadedPath = path
+        loadedFor = config.model
+        if path != (config.model as NSString).expandingTildeInPath {
+            log("model: \(config.model) is not downloaded, so the previous default is used; run hum setup to get it")
+        }
+        takesStyle = m.supports(.transcriptStyle)
+        if config.transcriptStyle != .default, !takesStyle {
+            log("transcriptStyle \(config.transcriptStyle.rawValue) is ignored: \(m.arch) has no transcript styles")
+        }
+        lock.lock(); loadedFlag = true; lock.unlock()
+        log("model loaded in \(Int(Date().timeIntervalSince(t0) * 1000)) ms on \(m.backend) (\((try? m.device.name) ?? "?"))")
+    }
+
+    /// Kick off a load in the background so the first stop is fast. Loaded
+    /// with nothing holding it, it goes after the idle period.
+    func preload() {
+        queue.async {
+            do { try self.load() } catch { log("preload failed: \(error)") }
+            self.apply { $0.loaded() }
+        }
+    }
+
+    /// On `queue` only.
+    private func unload() {
+        guard model != nil else { return }
+        session = nil
+        model = nil
+        loadedPath = nil
+        loadedFor = nil
+        takesStyle = false
+        lock.lock(); loadedFlag = false; lock.unlock()
+        log("model unloaded")
+    }
+
+    private func unloadIfStale() {
+        if model != nil, loadedFor != config.model { unload() }
+    }
+
+    /// Waits for the work queued so far, then drops the model, held or not.
+    /// For quitting.
+    func unloadSync() {
+        queue.sync { self.unload() }
+    }
+
+    /// Keeps the model from an idle unload until the matching `release`. Any thread.
+    func hold() { apply { $0.hold() } }
+
+    /// Ends a `hold`; the last one schedules the idle unload. Any thread.
+    func release() { apply { $0.release() } }
+
+    /// On `queue`: memory is short, so an idle model goes now.
+    private func memoryPressure() {
+        lock.lock(); let idle = lifecycle.pressure(); lock.unlock()
+        guard idle, model != nil else { return }
+        log("memory pressure; unloading the idle model")
+        unload()
+    }
+
+    /// Runs a lifecycle step under the lock and carries out what it asks.
+    private func apply(_ step: (inout ModelLifecycle) -> ModelLifecycle.Action) {
+        lock.lock()
+        lifecycle.unloadAfter = _config.unloadAfterSeconds
+        let action = step(&lifecycle)
+        lock.unlock()
+        guard case .schedule(let generation, let after) = action else { return }
+        queue.asyncAfter(deadline: .now() + after) {
+            self.lock.lock(); let fire = self.lifecycle.fire(generation); self.lock.unlock()
+            if fire { self.unload() }
+        }
+    }
+
+    /// pcm: mono float32 at 16 kHz. Holds the model until `completion` returns.
+    func transcribe(_ pcm: [Float], completion: @escaping (Result<String, Error>) -> Void) {
+        hold()
+        queue.async {
+            defer { self.release() }
+            let t0 = Date()
+            // Cohere Transcribe 1 decodes a whole clip in one pass and falls
+            // apart past roughly half a minute (skips ahead, then loops the
+            // last sentence). Transcribe 2 splits long audio itself (past
+            // 35 s), but cutting here at quiet points is what lets pieces
+            // decode while you talk and the seams be checked, for every model.
+            let chunker = Chunker(config: self.config)
+            var pieces = Pieces(chunker: chunker)
+            let chunks = chunker.split(pcm)
+            var at = 0
+            for (i, chunk) in chunks.enumerated() {
+                pieces.take(chunk, at: at, cut: i < chunks.count - 1, with: self)
+                at += chunk.count
+            }
+            pieces.probe(LiveAudio(pcm).read, done: true, with: self)
+            let ms = Int(Date().timeIntervalSince(t0) * 1000)
+            log("transcribed \(seconds(pcm.count)) s of audio (\(seconds(pieces.fed)) s after pauses) in \(ms) ms (\(pieces.summary))")
+            completion(pieces.result)
+        }
+    }
+
+    /// Starts transcribing a recording while it is still being made from
+    /// `audio`, read a bounded range at a time. `progress` gets the text so
+    /// far after each piece, on the transcriber's queue.
+    func begin(_ audio: LiveAudio, progress: @escaping (String) -> Void = { _ in }) -> LiveTranscript {
+        LiveTranscript(transcriber: self, chunker: Chunker(config: config), audio: audio, progress: progress)
+    }
+
+    /// Audio as the model gets it, pauses already shortened. On `queue` only.
+    fileprivate func decode(_ audio: [Float], halvings: Int = 2) throws -> String {
+        try load()
+        guard let session else { throw HumError.notLoaded }
+        var options = RunOptions()
+        options.language = config.language
+        // Only the text is used; Transcribe 2 would otherwise align every word.
+        options.timestamps = .none
+        if takesStyle { options.transcriptStyle = config.transcriptStyle.option }
+        return try run(audio, session: session, options: options, halvings: halvings)
+    }
+
+    /// Now and then the model gets stuck repeating a phrase until it hits its
+    /// token cap ("the people who are talking about the people who are ...").
+    /// Shorter audio usually decodes cleanly, so such a piece is decoded again
+    /// as two halves cut at a quiet point, up to `halvings` deep; past that,
+    /// its text is kept up to where the repeating starts.
+    private func run(_ audio: [Float], session: Session, options: RunOptions, halvings: Int) throws -> String {
+        do {
+            return try session.run(audio, options: options).text.trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            guard let partial = Loop.partial(error) else { throw error }
+            let rate = Int(Recorder.targetRate)
+            guard halvings > 0, audio.count >= 2 * rate else {
+                log("piece of \(seconds(audio.count)) s looped; keeping its text up to the loop")
+                return Loop.cut(partial).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            log("piece of \(seconds(audio.count)) s looped; decoding it in two halves")
+            let mid = Chunker.middleCut(audio, rate: rate)
+            let halves = try [Array(audio[..<mid]), Array(audio[mid...])].map {
+                try run($0, session: session, options: options, halvings: halvings - 1)
+            }
+            return halves.filter { !$0.isEmpty }.joined(separator: " ")
+        }
+    }
+}
+
+/// When the idle model may go. Everything that needs the model (a recording
+/// in progress, each queued or running decode) holds it; when the last hold
+/// ends, an unload is scheduled `unloadAfter` seconds out (0 = never) under a
+/// new generation. A fire from an older generation, or while anything holds
+/// the model, does nothing.
+struct ModelLifecycle: Equatable {
+    enum Action: Equatable {
+        case none
+        /// Call `fire(generation)` after `after` seconds.
+        case schedule(generation: Int, after: Double)
+    }
+
+    var unloadAfter: Double = 0
+    private(set) var holds = 0
+    private(set) var generation = 0
+
+    mutating func hold() -> Action {
+        holds += 1
+        generation += 1
+        return .none
+    }
+
+    mutating func release() -> Action {
+        holds = max(0, holds - 1)
+        return idle()
+    }
+
+    /// The model just loaded: idle unless something holds it.
+    mutating func loaded() -> Action { idle() }
+
+    /// Whether a scheduled unload goes ahead.
+    func fire(_ generation: Int) -> Bool {
+        generation == self.generation && holds == 0
+    }
+
+    /// Memory is short: unload now only when nothing holds the model.
+    func pressure() -> Bool { holds == 0 }
+
+    private mutating func idle() -> Action {
+        guard holds == 0 else { return .none }
+        generation += 1
+        return unloadAfter > 0 ? .schedule(generation: generation, after: unloadAfter) : .none
+    }
+}
+
+extension Chunker {
+    /// The audio a seam probe decodes across the cut at `end`, or nil until
+    /// enough of it has arrived (`probeReach`). Reads at most `probeLimit`
+    /// each side, and the side before only once the side after is in.
+    func probeClip(at end: Int, threshold: Float, _ audio: (Range<Int>) -> [Float], done: Bool) -> [Float]? {
+        let limit = Int(Self.probeLimit * Double(rate))
+        let after = audio(end..<(end + limit))
+        guard let ahead = probeReach(after, threshold: threshold, complete: done) else { return nil }
+        let before = audio(max(0, end - limit)..<end)
+        // Never nil: the side before is complete.
+        let back = probeReach(before.reversed(), threshold: threshold, complete: true) ?? before.count
+        return Array(before.suffix(back) + after.prefix(ahead))
+    }
+}
+
+/// Audio that may still be arriving: how many samples there are so far and a
+/// bounded, clamped read of a range of them. `cuts` counts the times the
+/// recording was cut back (`Recorder.remove`), so a reader knows what it
+/// already copied may have moved.
+struct LiveAudio {
+    var count: () -> Int
+    var read: (Range<Int>) -> [Float]
+    var cuts: () -> Int = { 0 }
+
+    /// A finished clip.
+    init(_ pcm: [Float]) {
+        count = { pcm.count }
+        read = { Array(pcm[$0.clamped(to: 0..<pcm.count)]) }
+    }
+
+    init(count: @escaping () -> Int, read: @escaping (Range<Int>) -> [Float], cuts: @escaping () -> Int = { 0 }) {
+        self.count = count
+        self.read = read
+        self.cuts = cuts
+    }
+}
+
+/// The decoded pieces of one recording. A piece that fails is logged and
+/// marked "[…]" in the text instead of failing the whole recording, so one
+/// bad stretch never costs everything around it. On the transcriber's queue.
+private struct Pieces {
+    static let gap = "[…]"
+    let chunker: Chunker
+    private var parts: [Part] = []
+    /// Samples fed to the model, after pauses were shortened.
+    var fed: Int { parts.reduce(0) { $0 + $1.fed } }
+    private var skipped = 0
+    private var lastError: Error?
+    private var probes = 0
+    private var probeTime: TimeInterval = 0
+
+    private struct Part {
+        /// Empty when it had no speech, `gap` when it failed.
+        var text: String
+        /// Where it ends in the recording.
+        let end: Int
+        /// Its room level, which the probe of the cut at its end uses too.
+        let threshold: Float
+        /// Whether another piece follows, and so a seam to probe.
+        let cut: Bool
+        /// Samples the model was fed for it.
+        var fed = 0
+        var probed = false
+        /// What a decode across the cut heard.
+        var probe: String?
+
+        var spoken: Bool { !text.isEmpty && text != Pieces.gap }
+    }
+
+    init(chunker: Chunker) { self.chunker = chunker }
+
+    var count: Int { parts.count }
+
+    /// Decodes `chunk`, which starts `at` samples into the recording.
+    mutating func take(_ chunk: [Float], at start: Int, cut: Bool, with transcriber: Transcriber) {
+        let threshold = chunker.threshold(chunk[...])
+        var part = Part(text: "", end: start + chunk.count, threshold: threshold, cut: cut)
+        defer { parts.append(part) }
+        if Silence.speechSeconds(chunk, rate: chunker.rate) < Silence.minSpeechSeconds {
+            log("piece \(count + 1) of \(seconds(chunk.count)) s has no speech; skipped")
+            return
+        }
+        do {
+            let audio = Silence.squeeze(chunk, maxPause: chunker.maxPause, rate: chunker.rate, threshold: threshold)
+            part.text = try transcriber.decode(audio)
+            part.fed = audio.count
+        } catch {
+            log("piece \(count + 1) of \(seconds(chunk.count)) s failed: \(error)")
+            skipped += 1
+            lastError = error
+            part.text = Self.gap
+        }
+    }
+
+    /// Decodes a short stretch across each cut whose audio is in, so the
+    /// seam's punctuation comes from a decode that heard both sides (`Seam`).
+    /// `audio(range)` is the recording in that range, as far as it goes;
+    /// `done` when the recording is over.
+    mutating func probe(_ audio: (Range<Int>) -> [Float], done: Bool, with transcriber: Transcriber) {
+        for i in parts.indices where parts[i].cut && !parts[i].probed {
+            let part = parts[i]
+            guard part.spoken else { parts[i].probed = true; continue }
+            guard let clip = chunker.probeClip(at: part.end, threshold: part.threshold, audio, done: done) else { continue }
+            parts[i].probed = true
+            guard Silence.speechSeconds(clip, rate: chunker.rate) >= Silence.minSpeechSeconds else { continue }
+            let t0 = Date()
+            do {
+                let squeezed = Silence.squeeze(clip, maxPause: chunker.maxPause, rate: chunker.rate, threshold: part.threshold)
+                parts[i].probe = try transcriber.decode(squeezed, halvings: 0)
+            } catch {
+                log("seam probe after piece \(i + 1) failed: \(error)")
+            }
+            probes += 1
+            probeTime += Date().timeIntervalSince(t0)
+        }
+    }
+
+    /// Each piece with speech: where it sits in the recording and what the
+    /// model heard, its seams not yet mended.
+    var spans: [(range: Range<Int>, text: String)] {
+        var start = 0
+        return parts.compactMap { part in
+            defer { start = part.end }
+            return part.spoken ? (start..<part.end, part.text) : nil
+        }
+    }
+
+    /// Forgets the pieces a cut at `cut` takes back (`Rewind.kept`) and
+    /// returns where decoding picks up. The last kept piece's seam is probed
+    /// again: its probe heard audio that is gone.
+    mutating func rewind(to cut: Int) -> Int {
+        parts.removeSubrange(Rewind.kept(parts.map(\.end), cut: cut)...)
+        if let last = parts.indices.last {
+            parts[last].probed = false
+            parts[last].probe = nil
+        }
+        skipped = parts.filter { $0.text == Self.gap }.count
+        return parts.last?.end ?? 0
+    }
+
+    /// The text; a failure only when no piece decoded (a missing model, say).
+    var result: Result<String, Error> {
+        if let lastError, skipped == count { return .failure(lastError) }
+        return .success(text)
+    }
+
+    var text: String { stitched.text }
+
+    /// The pieces joined, each seam mended by its probe; also how many were.
+    private var stitched: (text: String, joined: Int) {
+        var texts = parts.map(\.text)
+        var joined = 0
+        for i in parts.indices.dropLast() where parts[i].spoken && parts[i + 1].spoken {
+            guard let probe = parts[i].probe else { continue }
+            let (left, right) = Seam.mend(texts[i], texts[i + 1], probe: probe)
+            if left != texts[i] || right != texts[i + 1] { joined += 1 }
+            (texts[i], texts[i + 1]) = (left, right)
+        }
+        return (texts.filter { !$0.isEmpty }.joined(separator: " "), joined)
+    }
+
+    var summary: String {
+        "\(count) chunk\(count == 1 ? "" : "s")" + (skipped > 0 ? ", \(skipped) failed" : "")
+            + (probes > 0 ? ", \(probes) seam\(probes == 1 ? "" : "s") probed in \(Int(probeTime * 1000)) ms, \(stitched.joined) joined" : "")
+    }
+}
+
+/// Text the model produced before it started repeating itself.
+enum Loop {
+    /// The longest phrase checked for repeats, in words.
+    static let maxPhrase = 20
+    /// A loop runs on for hundreds of tokens; real speech repeats a short
+    /// phrase a few times at most ("no no no"). So the copies must span at
+    /// least this many words, and there must be three or more of them.
+    static let minSpan = 24
+
+    /// The text decoded before a run stopped short: at its token cap
+    /// (`outputTruncated`), or because transcribe.cpp saw the output start
+    /// repeating and stopped early, the repeats already dropped
+    /// (`outputRepetition`). Nil for any other error.
+    static func partial(_ error: Error) -> String? {
+        guard let error = error as? TranscribeError, error.isTruncated else { return nil }
+        return error.partial?.text ?? ""
+    }
+
+    /// `text` up to the end of the first copy of the first phrase repeated
+    /// back to back across `minSpan` words; unchanged when there is none.
+    static func cut(_ text: String) -> String {
+        let words = text.split(separator: " ")
+        let keys = words.map { $0.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "'" } }
+        for start in keys.indices {
+            for length in 1...maxPhrase {
+                let copies = max(3, (minSpan + length - 1) / length)
+                guard start + copies * length <= keys.count else { break }
+                let phrase = keys[start..<(start + length)]
+                let repeats = (1..<copies).allSatisfy {
+                    keys[(start + $0 * length)..<(start + ($0 + 1) * length)].elementsEqual(phrase)
+                }
+                if repeats { return words[..<(start + length)].joined(separator: " ") }
+            }
+        }
+        return text
+    }
+}
+
+/// A recording transcribed while it is still being made. Once more than
+/// `chunkSeconds` (after pauses are shortened) has arrived past the last cut,
+/// the next piece is cut and decoded, the same cuts `Chunker.split` makes on
+/// the whole clip, so the text matches. Stopping leaves only the last piece to decode, so the wait after
+/// stop no longer grows with the length of the recording.
+final class LiveTranscript {
+    /// How often it checks for a full piece; a piece decodes in about 1 s.
+    static let pollSeconds = 1.0
+
+    private let transcriber: Transcriber
+    private let chunker: Chunker
+    private let audio: LiveAudio
+    private let progress: (String) -> Void
+    private let timer: DispatchSourceTimer
+    // Touched only on the transcriber's queue.
+    private var cutter: LiveCutter
+    private var decoded: Int { cutter.decoded }
+    private var pieces: Pieces
+
+    /// `chunker` is fixed at the start: a config reload mid-recording must
+    /// not move cuts already made.
+    fileprivate init(transcriber: Transcriber, chunker: Chunker, audio: LiveAudio,
+                     progress: @escaping (String) -> Void) {
+        self.transcriber = transcriber
+        self.chunker = chunker
+        self.pieces = Pieces(chunker: chunker)
+        self.cutter = LiveCutter(chunker: chunker)
+        self.audio = audio
+        self.progress = progress
+        // On the model's queue: polls wait behind a decode instead of piling up.
+        timer = DispatchSource.makeTimerSource(queue: transcriber.queue)
+        timer.schedule(deadline: .now() + Self.pollSeconds, repeating: Self.pollSeconds, leeway: .milliseconds(250))
+        timer.setEventHandler { [weak self] in self?.advance() }
+        timer.resume()
+    }
+
+    deinit { timer.cancel() }
+
+    /// Stops cutting pieces; a decode in flight still finishes.
+    func stop() { timer.cancel() }
+
+    /// Decodes what is left of `pcm` (the whole recording) and hands back the
+    /// full text. Holds the model until `completion`, which runs on the
+    /// transcriber's queue, returns.
+    func finish(_ pcm: [Float], completion: @escaping (Result<String, Error>) -> Void) {
+        stop()
+        transcriber.hold()
+        let asked = Date()
+        transcriber.queue.async {
+            defer { self.transcriber.release() }
+            let t0 = Date()
+            let waited = Int(t0.timeIntervalSince(asked) * 1000)
+            if waited >= 50 { log("the last piece waited \(waited) ms for the model's queue") }
+            let early = self.pieces.count
+            var at = self.decoded
+            let tail = at < pcm.count ? Array(pcm[at...]) : []
+            let chunks = self.chunker.split(tail).filter { !$0.isEmpty }
+            for (i, chunk) in chunks.enumerated() {
+                self.pieces.take(chunk, at: at, cut: i < chunks.count - 1, with: self.transcriber)
+                at += chunk.count
+            }
+            self.pieces.probe(LiveAudio(pcm).read, done: true, with: self.transcriber)
+            let ms = Int(Date().timeIntervalSince(t0) * 1000)
+            log("transcribed \(seconds(pcm.count)) s of audio (\(seconds(self.pieces.fed)) s after pauses) in \(ms) ms after stop (\(self.pieces.summary), \(early) while recording)")
+            completion(self.pieces.result)
+        }
+    }
+
+    /// After the recording was cut back to sample `cut` (`Recorder.remove`):
+    /// drops the pieces past it, so decoding resumes from the last one kept.
+    func rewind(to cut: Int) {
+        transcriber.queue.async {
+            self.cutter.rewind(to: self.pieces.rewind(to: cut))
+            log("rewound to \(seconds(cut)) s; \(self.pieces.count) piece\(self.pieces.count == 1 ? "" : "s") kept")
+        }
+    }
+
+    /// What was said up to sample `end`, piece by piece, for a rewind's
+    /// caption: the pieces decoded so far, then the rest decoded now (and
+    /// not kept: the live pieces are cut where they always are). Completion
+    /// runs on the transcriber's queue.
+    func preview(upTo end: Int, completion: @escaping ([(range: Range<Int>, text: String)]) -> Void) {
+        transcriber.queue.async {
+            var spans = self.pieces.spans
+            var at = self.decoded
+            let rest = self.audio.read(at..<max(at, end))
+            for chunk in self.chunker.split(rest) where !chunk.isEmpty {
+                defer { at += chunk.count }
+                guard Silence.speechSeconds(chunk, rate: self.chunker.rate) >= Silence.minSpeechSeconds,
+                      let text = try? self.transcriber.decode(self.chunker.squeeze(chunk)), !text.isEmpty else { continue }
+                spans.append((at..<(at + chunk.count), text))
+            }
+            completion(spans)
+        }
+    }
+
+    private func advance() {
+        let cut = cutter.next(audio)
+        for piece in cut {
+            pieces.take(piece.samples, at: piece.start, cut: true, with: transcriber)
+        }
+        // Seams are probed while recording goes on, so stopping rarely waits on one.
+        pieces.probe(audio.read, done: false, with: transcriber)
+        if !cut.isEmpty { progress(pieces.text) }
+    }
+}
+
+/// Cuts full pieces off a recording as it arrives, where `Chunker.split`
+/// cuts the whole clip. Keeps the audio past the last cut, so each look
+/// copies only the samples that are new; a cut-back recording (`LiveAudio.cuts`)
+/// is read afresh from the last cut.
+struct LiveCutter {
+    let chunker: Chunker
+    /// Where the next piece starts in the recording.
+    private(set) var decoded = 0
+    /// Samples `decoded..<decoded + pending.count`.
+    private var pending: [Float] = []
+    private var cuts = 0
+    /// `pending.count` when `firstCut` last found nothing in it.
+    private var looked = 0
+
+    init(chunker: Chunker) { self.chunker = chunker }
+
+    /// The pieces that can be cut from what has arrived, each with where it
+    /// starts in the recording, in order.
+    mutating func next(_ audio: LiveAudio) -> [(start: Int, samples: [Float])] {
+        let cutsBefore = audio.cuts()
+        if cutsBefore != cuts { forget(cuts: cutsBefore) }
+        let count = audio.count()
+        if count < decoded + pending.count { forget(cuts: cutsBefore) }
+        let have = decoded + pending.count
+        if count > have { pending += audio.read(have..<count) }
+        // Cut back while reading: what was copied may have moved; read afresh next time.
+        guard audio.cuts() == cutsBefore else { forget(cuts: -1); return [] }
+        // Nothing new since the last look: no cut can have appeared.
+        guard pending.count > looked else { return [] }
+        var out: [(start: Int, samples: [Float])] = []
+        var start = 0
+        while let cut = chunker.firstCut(pending[start...]) {
+            out.append((decoded + start, Array(pending[start..<cut])))
+            start = cut
+        }
+        pending.removeFirst(start)
+        decoded += start
+        looked = pending.count
+        return out
+    }
+
+    /// Decoding picks up at `start` (`Pieces.rewind`).
+    mutating func rewind(to start: Int) {
+        decoded = start
+        forget(cuts: cuts)
+    }
+
+    private mutating func forget(cuts: Int) {
+        pending = []
+        looked = 0
+        self.cuts = cuts
+    }
+}
+
+/// Samples at 16 kHz as seconds, for the log.
+private func seconds(_ samples: Int) -> String {
+    String(format: "%.1f", Double(samples) / Recorder.targetRate)
+}
+
+enum HumError: Error, CustomStringConvertible {
+    case modelMissing(String)
+    case notLoaded
+    case audio(String)
+
+    var description: String {
+        switch self {
+        case .modelMissing(let p): return "model not found at \(p); run: hum setup"
+        case .notLoaded: return "model not loaded"
+        case .audio(let m): return "audio: \(m)"
+        }
+    }
+}

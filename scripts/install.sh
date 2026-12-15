@@ -1,17 +1,19 @@
 #!/bin/sh
-# Copy dist/Dictate.app to ~/Applications and (re)load the launchd agent.
+# Copy dist/Hum.app to ~/Applications and (re)load the launchd agent.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$ROOT/dist/Dictate.app"
-DEST="$HOME/Applications/Dictate.app"
-LABEL="cc.stanleywang.dictate"
+SRC="$ROOT/dist/Hum.app"
+DEST="$HOME/Applications/Hum.app"
+LABEL="cc.stanleywang.hum"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 [ "${1:-}" = "--no-build" ] || "$ROOT/scripts/build-app.sh"
 [ -d "$SRC" ] || { echo "missing $SRC" >&2; exit 1; }
+# An install from before the rename to Hum: move its settings and data over.
+"$ROOT/scripts/migrate.sh"
 mkdir -p "$HOME/Applications"
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-# Exact match: only the daemon, never a `dictate listen` another app is running.
-pkill -fx "$DEST/Contents/MacOS/dictate" 2>/dev/null || true
+# Exact match: only the daemon, never a `hum listen` another app is running.
+pkill -fx "$DEST/Contents/MacOS/hum" 2>/dev/null || true
 rm -rf "$DEST"
 cp -R "$SRC" "$DEST"
 if [ -f "$PLIST" ]; then

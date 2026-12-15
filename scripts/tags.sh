@@ -23,7 +23,7 @@ tag_newer() {
 # clone (an install from before releases, still on main).
 follows_releases() {
   ! git -C "$1" symbolic-ref -q HEAD >/dev/null && return 0
-  [ "$(cd "$1" && pwd -P)" = "$(cd "${XDG_DATA_HOME:-$HOME/.local/share}/dictate/src" 2>/dev/null && pwd -P)" ]
+  [ "$(cd "$1" && pwd -P)" = "$(cd "${XDG_DATA_HOME:-$HOME/.local/share}/hum/src" 2>/dev/null && pwd -P)" ]
 }
 
 # Moves a release checkout to tag $2. Fails, changing nothing, on local edits.

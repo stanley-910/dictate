@@ -1,32 +1,35 @@
 #!/bin/bash
 # Guided setup: asks which model, language and hotkey, then downloads,
 # builds, installs, walks through the macOS permissions and has you try it.
-# install.sh runs it after getting the source; `dictate setup` runs it again
+# install.sh runs it after getting the source; `hum setup` runs it again
 # later to change the model or hotkey, or to update.
 #
 # Safe to run again: what is already there (model, certificate, config keys
-# not asked about) is kept. Without a terminal to ask (or DICTATE_YES=1) it
-# takes the recommended answers; DICTATE_MODEL (an id from models.sh or a
-# path), DICTATE_LANGUAGE, DICTATE_HOTKEY, DICTATE_LOGIN and DICTATE_CERT
+# not asked about) is kept. Without a terminal to ask (or HUM_YES=1) it
+# takes the recommended answers; HUM_MODEL (an id from models.sh or a
+# path), HUM_LANGUAGE, HUM_HOTKEY, HUM_LOGIN and HUM_CERT
 # (1 or 0) override them.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/models.sh"
 . "$ROOT/scripts/tags.sh"
-# dictate itself finds its home with getpwuid, not $HOME; exported, these
+# hum itself finds its home with getpwuid, not $HOME; exported, these
 # make it read and write the same files this script does.
 export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
-DATA="${XDG_DATA_HOME:-$HOME/.local/share}/dictate"
-STATE="$XDG_STATE_HOME/dictate"
-CONFIG="$XDG_CONFIG_HOME/dictate/config.json"
-APP="$HOME/Applications/Dictate.app"
-BIN_IN_APP="$APP/Contents/MacOS/dictate"
-LABEL="cc.stanleywang.dictate"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/hum"
+STATE="$XDG_STATE_HOME/hum"
+CONFIG="$XDG_CONFIG_HOME/hum/config.json"
+APP="$HOME/Applications/Hum.app"
+BIN_IN_APP="$APP/Contents/MacOS/hum"
+LABEL="cc.stanleywang.hum"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-DAEMON_LOG="$STATE/dictate.log"
+DAEMON_LOG="$STATE/hum.log"
 SETUP_LOG="$DATA/setup.log"
+# Settings and models from before the rename to Hum, moved over first so
+# they are read below; the rest moves once Hum is installed.
+"$ROOT/scripts/migrate.sh" --early
 mkdir -p "$DATA" "$STATE"
 : >"$SETUP_LOG"
 
@@ -36,7 +39,7 @@ if [ -t 1 ]; then
   B=$'\033[1m'; D=$'\033[2m'; G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[31m'; C=$'\033[36m'; N=$'\033[0m'
 else B=""; D=""; G=""; Y=""; R=""; C=""; N=""; fi
 INTERACTIVE=0
-if [ -z "${DICTATE_YES:-}" ] && { : </dev/tty; } 2>/dev/null; then INTERACTIVE=1; fi
+if [ -z "${HUM_YES:-}" ] && { : </dev/tty; } 2>/dev/null; then INTERACTIVE=1; fi
 
 STEP=0
 STEPS=8
@@ -114,7 +117,7 @@ chip="$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo Mac)"
 arm=0; [ "$(uname -m)" = arm64 ] && arm=1
 cur_model="$(config_get model)"
 if [ -z "$cur_model" ]; then
-  # No model key: dictate uses Transcribe 2, or Transcribe 1 when only that
+  # No model key: hum uses Transcribe 2, or Transcribe 1 when only that
   # is downloaded (an install from before 2 was the default).
   cur_model="$(model_path cohere2-q8)"
   [ -f "$cur_model" ] || [ ! -f "$(model_path cohere-q8)" ] || cur_model="$(model_path cohere-q8)"
@@ -124,13 +127,13 @@ cur_hotkey="$(config_get hotkey)"; [ -n "$cur_hotkey" ] || cur_hotkey="control+s
 cur_language="$(config_get language)"
 # null in the config: let the model detect it.
 [ -f "$CONFIG" ] && [ "$(/usr/bin/plutil -type language "$CONFIG" 2>/dev/null)" = null ] && cur_language=auto
-have_cert=0; security find-identity -v -p codesigning 2>/dev/null | grep -q '"dictate-dev"' && have_cert=1
+have_cert=0; security find-identity -v -p codesigning 2>/dev/null | grep -q '"hum-dev"\|"dictate-dev"' && have_cert=1
 reinstall=0; [ -d "$APP" ] && reinstall=1
 
 printf '%s\n' "$ROOT" >"$DATA/source"
 
-printf '\n%sSetting up dictate%s %s(%s, %d GB memory, macOS %s)%s\n' "$B" "$N" "$D" "$chip" "$ram_gb" "$(sw_vers -productVersion)" "$N"
-if [ "$reinstall" = 1 ]; then dim "dictate is already installed; this updates it and keeps your settings unless you change them."; fi
+printf '\n%sSetting up hum%s %s(%s, %d GB memory, macOS %s)%s\n' "$B" "$N" "$D" "$chip" "$ram_gb" "$(sw_vers -productVersion)" "$N"
+if [ "$reinstall" = 1 ]; then dim "hum is already installed; this updates it and keeps your settings unless you change them."; fi
 [ "$INTERACTIVE" = 1 ] || dim "No terminal to ask, so the recommended answers are used."
 
 # A release checkout (what the installer makes): offer the newest release.
@@ -138,21 +141,21 @@ if [ -d "$ROOT/.git" ] && follows_releases "$ROOT" && git -C "$ROOT" remote get-
   have_tag="$(current_tag "$ROOT")"; want_tag="$(latest_tag "$ROOT")"
   if tag_newer "$have_tag" "$want_tag"; then
     if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
-      dim "dictate $want_tag is out, but $ROOT has local changes, so it stays as it is."
-    elif yes "dictate $want_tag is out (this is ${have_tag:-older}). Update to it?" y; then
-      move_to_tag "$ROOT" "$want_tag" && DICTATE_BOOTSTRAPPED=1 exec /bin/bash "$ROOT/scripts/setup.sh" "$@"
+      dim "hum $want_tag is out, but $ROOT has local changes, so it stays as it is."
+    elif yes "hum $want_tag is out (this is ${have_tag:-older}). Update to it?" y; then
+      move_to_tag "$ROOT" "$want_tag" && HUM_BOOTSTRAPPED=1 exec /bin/bash "$ROOT/scripts/setup.sh" "$@"
       warn "Could not update; going on with this version."
     fi
   fi
-# A re-run from `dictate setup` on a branch: offer what is new upstream.
-elif [ -z "${DICTATE_BOOTSTRAPPED:-}" ] && [ -d "$ROOT/.git" ] && git -C "$ROOT" remote get-url origin >/dev/null 2>&1; then
+# A re-run from `hum setup` on a branch: offer what is new upstream.
+elif [ -z "${HUM_BOOTSTRAPPED:-}" ] && [ -d "$ROOT/.git" ] && git -C "$ROOT" remote get-url origin >/dev/null 2>&1; then
   if git -C "$ROOT" fetch -q origin 2>/dev/null; then
     upstream="$(git -C "$ROOT" rev-parse -q --verify '@{u}' 2>/dev/null || true)"
     if [ -n "$upstream" ] && [ "$(git -C "$ROOT" rev-list --count "HEAD..$upstream")" -gt 0 ]; then
       if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
         dim "There is a newer version, but $ROOT has local changes, so it stays as it is."
-      elif yes "A newer version of dictate is available. Update to it?" y; then
-        git -C "$ROOT" merge -q --ff-only "$upstream" && DICTATE_BOOTSTRAPPED=1 exec /bin/bash "$ROOT/scripts/setup.sh" "$@"
+      elif yes "A newer version of hum is available. Update to it?" y; then
+        git -C "$ROOT" merge -q --ff-only "$upstream" && HUM_BOOTSTRAPPED=1 exec /bin/bash "$ROOT/scripts/setup.sh" "$@"
         warn "Could not update; going on with this version."
       fi
     fi
@@ -163,11 +166,11 @@ fi
 
 step "Language"
 cohere_lang=1
-if [ -n "${DICTATE_LANGUAGE:-}" ]; then
-  language="$DICTATE_LANGUAGE"
+if [ -n "${HUM_LANGUAGE:-}" ]; then
+  language="$HUM_LANGUAGE"
 else
   default_lang="${cur_language:-en}"
-  note "Which language will you dictate in? Cohere Transcribe, the model dictate is tuned for, knows:"
+  note "Which language will you dictate in? Cohere Transcribe, the model hum is tuned for, knows:"
   printf '%s\n' "$COHERE_LANGUAGES" | awk '{ printf "%s%-3s %-11s", (NR % 4 == 1 ? "      " : ""), $1, $2; if (NR % 4 == 0) print "" } END { if (NR % 4) print "" }'
   dim "Another language works too, with a different model (you will be offered one)."
   ask "Language code:" "$default_lang"
@@ -188,10 +191,10 @@ else rec=cohere2-q8; fi
 model_line() { printf '%-22s %7s   %s' "$(model_field "$1" 7)" "$(model_size "$1")" "$(model_field "$1" 8)"; }
 
 model_id=""; model_file=""
-if [ -n "${DICTATE_MODEL:-}" ]; then
-  if [ -n "$(model_field "$DICTATE_MODEL" 2)" ]; then model_id="$DICTATE_MODEL"; else model_file="$DICTATE_MODEL"; fi
+if [ -n "${HUM_MODEL:-}" ]; then
+  if [ -n "$(model_field "$HUM_MODEL" 2)" ]; then model_id="$HUM_MODEL"; else model_file="$HUM_MODEL"; fi
 else
-  note "dictate runs the model on this Mac; nothing you say leaves it. Downloaded once from Hugging Face."
+  note "hum runs the model on this Mac; nothing you say leaves it. Downloaded once from Hugging Face."
   opts=(); ids=()
   have_current=0
   if [ "$reinstall" = 1 ] && [ -f "$cur_model_abs" ]; then
@@ -222,7 +225,7 @@ else
   case "$pick" in
     keep) model_file="$cur_model_abs" ;;
     other)
-      note "Parakeet and Whisper also run on transcribe.cpp. dictate's text rules were tuned on"
+      note "Parakeet and Whisper also run on transcribe.cpp. hum's text rules were tuned on"
       note "Cohere, so expect a few more rough edges in punctuation and formatting with them."
       def=1; [ "$rec" = whisper-turbo ] && def=2
       others=(parakeet-v3 whisper-turbo cohere-q8)
@@ -255,8 +258,8 @@ esac
 case "$model_id:$language" in parakeet-*:* | *:auto) language_value=null ;; *) language_value="$language" ;; esac
 
 step "Hotkey"
-if [ -n "${DICTATE_HOTKEY:-}" ]; then
-  hotkey="$DICTATE_HOTKEY"
+if [ -n "${HUM_HOTKEY:-}" ]; then
+  hotkey="$HUM_HOTKEY"
 else
   note "Tap it to start, talk, tap again: the text is typed where your cursor is."
   note "Or hold it while you talk and let go. Escape cancels."
@@ -282,10 +285,10 @@ ok "Hotkey: $(hotkey_name "$hotkey")"
 [ "$hotkey" = fn ] && dim "Set System Settings > Keyboard > \"Press 🌐 key to\" to \"Do Nothing\" so macOS leaves Fn alone."
 
 step "A few choices"
-if [ -n "${DICTATE_LOGIN:-}" ]; then login="$DICTATE_LOGIN"
-elif yes "Start dictate when you log in?" y; then login=1; else login=0; fi
+if [ -n "${HUM_LOGIN:-}" ]; then login="$HUM_LOGIN"
+elif yes "Start hum when you log in?" y; then login=1; else login=0; fi
 make_cert=0
-if [ -n "${DICTATE_CERT:-}" ]; then make_cert="$DICTATE_CERT"
+if [ -n "${HUM_CERT:-}" ]; then make_cert="$HUM_CERT"
 elif [ "$have_cert" = 0 ]; then
   note "macOS ties the Microphone and Accessibility permissions to how the app is signed. A local"
   note "signing certificate (made on this Mac, no Apple account) keeps them across updates; without"
@@ -300,12 +303,12 @@ for d in "$HOME/.local/bin" "$HOME/bin" /usr/local/bin; do
 done
 if [ -z "$bin_dir" ]; then
   bin_dir="$HOME/.local/bin"
-  note "The \`dictate\` command (transcribe files, check setup) goes in ~/.local/bin, which is not on your PATH."
+  note "The \`hum\` command (transcribe files, check setup) goes in ~/.local/bin, which is not on your PATH."
   if yes "Add ~/.local/bin to your PATH in ~/.zprofile?" y; then add_path=1; fi
 fi
 
 printf '\n'
-note "${B}Ready.${N} This downloads what is missing, builds dictate (a few minutes) and installs it"
+note "${B}Ready.${N} This downloads what is missing, builds hum (a few minutes) and installs it"
 note "to ~/Applications. You can leave it running; it will ask for you at the permissions step."
 if [ "$INTERACTIVE" = 1 ] && ! yes "Start?" y; then printf '      Nothing changed.\n'; exit 0; fi
 
@@ -328,9 +331,9 @@ if [ "$make_cert" = 1 ]; then
   if "$ROOT/scripts/make-cert.sh" >>"$SETUP_LOG" 2>&1; then ok "Signing certificate created"
   else warn "Could not create the certificate; going on with ad-hoc signing. See $SETUP_LOG"; fi
 fi
-quietly "Build dictate" "$ROOT/scripts/build-app.sh" || die "The build failed."
-BUILT="$ROOT/dist/Dictate.app/Contents/MacOS/dictate"
-quietly "Check the model loads" "$BUILT" model "$model_file" || die "dictate could not load $model_file."
+quietly "Build hum" "$ROOT/scripts/build-app.sh" || die "The build failed."
+BUILT="$ROOT/dist/Hum.app/Contents/MacOS/hum"
+quietly "Check the model loads" "$BUILT" model "$model_file" || die "hum could not load $model_file."
 grep -E '^(model|runs on):' "$SETUP_LOG" | tail -2 | sed 's/^/      /'
 if [ "$(tail -5 "$SETUP_LOG" | grep -c 'runs on: CPU')" -gt 0 ]; then warn "The model runs on the CPU here, so transcription will be slow."; fi
 
@@ -350,7 +353,7 @@ set_key() {
   fi
   "$BUILT" config set "$1" "$2" >>"$SETUP_LOG" 2>&1
 }
-{ set_key model "$model_value" "$HOME/.local/share/dictate/models/cohere-transcribe-2.0-Q8_0.gguf" && set_key language "$language_value" en \
+{ set_key model "$model_value" "$HOME/.local/share/hum/models/cohere-transcribe-2.0-Q8_0.gguf" && set_key language "$language_value" en \
   && set_key hotkey "$hotkey" control+space; } || die "Could not write $CONFIG."
 ok "Settings saved to ${CONFIG/#$HOME/~}"
 
@@ -379,11 +382,11 @@ quietly "Install to ~/Applications" "$ROOT/scripts/install.sh" --no-build || die
 [ "$login" = 1 ] && ok "Starts when you log in" || { open "$APP"; ok "Started"; }
 
 mkdir -p "$bin_dir"
-ln -sf "$BIN_IN_APP" "$bin_dir/dictate"
+ln -sf "$BIN_IN_APP" "$bin_dir/hum"
 if [ "$add_path" = 1 ] && ! grep -qs '.local/bin' "$HOME/.zprofile"; then
-  printf '\n# dictate\nexport PATH="$HOME/.local/bin:$PATH"\n' >>"$HOME/.zprofile"
+  printf '\n# hum\nexport PATH="$HOME/.local/bin:$PATH"\n' >>"$HOME/.zprofile"
 fi
-ok "\`dictate\` command in ${bin_dir/#$HOME/~}"
+ok "\`hum\` command in ${bin_dir/#$HOME/~}"
 
 # ---------- permissions and a first try ----------
 
@@ -420,26 +423,26 @@ wait_log() {
 step "Permissions"
 hk="$(hotkey_name "$hotkey")"
 if [ "$INTERACTIVE" = 0 ]; then
-  dim "Open Dictate and approve Microphone and Accessibility when macOS asks."
+  dim "Open Hum and approve Microphone and Accessibility when macOS asks."
 elif wait_log " ready: " 5; then
   ok "Accessibility already allowed"
 else
-  note "macOS asks two things now. Allow both; dictate does nothing without them:"
+  note "macOS asks two things now. Allow both; hum does nothing without them:"
   note "  ${B}Microphone${N}     to hear you."
   note "  ${B}Accessibility${N}  to see the hotkey and type the text where your cursor is."
-  note "For Accessibility, macOS opens System Settings: turn on ${B}Dictate${N} in the list."
-  note "${D}If Dictate is already there and on, turn it off and on again (an older build is remembered).${N}"
+  note "For Accessibility, macOS opens System Settings: turn on ${B}Hum${N} in the list."
+  note "${D}If Hum is already there and on, turn it off and on again (an older build is remembered).${N}"
   sleep 2
   if ! new_log | grep -q " ready: "; then
     open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" 2>/dev/null || true
   fi
   dim "Waiting… (press Enter to skip)"
   if wait_log " ready: " 600; then ok "Accessibility allowed"
-  else warn "Not allowed yet. dictate keeps checking; turn on Dictate under Privacy & Security > Accessibility."; fi
+  else warn "Not allowed yet. hum keeps checking; turn on Hum under Privacy & Security > Accessibility."; fi
 fi
 if new_log | grep -q "microphone access denied"; then
   warn "Microphone access was denied."
-  note "Turn on Dictate under System Settings > Privacy & Security > Microphone."
+  note "Turn on Hum under System Settings > Privacy & Security > Microphone."
   open "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone" 2>/dev/null || true
 fi
 
@@ -452,7 +455,7 @@ if [ "$INTERACTIVE" = 1 ] && new_log | grep -q " ready: "; then
   if wait_log "transcribed \|no speech" 180; then
     sleep 0.5
     if new_log | grep -q "no speech"; then
-      printf '\n'; warn "It heard no speech. Check the input in the menu bar dot's menu, or run: dictate doctor"
+      printf '\n'; warn "It heard no speech. Check the input in the menu bar dot's menu, or run: hum doctor"
     else
       printf '\n'
       [ -n "$TYPED" ] && note "Heard: ${B}$TYPED${N}"
@@ -470,18 +473,18 @@ fi
 
 printf '\n%sdictate is installed.%s\n\n' "$G$B" "$N"
 cat <<EOF
-  ${B}Dictate${N}      $hk to start and stop, or hold it while you talk. Escape cancels.
+  ${B}Hum${N}      $hk to start and stop, or hold it while you talk. Escape cancels.
                Hold Shift as you stop to copy instead of typing; Option to also press Return.
   ${B}Menu bar${N}     the dot: microphone, recent recordings, style, quit.
   ${B}Settings${N}     ${CONFIG/#$HOME/~}  ${D}(changes apply as you save)${N}
-  ${B}Commands${N}     dictate doctor           check that everything works
-               dictate setup            change model or hotkey
-               dictate update           get the newest release
-               dictate transcribe FILE  transcribe an audio file
-               dictate help             everything else
-  ${B}Uninstall${N}    dictate uninstall
+  ${B}Commands${N}     hum doctor           check that everything works
+               hum setup            change model or hotkey
+               hum update           get the newest release
+               hum transcribe FILE  transcribe an audio file
+               hum help             everything else
+  ${B}Uninstall${N}    hum uninstall
 EOF
 if [ "$add_path" = 1 ]; then
-  printf '\n  %sThe dictate command works in new terminal windows.%s\n' "$D" "$N"
+  printf '\n  %sThe hum command works in new terminal windows.%s\n' "$D" "$N"
 fi
 printf '\n'

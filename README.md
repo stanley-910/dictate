@@ -1,10 +1,10 @@
-# dictate
+# hum
 
 Minimal offline dictation for macOS: press a hotkey, talk, press again, and the
 transcript is pasted at the cursor. Runs Cohere Transcribe 2 (GGUF) on Metal via
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp). No cloud, no
-account, no settings UI. Configuration lives in `~/.config/dictate/config.json`
-(or `$XDG_CONFIG_HOME/dictate/config.json`).
+account, no settings UI. Configuration lives in `~/.config/hum/config.json`
+(or `$XDG_CONFIG_HOME/hum/config.json`).
 
 > **Work in progress.** This is an early-stage personal tool. It is macOS-only,
 > there are no prebuilt releases, and config keys and defaults may change
@@ -15,16 +15,16 @@ account, no settings UI. Configuration lives in `~/.config/dictate/config.json`
 ### Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/stanley-910/dictate/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/stanley-910/hum/main/install.sh | sh
 ```
 
 That is the only command. The installer checks the Mac, installs Apple's
 Command Line Tools if they are missing (a macOS window asks), downloads the
-source to `~/.local/share/dictate/src`, then asks a few questions:
+source to `~/.local/share/hum/src`, then asks a few questions:
 
 - **Language.** Any of the 14 Cohere Transcribe knows; another language
   gets Whisper recommended instead.
-- **Speech model.** Cohere Transcribe 2 Q8 (2.4 GB) is what dictate is
+- **Speech model.** Cohere Transcribe 2 Q8 (2.4 GB) is what hum is
   built and tuned for, and the default; Q4 (1.4 GB) is recommended on 8 GB
   Macs. "Other models" offers Parakeet TDT 0.6B v3 (fastest, European
   languages), Whisper large-v3-turbo (99 languages) and the first Cohere
@@ -36,13 +36,13 @@ source to `~/.local/share/dictate/src`, then asks a few questions:
   Microphone and Accessibility permissions across updates (no Apple account;
   macOS may ask for your login password).
 
-Then it builds and installs `~/Applications/Dictate.app`, puts the `dictate`
+Then it builds and installs `~/Applications/Hum.app`, puts the `hum`
 command on your PATH, opens the Accessibility settings and waits while you
 allow it, and has you dictate a first sentence into the terminal to check it
 all works.
 
-Run it again, or `dictate setup`, to change the model or hotkey or to
-update; settings you did not change are kept. `dictate doctor` checks the
+Run it again, or `hum setup`, to change the model or hotkey or to
+update; settings you did not change are kept. `hum doctor` checks the
 model, permissions, daemon and microphone and says how to fix what is off.
 
 ### Requirements
@@ -61,47 +61,52 @@ it runs are also scripts of their own:
 
 ```sh
 scripts/fetch-deps.sh          # transcribe.cpp v0.6.0 xcframework into Vendor/, SHA-256 checked
-scripts/fetch-model.sh         # Cohere Transcribe 2 Q8 into ~/.local/share/dictate/models (or: q4, cohere-q8, parakeet-v3, whisper-turbo)
-scripts/make-cert.sh           # one-time self-signed "dictate-dev" identity
-scripts/install.sh             # build dist/Dictate.app, copy to ~/Applications
-open ~/Applications/Dictate.app
+scripts/fetch-model.sh         # Cohere Transcribe 2 Q8 into ~/.local/share/hum/models (or: q4, cohere-q8, parakeet-v3, whisper-turbo)
+scripts/make-cert.sh           # one-time self-signed "hum-dev" identity
+scripts/install.sh             # build dist/Hum.app, copy to ~/Applications
+open ~/Applications/Hum.app
 ```
 
 - The models are listed, with pinned revisions and checksums, in
-  `scripts/models.sh`. `DICTATE_MODEL_DIR` changes the download directory;
-  `dictate config set model PATH` points dictate at a model.
-- `scripts/build-app.sh` builds and signs `dist/Dictate.app` without
+  `scripts/models.sh`. `HUM_MODEL_DIR` changes the download directory;
+  `hum config set model PATH` points hum at a model.
+- `scripts/build-app.sh` builds and signs `dist/Hum.app` without
   installing; `scripts/install.sh --no-build` installs what is already there.
-  `DICTATE_SIGN_IDENTITY` picks a different signing identity.
+  `HUM_SIGN_IDENTITY` picks a different signing identity.
 - The installer runs without questions when there is no terminal or with
-  `DICTATE_YES=1`, taking the recommended answers; `DICTATE_MODEL` (a model
-  id or a path), `DICTATE_LANGUAGE`, `DICTATE_HOTKEY`, `DICTATE_LOGIN` and
-  `DICTATE_CERT` (1 or 0) override them. `DICTATE_SRC` changes where the
+  `HUM_YES=1`, taking the recommended answers; `HUM_MODEL` (a model
+  id or a path), `HUM_LANGUAGE`, `HUM_HOTKEY`, `HUM_LOGIN` and
+  `HUM_CERT` (1 or 0) override them. `HUM_SRC` changes where the
   source goes.
 
 ### First launch
 
 First launch asks for Accessibility (hotkey tap and Cmd-V) and Microphone.
-Both grants are keyed to the `dictate-dev` signature, so rebuilds keep them.
+Both grants are keyed to the `hum-dev` signature (`dictate-dev` on installs from before the rename), so rebuilds keep them.
 Until Accessibility is granted the menu bar dot is dimmed; the app retries
 every 2 s, so no restart is needed. No config file is required.
 
 ### Updates
 
-dictate installs the newest release (a `vX.Y.Z` tag), and checks GitHub for
+hum installs the newest release (a `vX.Y.Z` tag), and checks GitHub for
 a newer one when it starts and once a day. When there is one, a dot appears
 beside the menu bar icon, the menu offers **Update to X.Y.Z…**, and a popover
 under the icon shows what is new with **Update Now**, which opens your
-terminal running `dictate update`. It never updates without you.
+terminal running `hum update`. It never updates without you.
+
+Hum was called dictate before 0.2.0. Updating from dictate moves its
+settings, models and recordings to the `hum` folders. macOS then asks again
+for Microphone and Accessibility, because it treats Hum as a new app. The
+`dictate` command keeps working and runs `hum`.
 
 ```sh
-dictate update           # get the newest release, rebuild, reinstall, restart
-dictate update --check   # only say whether there is one
+hum update           # get the newest release, rebuild, reinstall, restart
+hum update --check   # only say whether there is one
 ```
 
 Settings, models and recordings are kept. The check sends nothing about you
 (an anonymous request for the latest release); `"checkForUpdates": false` in
-the config turns it off. A checkout on a branch (working on dictate itself)
+the config turns it off. A checkout on a branch (working on hum itself)
 follows its upstream instead of releases.
 
 Releases are cut from main with `scripts/release.sh X.Y.Z` (needs `gh`): it
@@ -111,10 +116,10 @@ since the last release.
 ### Uninstall
 
 ```sh
-dictate uninstall
+hum uninstall
 ```
 
-It removes the app, its login item, the `dictate` command and its
+It removes the app, its login item, the `hum` command and its
 permissions, and asks before deleting the models, your settings, your
 recordings and history, the signing certificate and the downloaded source.
 
@@ -181,7 +186,7 @@ recordings and history, the signing certificate and the downloaded source.
   running. `maximumWarnSeconds` (default 30) before that, the `warn` sound
   plays and the indicator turns purple; 0 turns the warning off.
 - The last `keepRecordings` (default 5) recordings are kept in
-  `~/.local/state/dictate/recordings/` as `<time>.wav` with a `.txt` beside
+  `~/.local/state/hum/recordings/` as `<time>.wav` with a `.txt` beside
   it, owner-readable only; cancelled ones and one cut short by quitting
   included. `last.wav` and `last.txt` link to the newest. While recording,
   the new audio is appended to `<time>.wav.part` every 2 s (a rewind cuts it
@@ -209,7 +214,7 @@ recordings and history, the signing certificate and the downloaded source.
   `history` off the preview covers only that recording. The words checked
   never go to the log.
 - `history` (default true) appends a line to
-  `~/.local/state/dictate/history.jsonl` (owner-readable only) for each
+  `~/.local/state/hum/history.jsonl` (owner-readable only) for each
   dictation delivered: `raw` (the model's text), `text` (after the text
   rules), `final` (what was pasted, when fitting it to the cursor changed
   it), `rules` (the config keys of the rules that changed it), plus `time`,
@@ -217,20 +222,20 @@ recordings and history, the signing certificate and the downloaded source.
   `appName`, `seconds`, `input`, `model` and `recording` (the saved audio,
   while it is kept). Clipboard text a spoken "paste" fills in is not
   written. To find what the model or a rule got wrong:
-  `jq 'select(.rules | index("oxfordComma"))' ~/.local/state/dictate/history.jsonl`.
+  `jq 'select(.rules | index("oxfordComma"))' ~/.local/state/hum/history.jsonl`.
   Hotkey lines also have `latencyMs`, the time from the stop key to the
   paste key actually being sent (or the copy); `delivery` is what happened
-  in the end (`paste` when a pending send was let go). `dictate stats`
+  in the end (`paste` when a pending send was let go). `hum stats`
   prints its median, 90th percentile and mean for the last day, 7 days and
   30 days and by recording length. The log gets one line per dictation with
   the same timings and no text: `stop key to paste, ms: handled +2, mic
   closed +9, decoded +412, on main +413, paste +415, return +520, modifier
   up +180; model warm, mic ready 95 ms after the start key`.
 - `checkForUpdates` (default true): look for a new release on launch and once
-  a day. dictate's only network call; false turns it off.
+  a day. hum's only network call; false turns it off.
 - `latencyBudgetMs` (default 1000) is the slowest acceptable median latency
   over the last 20 dictations. Past it the log says so (and again when it is
-  back under), and `dictate stats` exits 1. 0 turns the check off.
+  back under), and `hum stats` exits 1. 0 turns the check off.
 - `logQuietBeforeStop` (default false) adds "quiet N ms before the stop key"
   to each stop timing line in the log: how long you had been silent when you
   pressed stop. A number for tuning, nothing about what was said.
@@ -507,12 +512,12 @@ recordings and history, the signing certificate and the downloaded source.
   daemon's own (macOS has none to read): the last 20 copies since launch
   (text, images, files; none over 64 MB, and images and files together
   under `clipboardRichMiB`, default 192, dropping the oldest), in memory only, skipping items password managers mark
-  concealed or transient and dictate's own pastes; the log gives counts,
+  concealed or transient and hum's own pastes; the log gives counts,
   never contents. With fewer copies than commands the extra ones insert
   nothing. An image or file is pasted on its own between the text around
   it, with Ctrl-V in a terminal (where Claude Code and the like take an
   image) and Cmd-V elsewhere; a copied transcript leaves images out. Saved
-  transcripts, Copy Last Transcript, `dictate fix`,
+  transcripts, Copy Last Transcript, `hum fix`,
   `transcribe` and `listen` show `[paste]` where a copy would go.
 - Menu bar > Dictionary (Cmd-D while the menu is open) edits `dictionary`
   in a window, one term per line; Save writes the config file (keys come
@@ -548,22 +553,22 @@ recordings and history, the signing certificate and the downloaded source.
 Commands:
 
 ```sh
-dictate                    # daemon (what launchd runs)
-dictate transcribe f.wav   # offline check without the mic (--live: play it in at real time)
-dictate listen             # record until you stop talking, print the text
-dictate fix "neo vim"      # apply dictionary + replacements to text
-dictate mics               # list input devices
-dictate stats              # stop-key-to-paste times; exits 1 over latencyBudgetMs
-dictate config             # config path and effective values
-dictate config set hotkey option+space   # set one key (checked before it is written)
-dictate model [file.gguf]  # load a model and say what it is and where it runs
-dictate doctor             # check config, model, permissions, daemon and microphone
-dictate setup              # the guided installer again: model, hotkey
-dictate update             # get the newest release (--check: only say if there is one)
-dictate uninstall          # remove dictate, asking about models, settings and recordings
+hum                    # daemon (what launchd runs)
+hum transcribe f.wav   # offline check without the mic (--live: play it in at real time)
+hum listen             # record until you stop talking, print the text
+hum fix "neo vim"      # apply dictionary + replacements to text
+hum mics               # list input devices
+hum stats              # stop-key-to-paste times; exits 1 over latencyBudgetMs
+hum config             # config path and effective values
+hum config set hotkey option+space   # set one key (checked before it is written)
+hum model [file.gguf]  # load a model and say what it is and where it runs
+hum doctor             # check config, model, permissions, daemon and microphone
+hum setup              # the guided installer again: model, hotkey
+hum update             # get the newest release (--check: only say if there is one)
+hum uninstall          # remove hum, asking about models, settings and recordings
 ```
 
-`dictate listen` is for other programs (Recall's spoken review): it records
+`hum listen` is for other programs (Recall's spoken review): it records
 from the same microphone as the daemon, stops after speech and then
 `--silence-ms` (2000) of quiet (speech is sound well above the room's own
 noise, measured as it records, so a fan or air conditioner does not keep it
@@ -578,12 +583,12 @@ nothing was said). SIGTERM or SIGINT stops it at once with no output (exit
 143 or 130); errors are one line on stderr with exit 1. No sounds, pill, or
 paste, and it runs alongside the daemon.
 
-Logs: `~/.local/state/dictate/dictate.log` when not started from a terminal.
+Logs: `~/.local/state/hum/hum.log` when not started from a terminal.
 
 ## Layout
 
-- `Sources/dictate/` — the app: hotkey tap, mic capture, model wrapper, paste.
-- `Tests/dictateTests/` — `swift test`: tables for the text rules (code
+- `Sources/hum/` — the app: hotkey tap, mic capture, model wrapper, paste.
+- `Tests/humTests/` — `swift test`: tables for the text rules (code
   notation, emoticon replacements), the speech gate, chunking and loop cuts.
   `swift test --filter ModelTests` also decodes system-voice speech with the
   real model, whole and as a live recording, and checks the text is the same.

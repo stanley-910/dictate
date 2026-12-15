@@ -1,24 +1,26 @@
 #!/bin/bash
-# `dictate update`: moves the source to the newest release, then rebuilds
+# `hum update`: moves the source to the newest release, then rebuilds
 # and reinstalls. Settings, models and recordings are not touched.
-# A checkout on a branch (someone working on dictate) is fast-forwarded to
+# A checkout on a branch (someone working on hum) is fast-forwarded to
 # its upstream instead.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/tags.sh"
+# Links left at the old paths by the move from Dictate are no longer needed.
+"$ROOT/scripts/migrate.sh" --tidy
 export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
-DAEMON_LOG="$XDG_STATE_HOME/dictate/dictate.log"
-APP="$HOME/Applications/Dictate.app"
+DAEMON_LOG="$XDG_STATE_HOME/hum/hum.log"
+APP="$HOME/Applications/Hum.app"
 
 B=$'\033[1m'; D=$'\033[2m'; G=$'\033[32m'; R=$'\033[31m'; N=$'\033[0m'
 [ -t 1 ] || { B=; D=; G=; R=; N=; }
 say() { printf '%s\n' "$*"; }
 die() { printf '%s%s%s\n' "$R" "$*" "$N" >&2; exit 1; }
 
-app_version() { /usr/bin/plutil -extract DictateVersion raw -o - "$APP/Contents/Info.plist" 2>/dev/null; }
+app_version() { /usr/bin/plutil -extract HumVersion raw -o - "$APP/Contents/Info.plist" 2>/dev/null; }
 installed="$(app_version || echo none)"
-say "${B}Updating dictate${N} ${D}(installed: $installed, source: $ROOT)${N}"
+say "${B}Updating hum${N} ${D}(installed: $installed, source: $ROOT)${N}"
 
 [ -d "$ROOT/.git" ] || die "$ROOT is not a git checkout, so it cannot be updated; run the install command again."
 if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
@@ -45,13 +47,13 @@ fi
 
 source_version="$(git -C "$ROOT" describe --tags --match 'v[0-9]*' 2>/dev/null)"
 if [ "${source_version#v}" = "$installed" ] && [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
-  say "${G}dictate $installed is up to date.${N}"
+  say "${G}hum $installed is up to date.${N}"
   exit 0
 fi
 
 say "Building ${D}(about a minute)${N}"
-log="$(mktemp -t dictate-update)"
-"$ROOT/scripts/build-app.sh" >"$log" 2>&1 || { tail -20 "$log" >&2; die "The build failed; dictate was not changed. Log: $log"; }
+log="$(mktemp -t hum-update)"
+"$ROOT/scripts/build-app.sh" >"$log" 2>&1 || { tail -20 "$log" >&2; die "The build failed; hum was not changed. Log: $log"; }
 start=0; [ -f "$DAEMON_LOG" ] && start=$(wc -c <"$DAEMON_LOG" | tr -d ' ')
 "$ROOT/scripts/install.sh" --no-build >>"$log" 2>&1 || { tail -20 "$log" >&2; die "Could not install. Log: $log"; }
 rm -f "$log"

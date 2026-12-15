@@ -1,13 +1,13 @@
 #!/bin/bash
-# Remove dictate, asking about each part. The app goes; what took a while to
+# Remove hum, asking about each part. The app goes; what took a while to
 # get or is yours (models, settings, recordings and history) is kept unless
-# you say otherwise. `dictate uninstall` runs this.
+# you say otherwise. `hum uninstall` runs this.
 set -u
-DATA="${XDG_DATA_HOME:-$HOME/.local/share}/dictate"
-STATE="${XDG_STATE_HOME:-$HOME/.local/state}/dictate"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dictate"
-APP="$HOME/Applications/Dictate.app"
-LABEL="cc.stanleywang.dictate"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/hum"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/hum"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/hum"
+APP="$HOME/Applications/Hum.app"
+LABEL="cc.stanleywang.hum"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 SRC="$(cat "$DATA/source" 2>/dev/null || true)"
 
@@ -21,14 +21,14 @@ yes() {
 size() { du -sh "$@" 2>/dev/null | awk '{ s = $1 } END { print s }'; }
 done_() { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
 
-printf '\n%sUninstall dictate%s\n\n' "$B" "$N"
+printf '\n%sUninstall hum%s\n\n' "$B" "$N"
 
-if yes "Remove the app, its login item and the dictate command?" y; then
+if yes "Remove the app, its login item and the hum command?" y; then
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-  pkill -fx "$APP/Contents/MacOS/dictate" 2>/dev/null || true
+  pkill -fx "$APP/Contents/MacOS/hum" 2>/dev/null || true
   rm -rf "$APP" "$PLIST"
   for d in "$HOME/.local/bin" "$HOME/bin" /usr/local/bin; do
-    [ -L "$d/dictate" ] && [ "$(readlink "$d/dictate")" = "$APP/Contents/MacOS/dictate" ] && rm -f "$d/dictate"
+    [ -L "$d/hum" ] && [ "$(readlink "$d/hum")" = "$APP/Contents/MacOS/hum" ] && rm -f "$d/hum"
   done
   tccutil reset Accessibility "$LABEL" >/dev/null 2>&1 || true
   tccutil reset Microphone "$LABEL" >/dev/null 2>&1 || true
@@ -52,10 +52,12 @@ if [ -e "$CONFIG_DIR" ]; then
   fi
 fi
 
-if security find-identity -v -p codesigning 2>/dev/null | grep -q '"dictate-dev"' \
-  && yes "Delete the dictate-dev signing certificate from your keychain?" n; then
-  security delete-identity -c dictate-dev >/dev/null 2>&1 && done_ "Certificate deleted"
-fi
+for cert in hum-dev dictate-dev; do
+  if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$cert\"" \
+    && yes "Delete the $cert signing certificate from your keychain?" n; then
+    security delete-identity -c "$cert" >/dev/null 2>&1 && done_ "Certificate deleted"
+  fi
+done
 
 # Only the installer's own clone, never a checkout you made.
 if [ -n "$SRC" ] && [ "$SRC" = "$DATA/src" ] && [ -d "$SRC" ] && yes "Delete the source the installer downloaded ($(size "$SRC"))?" y; then

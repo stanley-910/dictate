@@ -1,7 +1,7 @@
 # Models the installer offers, each pinned to a revision and checksum.
 # Sourced by setup.sh and fetch-model.sh; not run on its own.
 #
-# Cohere Transcribe is the model dictate is built and tuned for: the text
+# Cohere Transcribe is the model hum is built and tuned for: the text
 # rules, chunking and seam checks were all tuned on its output. Version 2
 # (cohere2-*) is the default; the first version (cohere-*) is still offered.
 # The others load and run through the same transcribe.cpp, as an option,
@@ -31,7 +31,7 @@ zh Chinese
 vi Vietnamese
 ko Korean'
 
-MODEL_DIR="${DICTATE_MODEL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/dictate/models}"
+MODEL_DIR="${HUM_MODEL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/hum/models}"
 
 # model_field ID N: field N (1-based) of the catalog line for ID.
 model_field() {

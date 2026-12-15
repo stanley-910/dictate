@@ -28,7 +28,7 @@ section() {
 }
 if [ -z "$last" ]; then
   # The first release: the whole history is too long to list.
-  feats="- The first tagged release. From here on, Dictate shows in the menu bar when a new one is out."
+  feats="- The first tagged release. From here on, Hum shows in the menu bar when a new one is out."
   fixes=""
 else
   feats="$(section feat)"; fixes="$(section fix)"
@@ -37,7 +37,7 @@ fi
 notes="$(
   [ -n "$feats" ] && printf '## New\n\n%s\n\n' "$feats"
   [ -n "$fixes" ] && printf '## Fixed\n\n%s\n\n' "$fixes"
-  printf 'Update from the menu bar (Update to %s…), or run `dictate update`.\n' "$version"
+  printf 'Update from the menu bar (Update to %s…), or run `hum update`.\n' "$version"
 )"
 
 if [ "$dry" = 1 ]; then
@@ -54,7 +54,7 @@ command -v gh >/dev/null || { echo "needs the GitHub CLI (gh)" >&2; exit 1; }
 echo "Running the tests"
 swift test >/dev/null 2>&1 || { echo "swift test failed" >&2; exit 1; }
 
-git tag -a "$tag" -m "dictate $version"
+git tag -a "$tag" -m "hum $version"
 git push -q origin "$tag"
-printf '%s\n' "$notes" | gh release create "$tag" --title "dictate $version" --notes-file - --verify-tag
+printf '%s\n' "$notes" | gh release create "$tag" --title "hum $version" --notes-file - --verify-tag
 echo "released $tag"

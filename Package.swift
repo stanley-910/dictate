@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "dictate",
+    name: "hum",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "dictate", targets: ["dictate"]),
+        .executable(name: "hum", targets: ["hum"]),
     ],
     targets: [
         // Prebuilt transcribe.cpp (ggml + Metal). Fetched by scripts/fetch-deps.sh.
@@ -26,9 +26,9 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "dictate",
+            name: "hum",
             dependencies: ["TranscribeCpp"],
-            path: "Sources/dictate",
+            path: "Sources/hum",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("AVFoundation"),
@@ -36,9 +36,9 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "dictateTests",
-            dependencies: ["dictate"],
-            path: "Tests/dictateTests",
+            name: "humTests",
+            dependencies: ["hum"],
+            path: "Tests/humTests",
             resources: [.copy("emoticons.json")]
         ),
     ]
