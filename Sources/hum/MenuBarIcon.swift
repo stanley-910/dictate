@@ -43,6 +43,10 @@ enum MenuBarIcon {
     /// `pulse`: the heart's dots grow about its centre with the voice, a step at a time.
     static func overlay(_ state: State, update: Bool, pulse: Int = 0) -> NSImage? {
         let key = "\(state)-\(update)-\(pulse)"
+        // Locked: the tests call it from several threads at once, and a
+        // dictionary written from two at a time corrupts itself.
+        overlayLock.lock()
+        defer { overlayLock.unlock() }
         if let cached = overlays[key] { return cached }
         let image = drawOverlay(state, update: update, pulse: pulse)
         overlays[key] = image
@@ -50,6 +54,7 @@ enum MenuBarIcon {
     }
 
     private static var overlays: [String: NSImage?] = [:]
+    private static let overlayLock = NSLock()
 
     private static func drawOverlay(_ state: State, update: Bool, pulse: Int) -> NSImage? {
         let heart: NSColor? = switch state {

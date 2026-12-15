@@ -109,4 +109,13 @@ struct MenuBarIconTests {
         let path = try #require(ProcessInfo.processInfo.environment["HUM_HEART_PULSE"])
         try #require(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
     }
+
+    /// Many threads at once share one cache without corrupting it.
+    @Test func overlayIsSafeFromManyThreads() {
+        let states: [MenuBarIcon.State] = [.idle, .dim, .recording, .transcribing]
+        DispatchQueue.concurrentPerform(iterations: 2000) { i in
+            _ = MenuBarIcon.overlay(states[i % 4], update: i % 3 == 0, pulse: i % (MenuBarIcon.pulseSteps + 1))
+        }
+        #expect(MenuBarIcon.overlay(.recording, update: false) != nil)
+    }
 }
