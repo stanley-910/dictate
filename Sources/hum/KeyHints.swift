@@ -13,9 +13,11 @@ final class KeyHints {
     static let keyFont = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
 
     /// The key that stops and transcribes, and Escape. Held to record: letting go stops.
-    static func hints(_ config: Config) -> [Hint] {
-        [Hint(key: keys(config.hotkey), action: config.mode == .hold ? "let go" : "transcribe"),
-         Hint(key: "⎋", action: "cancel")]
+    /// `pushToTalk`: the take began on `holdHotkey`, so letting go of that is what stops it.
+    static func hints(_ config: Config, pushToTalk: Bool = false) -> [Hint] {
+        let stop = pushToTalk ? config.holdHotkey.map { Hint(key: keys($0), action: "let go") } : nil
+        return [stop ?? Hint(key: keys(config.hotkey), action: config.mode == .hold ? "let go" : "transcribe"),
+                Hint(key: "⎋", action: "cancel")]
     }
 
     /// "control+space" as "⌃␣", as macOS writes shortcuts.

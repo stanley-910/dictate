@@ -244,7 +244,7 @@ struct GeneralPage: View {
                     Described("Position", "Or drag the pill anywhere; it stays where you leave it.")
                 }
                 Toggle(isOn: model.toggle(\.pillKeyHints, "pillKeyHints")) {
-                    Described("Show key hints", "The keys that copy, send and cancel, by the pill.")
+                    Described("Show key hints", "The keys that transcribe and cancel, by the pill.")
                 }
             }
             Section("Advanced") {

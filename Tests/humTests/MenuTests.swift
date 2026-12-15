@@ -17,6 +17,10 @@ import Testing
         c.hotkey = "right_command"
         c.mode = .hold
         #expect(line(c) == ["Right ⌘ let go", "⎋ cancel"])
+        // A take begun on the push-to-talk key names that key: letting go of it stops.
+        var p = Config()
+        p.holdHotkey = "right_option"
+        #expect(KeyHints.hints(p, pushToTalk: true).map { "\($0.key) \($0.action)" } == ["Right ⌥ let go", "⎋ cancel"])
         #expect(KeyHints.keys("option+shift+d") == "⌥⇧D")
         #expect(Config().pillKeyHints)
     }

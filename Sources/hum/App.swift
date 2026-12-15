@@ -511,6 +511,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         switch action {
         case .start:
             activeHotkey = i
+            // The hints name the key that started it: push to talk stops on letting go.
+            if config.pillKeyHints { indicator.keyHints = KeyHints.hints(config, pushToTalk: i > 0) }
             pressStarted = event == .press
             startRecording()
         case .stop:
