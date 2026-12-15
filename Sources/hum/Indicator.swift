@@ -475,8 +475,6 @@ enum PillClock {
     }
 
     static let frame: TimeInterval = 1.0 / 30
-    /// A decode this slow shows its elapsed seconds, so it is visibly alive.
-    static let slow: TimeInterval = 0.6
     /// From the stop, the frozen wave dims to `dimAlpha` over this long.
     static let dimSeconds: TimeInterval = 0.2
     static let dimAlpha: CGFloat = 0.3
@@ -508,9 +506,7 @@ enum PillClock {
             guard let remaining, remaining > 0 else { return .idle }
             return .countdown(first: untilTurnover(remaining))
         case .transcribing:
-            if reduceMotion {
-                return elapsed < slow ? .wake(after: slow - elapsed) : .countdown(first: untilNextSecond(elapsed))
-            }
+            // Its clock counts hundredths, so it ticks even with Reduce Motion.
             return .frames
         case .sendArmed:
             return reduceMotion ? .idle : .frames
@@ -544,8 +540,8 @@ enum PillClock {
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
-    /// Whole seconds of a slow decode, at least 1: "1s", "2s".
-    static func elapsed(_ seconds: TimeInterval) -> String { "\(max(1, Int(seconds)))s" }
+    /// A decode's time in hundredths, as most take well under a second: "0.42s".
+    static func elapsed(_ seconds: TimeInterval) -> String { String(format: "%.2fs", max(0, seconds)) }
 
     /// The text drawn beside the dot; nil draws only the waveform.
     static func label(_ mode: Indicator.Mode, elapsed: TimeInterval, remaining: TimeInterval?, note: String?) -> String? {
@@ -554,7 +550,7 @@ enum PillClock {
         case .armed: return escape
         case .ending: return remaining.map(countdown)
         case .micIssue: return note ?? noInput
-        case .transcribing: return elapsed >= slow ? self.elapsed(elapsed) : nil
+        case .transcribing: return self.elapsed(elapsed)
         case .nothing: return tooQuiet
         case .silent: return noSpeech
         case .sendArmed: return nil

@@ -219,23 +219,13 @@ struct PillStyleTests {
     }
 }
 
-/// With Reduce Motion a decode does not sweep: it wakes once to show its
-/// seconds, then only as each new second turns over.
+/// With Reduce Motion a decode does not sweep; only its clock moves.
 struct PillMotionTests {
-    @Test(arguments: [
-        (0.0, PillClock.Tick.wake(after: 0.6)),
-        (0.4, .wake(after: 0.2)),
-        (0.6, .countdown(first: 0.41)),
-        (2.7, .countdown(first: 0.31)),
-    ] as [(TimeInterval, PillClock.Tick)])
-    func decodeHoldsStill(_ elapsed: TimeInterval, _ want: PillClock.Tick) {
-        let got = PillClock.tick(.transcribing, elapsed: elapsed, moving: true, remaining: nil, reduceMotion: true)
-        switch (got, want) {
-        case (.countdown(let a), .countdown(let b)), (.wake(let a), .wake(let b)):
-            #expect(abs(a - b) < 1e-9)
-        default:
-            Issue.record("\(got) is not \(want)")
-        }
+    /// With Reduce Motion the waveform holds still, but the decode's clock
+    /// still counts its hundredths.
+    @Test(arguments: [0.0, 0.4, 2.7])
+    func decodeClockCountsUnderReduceMotion(_ elapsed: TimeInterval) {
+        #expect(PillClock.tick(.transcribing, elapsed: elapsed, moving: true, remaining: nil, reduceMotion: true) == .frames)
     }
 
     /// Recording still follows the voice: its waveform is the point.

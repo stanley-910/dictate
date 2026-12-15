@@ -42,7 +42,6 @@ struct IndicatorTests {
     }
 
     @Test func thresholds() {
-        #expect(PillClock.slow == 0.6)
         #expect(PillClock.frame == 1.0 / 30)
     }
 
@@ -64,10 +63,10 @@ struct IndicatorTests {
         (.ending, 0, nil, nil, nil),
         (.micIssue, 0, nil, nil, "No input"),
         (.micIssue, 0, nil, "Switching mic", "Switching mic"),
-        // A decode says nothing until it is slow, then counts its seconds.
-        (.transcribing, 0.59, nil, nil, nil),
-        (.transcribing, 0.6, nil, nil, "1s"),
-        (.transcribing, 2.7, nil, nil, "2s"),
+        // A decode counts from the stop in hundredths: most are under a second.
+        (.transcribing, 0, nil, nil, "0.00s"),
+        (.transcribing, 0.256, nil, nil, "0.26s"),
+        (.transcribing, 2.7, nil, nil, "2.70s"),
         (.nothing, 0, nil, nil, "Too quiet"),
         (.sendArmed, 0, nil, nil, nil),
         (.copied, 0, nil, nil, "Copied"),

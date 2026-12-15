@@ -345,7 +345,7 @@ recordings and history, the signing certificate and the downloaded source.
   was sound but no words came through (check the microphone, as for No
   input), and "No speech" when nothing rose above the room. From the
   stop the frozen waveform dims with a highlight passing through it while it
-  transcribes, and from 0.6 s it counts the seconds. While a send waits
+  transcribes, with its time counting up in hundredths (0.42s). While a send waits
   on Control, mint sweeps through the waveform, and so it does during a
   longer decode once Control has been held past the grace (letting go turns
   it back); with Reduce Motion the bars
