@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 5.9
 import PackageDescription
 
 let package = Package(
@@ -29,7 +29,6 @@ let package = Package(
             name: "dictate",
             dependencies: ["TranscribeCpp"],
             path: "Sources/dictate",
-            swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("AVFoundation"),
@@ -40,8 +39,7 @@ let package = Package(
             name: "dictateTests",
             dependencies: ["dictate"],
             path: "Tests/dictateTests",
-            resources: [.copy("emoticons.json")],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            resources: [.copy("emoticons.json")]
         ),
     ]
 )
