@@ -846,15 +846,23 @@ final class WaveView: NSView {
     /// A flat ⎋ badge: Escape once more cancels.
     private func drawKeycap(at x: CGFloat, mid: CGFloat) -> CGFloat {
         let k = PillStyle.keycap
-        let face = NSRect(x: x, y: mid - k.height / 2, width: k.width, height: k.height)
-        PillStyle.srgb(0xEBEBEF).setFill()
-        NSBezierPath(roundedRect: face, xRadius: 5, yRadius: 5).fill()
+        let face = NSRect(x: x, y: (mid - k.height / 2).rounded(), width: k.width, height: k.height)
+        // A light key on the glass, as the key hints draw theirs: no slab of white.
+        NSColor(white: 1, alpha: 0.16).setFill()
+        NSBezierPath(roundedRect: face, xRadius: 4.5, yRadius: 4.5).fill()
         let glyph = NSAttributedString(string: PillClock.escape, attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: PillStyle.srgb(0x1C1C20),
+            .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
+            .foregroundColor: PillStyle.primaryText,
         ])
-        let size = glyph.size()
-        glyph.draw(at: NSPoint(x: face.midX - size.width / 2, y: face.midY - size.height / 2))
+        // Centred on the glyph's ink, not its line box, which sits it low and to one side.
+        guard let cg = NSGraphicsContext.current?.cgContext else { return face.maxX }
+        let line = CTLineCreateWithAttributedString(glyph)
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        cg.saveGState()
+        cg.textMatrix = .identity
+        cg.textPosition = CGPoint(x: face.midX - ink.midX, y: face.midY - ink.midY)
+        CTLineDraw(line, cg)
+        cg.restoreGState()
         return face.maxX
     }
 

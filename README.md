@@ -319,8 +319,8 @@ recordings and history, the signing certificate and the downloaded source.
   Drag either end of the pill to make it bigger or smaller (0.8× to 1.6×);
   the size is kept too, and a double-click on an end puts it back.
 - `pillKeyHints` (default true) shows a small capsule by the pill while
-  recording with the stop key and what to hold with it (⌃Space transcribe
-  +⇧ copy +⌃ send ⎋ cancel by default), its corners matching the pill's;
+  recording with the stop key and Escape (⌃␣ transcribe, ⎋ cancel by
+  default), its corners matching the pill's;
   it sits under the pill, or over it when the pill is too low.
 - `pillWave` picks the pill's waveform: `halftone` (default), `bars`, `silk`,
   `weave` or `steps`. `pillCorners` is `capsule` (default), `rounded` or

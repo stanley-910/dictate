@@ -22,7 +22,7 @@ enum PillStyle {
     static let barPad: CGFloat = 7
     static let barWidth: CGFloat = 2.4, barGap: CGFloat = 2
     /// The flat ⎋ badge shown after a first Escape.
-    static let keycap = NSSize(width: 28, height: 19)
+    static let keycap = NSSize(width: 24, height: 18)
 
     static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
 

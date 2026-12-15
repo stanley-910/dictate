@@ -1,8 +1,6 @@
 import AppKit
 
-/// The small capsule by the pill: ⌃Space transcribe +⇧ copy +⌃ send
-/// ⎋ cancel, from the hotkey and delivery modifiers in the config. Copy
-/// and send are modifiers held with the stop, so they read as added to it.
+/// The small capsule by the pill: ⌃␣ transcribe, ⎋ cancel, from the hotkey.
 final class KeyHints {
     struct Hint: Equatable {
         let key: String
@@ -14,21 +12,25 @@ final class KeyHints {
     static let font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
     static let keyFont = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
 
-    /// The stop, then copy and send held with it, then cancel; a delivery
-    /// no modifier gives is left out. Held to record: letting go stops.
+    /// The key that stops and transcribes, and Escape. Held to record: letting go stops.
     static func hints(_ config: Config) -> [Hint] {
-        let symbols = ["control": "⌃", "option": "⌥", "command": "⌘", "shift": "⇧"]
-        // "⌃ Space" as "⌃Space": a modifier sits against the key it goes with.
-        let stop = ShortcutRecorder.display(config.hotkey).split(separator: " ").reduce("") { line, part in
-            line.isEmpty || symbols.values.contains(String(line.suffix(1))) ? line + part : line + " " + part
-        }
-        var out = [Hint(key: stop, action: config.mode == .hold ? "let go" : "transcribe")]
-        for delivery in [Config.Delivery.copy, .send] {
-            if let name = SettingsModel.modifierNames.first(where: { config.modifiers[$0] == delivery }), let key = symbols[name] {
-                out.append(Hint(key: "+" + key, action: delivery.rawValue))
+        [Hint(key: keys(config.hotkey), action: config.mode == .hold ? "let go" : "transcribe"),
+         Hint(key: "⎋", action: "cancel")]
+    }
+
+    /// "control+space" as "⌃␣", as macOS writes shortcuts.
+    static func keys(_ spec: String) -> String {
+        let symbols = ["control": "⌃", "ctrl": "⌃", "option": "⌥", "alt": "⌥", "command": "⌘", "cmd": "⌘",
+                       "shift": "⇧", "space": "␣", "return": "↩", "tab": "⇥", "escape": "⎋", "esc": "⎋"]
+        return spec.lowercased().split(separator: "+").map { part in
+            let p = String(part)
+            if let s = symbols[p] { return s }
+            if let side = ["right_", "left_"].first(where: p.hasPrefix) {
+                let key = String(p.dropFirst(side.count))
+                return (side == "right_" ? "Right " : "Left ") + (symbols[key] ?? key)
             }
-        }
-        return out + [Hint(key: "⎋", action: "cancel")]
+            return p.uppercased()
+        }.joined()
     }
 
     let panel: NSPanel
