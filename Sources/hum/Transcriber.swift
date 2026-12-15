@@ -60,8 +60,10 @@ final class Transcriber {
     /// path is dropped first.
     fileprivate func load() throws {
         let config = self.config
-        if model != nil, loadedFor == config.model { return }
         let path = config.modelURL.path
+        // The same setting can name a new file: the default resolves to the
+        // newest default once it is downloaded.
+        if model != nil, !Transcriber.stale(loadedFor: loadedFor, loadedPath: loadedPath, setting: config.model, path: path) { return }
         unload()
         guard FileManager.default.fileExists(atPath: path) else {
             throw HumError.modelMissing(path)
@@ -106,7 +108,15 @@ final class Transcriber {
     }
 
     private func unloadIfStale() {
-        if model != nil, loadedFor != config.model { unload() }
+        if model != nil, Transcriber.stale(loadedFor: loadedFor, loadedPath: loadedPath, setting: config.model, path: config.modelURL.path) {
+            unload()
+        }
+    }
+
+    /// Whether the resident model is not the one the config means now: another
+    /// setting, or the same one resolving to another file.
+    static func stale(loadedFor: String?, loadedPath: String?, setting: String, path: String) -> Bool {
+        loadedFor != setting || loadedPath != path
     }
 
     /// Waits for the work queued so far, then drops the model, held or not.

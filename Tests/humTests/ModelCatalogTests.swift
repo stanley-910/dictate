@@ -60,4 +60,12 @@ import Testing
         pgrep.waitUntilExit()
         #expect(pgrep.terminationStatus == 1, "the script's sleep outlived the cancel")
     }
+
+    /// A downloaded default replaces the old one at the next take, though the setting is unchanged.
+    @Test func newDefaultFileReloadsTheModel() {
+        let old = "/m/cohere-transcribe-03-2026-Q8_0.gguf", new = "/m/cohere-transcribe-2.0-Q8_0.gguf"
+        #expect(!Transcriber.stale(loadedFor: Config.defaultModel, loadedPath: old, setting: Config.defaultModel, path: old))
+        #expect(Transcriber.stale(loadedFor: Config.defaultModel, loadedPath: old, setting: Config.defaultModel, path: new))
+        #expect(Transcriber.stale(loadedFor: "~/other.gguf", loadedPath: old, setting: Config.defaultModel, path: old))
+    }
 }
