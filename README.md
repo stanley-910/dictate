@@ -126,7 +126,7 @@ recordings and history, the signing certificate and the downloaded source.
 ## Use
 
 - Hotkey (default Control+Space) starts recording; the menu bar heart turns
-  coral and pulses with your voice (still under Reduce Motion).
+  coral and the bird flaps its wings while you speak (still under Reduce Motion).
 - Same hotkey stops, transcribes, and pastes. The next recording can start
   while the last is still decoding; transcripts land in the order their
   recordings stopped, pasted wherever the cursor is then, even mid-recording.
