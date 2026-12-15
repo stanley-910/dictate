@@ -32,7 +32,26 @@ enum MenuBarIcon {
     }()
 
     /// What goes over the bird for `state`, or nil when nothing does.
-    static func overlay(_ state: State, update: Bool) -> NSImage? {
+    /// Loudness steps the heart pulses through while recording; 0 is at rest.
+    static let pulseSteps = 4
+
+    /// A normalized level (0...1) as a pulse step.
+    static func pulseStep(_ level: Float) -> Int {
+        Int((min(1, max(0, level)) * Float(pulseSteps)).rounded())
+    }
+
+    /// `pulse`: the heart's dots grow about its centre with the voice, a step at a time.
+    static func overlay(_ state: State, update: Bool, pulse: Int = 0) -> NSImage? {
+        let key = "\(state)-\(update)-\(pulse)"
+        if let cached = overlays[key] { return cached }
+        let image = drawOverlay(state, update: update, pulse: pulse)
+        overlays[key] = image
+        return image
+    }
+
+    private static var overlays: [String: NSImage?] = [:]
+
+    private static func drawOverlay(_ state: State, update: Bool, pulse: Int) -> NSImage? {
         let heart: NSColor? = switch state {
         case .recording: PillStyle.coral
         case .transcribing: PillStyle.ice
@@ -43,7 +62,16 @@ enum MenuBarIcon {
             let unit = rect.height / BirdDots.height
             if let heart {
                 heart.setFill()
+                let grow = 1 + 0.09 * CGFloat(pulse)
+                let c = NSPoint(x: BirdDots.heart.x * unit, y: BirdDots.heart.y * unit)
+                let t = NSAffineTransform()
+                t.translateX(by: c.x, yBy: c.y)
+                t.scale(by: grow)
+                t.translateX(by: -c.x, yBy: -c.y)
+                NSGraphicsContext.saveGraphicsState()
+                t.concat()
                 draw(in: rect, bigger: true) { inHeart($0) }
+                NSGraphicsContext.restoreGraphicsState()
             }
             if update {
                 PillStyle.sky.setFill()

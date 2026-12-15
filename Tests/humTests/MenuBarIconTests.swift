@@ -77,4 +77,36 @@ struct MenuBarIconTests {
         let path = try #require(ProcessInfo.processInfo.environment["HUM_MENUBAR_SAMPLES"])
         try #require(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
     }
+
+    /// Silence rests the heart; a full voice is the last step; one image per step is kept.
+    @Test func heartPulsesInSteps() {
+        #expect(MenuBarIcon.pulseStep(0) == 0)
+        #expect(MenuBarIcon.pulseStep(1) == MenuBarIcon.pulseSteps)
+        #expect(MenuBarIcon.pulseStep(2) == MenuBarIcon.pulseSteps)
+        #expect(MenuBarIcon.pulseStep(0.5) == 2)
+        let a = MenuBarIcon.overlay(.recording, update: false, pulse: 3)
+        #expect(a != nil && a === MenuBarIcon.overlay(.recording, update: false, pulse: 3))
+        #expect(a !== MenuBarIcon.overlay(.recording, update: false, pulse: 0))
+    }
+
+    /// The heart at each pulse step, 8x, to the PNG at `HUM_HEART_PULSE`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_HEART_PULSE"] != nil))
+    func heartPulseSheet() throws {
+        let size = MenuBarIcon.size, scale: CGFloat = 8, n = MenuBarIcon.pulseSteps + 1
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale) * n, pixelsHigh: Int(size.height * scale),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: CGFloat(rep.pixelsWide), height: CGFloat(rep.pixelsHigh)).fill()
+        for i in 0..<n {
+            let r = NSRect(x: CGFloat(i) * size.width * scale, y: 0, width: size.width * scale, height: size.height * scale)
+            MenuBarIcon.bird.draw(in: r)
+            MenuBarIcon.overlay(.recording, update: false, pulse: i)?.draw(in: r)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let path = try #require(ProcessInfo.processInfo.environment["HUM_HEART_PULSE"])
+        try #require(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
+    }
 }

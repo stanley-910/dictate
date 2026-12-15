@@ -152,9 +152,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         self.dictation = Dictation(config: config.withMenuPicks)
         self.deliveryFlags = config.deliveryModifierFlags
         super.init()
-        if config.indicator {
-            dictation.recorder.onLevel = { [indicator] level, _ in indicator.push(level: level) }
-        }
+        dictation.recorder.onLevel = levelHandler()
         indicator.look = PillLook(config)
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config.modifiers) : []
         indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
@@ -358,7 +356,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         dictation.config = config.withMenuPicks
         deliveryFlags = config.deliveryModifierFlags
         controlTapsOn = Self.controlTapsAllowed(config, hotkeys: hotkeys)
-        dictation.recorder.onLevel = config.indicator ? { [indicator] level, _ in indicator.push(level: level) } : nil
+        dictation.recorder.onLevel = levelHandler()
         indicator.look = PillLook(config)
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config.modifiers) : []
         settingsWindow.configChanged()
@@ -1116,7 +1114,30 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         recordingsWindow?.show()
     }
 
+    /// Levels go to the pill, if shown, and to the menu bar heart.
+    private func levelHandler() -> (Float, Int) -> Void {
+        let pill = config.indicator ? indicator : nil
+        return { [weak self] level, _ in
+            pill?.push(level: level)
+            DispatchQueue.main.async { self?.pulseHeart(level) }
+        }
+    }
+
+    /// How loud the voice is now, decaying between levels, as a step of `MenuBarIcon.pulseSteps`.
+    private var heartLevel: Float = 0
+    private var heartStep = 0
+
+    private func pulseHeart(_ level: Float) {
+        guard iconState == .recording, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        heartLevel = max(WaveView.normalize(level), heartLevel * 0.8)
+        let step = MenuBarIcon.pulseStep(heartLevel)
+        guard step != heartStep else { return }
+        heartStep = step
+        setIcon(.recording)
+    }
+
     private func setIcon(_ state: MenuBarIcon.State) {
+        if state != .recording { heartLevel = 0; heartStep = 0 }
         iconState = state
         guard let button = statusItem?.button else { return }
         button.title = ""
@@ -1133,7 +1154,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             button.addSubview(iconOverlay)
         }
         // The dot beside the bird while an update is waiting, seen without opening the menu.
-        let overlay = MenuBarIcon.overlay(state, update: updates.available != nil)
+        let overlay = MenuBarIcon.overlay(state, update: updates.available != nil, pulse: heartStep)
         iconOverlay.image = overlay
         iconOverlay.isHidden = overlay == nil
         button.setAccessibilityLabel(["Hum", state == .recording ? "recording" : state == .transcribing ? "transcribing" : nil,
