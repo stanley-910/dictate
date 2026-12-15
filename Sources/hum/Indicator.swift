@@ -802,21 +802,13 @@ final class WaveView: NSView {
             NSGraphicsContext.restoreGraphicsState()
         }
 
-        if h > waveH {
-            // A hairline between the waveform and the words.
-            NSColor(white: 1, alpha: 0.07).setFill()
-            NSRect(x: left, y: h - waveH, width: bounds.width - left * 2, height: 0.5).fill()
-        }
-
-        // The cut line in the recording light's coral, with a soft glow and a
-        // bead on top for the fingers to follow. It marks the waveform only:
-        // the words below hold still, so it stops short of them.
+        // The cut line in the recording light's coral, with a bead on top for
+        // the fingers to follow. It marks the waveform only: the words below
+        // hold still, so it stops short of them.
         let top = h - 6, bottom: CGFloat = h - waveH + 5
-        PillStyle.coral.withAlphaComponent(0.22).setFill()
-        NSBezierPath(roundedRect: NSRect(x: cutX - 2.5, y: bottom, width: 5, height: top - bottom), xRadius: 2.5, yRadius: 2.5).fill()
         PillStyle.coral.setFill()
-        NSBezierPath(roundedRect: NSRect(x: cutX - 1, y: bottom, width: 2, height: top - bottom), xRadius: 1, yRadius: 1).fill()
-        NSBezierPath(ovalIn: NSRect(x: cutX - 3, y: top - 5, width: 6, height: 6)).fill()
+        NSBezierPath(roundedRect: NSRect(x: cutX - 0.6, y: bottom, width: 1.2, height: top - bottom), xRadius: 0.6, yRadius: 0.6).fill()
+        NSBezierPath(ovalIn: NSRect(x: cutX - 2.5, y: top - 4.5, width: 5, height: 5)).fill()
 
         if edit.line < edit.end {
             let seconds = Double(edit.end - edit.line) / Recorder.targetRate
