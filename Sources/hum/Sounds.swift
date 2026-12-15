@@ -13,8 +13,23 @@ enum Sounds {
             sound = NSSound(named: name)
                 ?? NSSound(contentsOfFile: "/System/Library/Sounds/\(name).aiff", byReference: true)
         }
-        if sound == nil { log("sound not found: \(name)") }
-        sound?.play()
+        guard let sound else { return log("sound not found: \(name)") }
+        // A named sound is one shared copy: one still marked as playing (on a
+        // stalled Bluetooth stream, say) refuses to play again, silently.
+        if replay(sound, play: { $0.play() }, stop: { _ = $0.stop() }) == .restarted {
+            log("sound \(name) was stuck playing; restarted it")
+        } else if !sound.isPlaying {
+            log("sound \(name) did not play")
+        }
+    }
+
+    enum Outcome { case played, restarted, failed }
+
+    /// Plays `sound`; one that refuses is stopped and played again.
+    static func replay<S>(_ sound: S, play: (S) -> Bool, stop: (S) -> Void) -> Outcome {
+        if play(sound) { return .played }
+        stop(sound)
+        return play(sound) ? .restarted : .failed
     }
 }
 

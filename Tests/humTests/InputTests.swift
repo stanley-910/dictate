@@ -360,3 +360,20 @@ struct HeldModifiersTests {
         #expect(c.deliveryModifierFlags == .maskControl)
     }
 }
+
+/// A sound that refuses to play (stuck as playing) is stopped and played again.
+struct SoundReplayTests {
+    final class Fake { var stuck: Bool; var stops = 0; init(stuck: Bool) { self.stuck = stuck } }
+
+    @Test func aStuckSoundIsRestarted() {
+        let play = { (f: Fake) in !f.stuck }
+        let stop = { (f: Fake) in f.stops += 1; f.stuck = false }
+        let fine = Fake(stuck: false), stuck = Fake(stuck: true)
+        #expect(Sounds.replay(fine, play: play, stop: stop) == .played)
+        #expect(fine.stops == 0)
+        #expect(Sounds.replay(stuck, play: play, stop: stop) == .restarted)
+        #expect(stuck.stops == 1)
+        let dead = Fake(stuck: true)
+        #expect(Sounds.replay(dead, play: { _ in false }, stop: stop) == .failed)
+    }
+}
