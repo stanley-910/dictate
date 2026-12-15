@@ -254,9 +254,12 @@ recordings and history, the signing certificate and the downloaded source.
 - `latencyBudgetMs` (default 1000) is the slowest acceptable median latency
   over the last 20 dictations. Past it the log says so (and again when it is
   back under), and `hum stats` exits 1. 0 turns the check off.
-- `logQuietBeforeStop` (default false) adds "quiet N ms before the stop key"
-  to each stop timing line in the log: how long you had been silent when you
-  pressed stop. A number for tuning, nothing about what was said.
+- `logTimingDetails` (default false) adds numbers for tuning to the log,
+  nothing about what was said: "quiet N ms before the stop key" on each stop
+  timing line (how long you had been silent when you pressed stop), and an
+  "at stop" line with how many seconds were left to decode, how many early
+  cuts (`eagerCutSeconds`) were made while you talked, and the longest pause
+  in what was left. The older `logQuietBeforeStop` turns it on too.
 - Pauses longer than `maxPauseSeconds` (default 0.6) are shortened to it before
   decoding, since the model spends as long on silence as on speech. The two
   ends of a shortened pause are blended over 15 ms so the join does not

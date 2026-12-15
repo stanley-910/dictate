@@ -114,6 +114,10 @@ struct ModelDefaultTests {
         #expect(try !JSONDecoder().decode(Config.self, from: Data("{}".utf8)).logQuietBeforeStop)
         #expect(try JSONDecoder().decode(Config.self, from: Data(#"{"logQuietBeforeStop": true}"#.utf8)).logQuietBeforeStop)
         #expect(Config.isKey("logQuietBeforeStop"))
+        // Its newer name, which also turns on the stop details.
+        #expect(!Config().logsTimingDetails)
+        #expect(try JSONDecoder().decode(Config.self, from: Data(#"{"logTimingDetails": true}"#.utf8)).logsTimingDetails)
+        #expect(try JSONDecoder().decode(Config.self, from: Data(#"{"logQuietBeforeStop": true}"#.utf8)).logsTimingDetails)
     }
 
     @Test func transcriptStyleIsReadAndDefaultsToTheModels() throws {

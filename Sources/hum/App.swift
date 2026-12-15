@@ -702,7 +702,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             let shown = ms(t0, t1), played = ms(t1, Date())
             if shown + played >= 50 { log("after stop the pill took \(shown) ms and the stop sound \(played) ms") }
         }
-        let measureQuiet = config.logQuietBeforeStop
+        let measureQuiet = config.logsTimingDetails
         dictation.text(from: pcm, recording: true) { [weak self] result in
             var result = result
             // Off main, and only when needed: a long recording takes a moment.

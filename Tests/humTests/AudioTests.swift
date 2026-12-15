@@ -124,6 +124,19 @@ struct AudioTests {
         #expect(abs(cut - 9.9) < 0.05)
     }
 
+    /// Each cut says whether a pause made it; the longest pause past the
+    /// start is measured by the same quiet.
+    @Test func cutKindAndLongestPause() {
+        let room = { (s: Double) in AudioTests.noise(s, amplitude: 0.002) }
+        let pcm = Self.tone(9, amplitude: 0.1) + room(0.5) + Self.tone(6, amplitude: 0.1)
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate, eagerSeconds: 8)
+        #expect(chunker.firstCutKind(pcm[...])?.early == true)
+        #expect(abs((chunker.longestEagerPause(pcm[...]) ?? 0) - 0.5) <= 0.04)
+        #expect(chunker.longestEagerPause(Self.tone(5, amplitude: 0.1)[...]) == nil)
+        let full = Self.speech(70, talk: 0.4...1.2, pause: 0.12...0.25, seed: 2)
+        #expect(chunker.firstCutKind(full[...])?.early == false)
+    }
+
     /// A pause too near the end makes no cut: the stop would leave two
     /// pieces and a probe to decode. Arriving, it waits until it can tell.
     @Test func eagerCutWaitsForAudioAfterIt() {

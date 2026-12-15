@@ -120,10 +120,13 @@ struct Config: Codable {
     /// that is too slow: past it the log says so and `hum stats` fails.
     /// 0 = no check.
     var latencyBudgetMs: Int = 1000
-    /// Add "quiet N ms before the stop key" to the stop timing log line: how
-    /// long the take had been silent when the stop key came. A measurement
-    /// for tuning, so off unless asked for.
+    /// Extra numbers in the log for tuning: how long the take had been quiet
+    /// when the stop key came, and what was left to decode at the stop and
+    /// why. Off unless asked for.
+    var logTimingDetails = false
+    /// The old name of `logTimingDetails`; either turns it on.
     var logQuietBeforeStop = false
+    var logsTimingDetails: Bool { logTimingDetails || logQuietBeforeStop }
     /// Ask GitHub for the latest release on launch and once a day (the only
     /// network call hum makes; nothing about you is sent).
     var checkForUpdates: Bool = true
@@ -365,6 +368,7 @@ struct Config: Codable {
         history = try c.decodeIfPresent(Bool.self, forKey: .history) ?? d.history
         latencyBudgetMs = try c.decodeIfPresent(Int.self, forKey: .latencyBudgetMs) ?? d.latencyBudgetMs
         logQuietBeforeStop = try c.decodeIfPresent(Bool.self, forKey: .logQuietBeforeStop) ?? d.logQuietBeforeStop
+        logTimingDetails = try c.decodeIfPresent(Bool.self, forKey: .logTimingDetails) ?? d.logTimingDetails
         checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? d.checkForUpdates
         homophonePairs = try c.decodeIfPresent([HomophonePair].self, forKey: .homophonePairs) ?? d.homophonePairs
         pasteOrder = try c.decodeIfPresent(ClipboardHistory.Order.self, forKey: .pasteOrder) ?? d.pasteOrder

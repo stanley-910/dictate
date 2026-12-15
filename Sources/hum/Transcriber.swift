@@ -182,7 +182,8 @@ final class Transcriber {
     /// `audio`, read a bounded range at a time. `progress` gets the text so
     /// far after each piece, on the transcriber's queue.
     func begin(_ audio: LiveAudio, progress: @escaping (String) -> Void = { _ in }) -> LiveTranscript {
-        LiveTranscript(transcriber: self, chunker: Chunker(config: config), audio: audio, progress: progress)
+        LiveTranscript(transcriber: self, chunker: Chunker(config: config), audio: audio,
+                       details: config.logsTimingDetails, progress: progress)
     }
 
     /// Audio as the model gets it, pauses already shortened. On `queue` only.
@@ -488,6 +489,8 @@ final class LiveTranscript {
     private let chunker: Chunker
     private let audio: LiveAudio
     private let progress: (String) -> Void
+    /// Log what was left at the stop and why (`logTimingDetails`).
+    private let details: Bool
     private let timer: DispatchSourceTimer
     // Touched only on the transcriber's queue.
     private var cutter: LiveCutter
@@ -496,8 +499,9 @@ final class LiveTranscript {
 
     /// `chunker` is fixed at the start: a config reload mid-recording must
     /// not move cuts already made.
-    fileprivate init(transcriber: Transcriber, chunker: Chunker, audio: LiveAudio,
+    fileprivate init(transcriber: Transcriber, chunker: Chunker, audio: LiveAudio, details: Bool = false,
                      progress: @escaping (String) -> Void) {
+        self.details = details
         self.transcriber = transcriber
         self.chunker = chunker
         self.pieces = Pieces(chunker: chunker)
@@ -540,6 +544,12 @@ final class LiveTranscript {
             let ms = Int(Date().timeIntervalSince(t0) * 1000)
             log("transcribed \(seconds(pcm.count)) s of audio (\(seconds(self.pieces.fed)) s after pauses) in \(ms) ms after stop (\(self.pieces.summary), \(early) while recording)")
             completion(self.pieces.result)
+            // After the text has gone: measuring never holds it up.
+            if self.details {
+                let left = self.decoded < pcm.count ? pcm[self.decoded...] : []
+                let pause = self.chunker.longestEagerPause(left).map { "\(Int($0 * 1000)) ms" } ?? "none"
+                log("at stop: \(seconds(left.count)) s left to decode, \(self.cutter.earlyCuts) early cut\(self.cutter.earlyCuts == 1 ? "" : "s") while recording, longest pause past \(Int(self.chunker.eagerSeconds)) s in what was left \(pause)")
+            }
         }
     }
 
@@ -593,6 +603,8 @@ struct LiveCutter {
     /// Samples `decoded..<decoded + pending.count`.
     private var pending: [Float] = []
     private var cuts = 0
+    /// Cuts made at a pause (`Chunker.eagerSeconds`), for the log.
+    private(set) var earlyCuts = 0
     /// `pending.count` when `firstCut` last found nothing in it.
     private var looked = 0
 
@@ -613,8 +625,9 @@ struct LiveCutter {
         guard pending.count > looked else { return [] }
         var out: [(start: Int, samples: [Float])] = []
         var start = 0
-        while let cut = chunker.firstCut(pending[start...], final: false) {
+        while let (cut, early) = chunker.firstCutKind(pending[start...], final: false) {
             out.append((decoded + start, Array(pending[start..<cut])))
+            if early { earlyCuts += 1 }
             start = cut
         }
         pending.removeFirst(start)

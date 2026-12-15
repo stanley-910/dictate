@@ -59,6 +59,16 @@ struct Chunker {
         return pieces
     }
 
+    /// Quiet for an early cut, from the piece's first `from` frames: by the
+    /// room, and in any case under the voice: with hardly a quiet frame in
+    /// the start, the room's estimate is the voice itself.
+    private func eagerThreshold(_ pcm: ArraySlice<Float>, from: Int) -> Float {
+        let start = Silence.levels(pcm, frame: frame, limit: from)
+        guard !start.isEmpty else { return Silence.minimumRMS }
+        let loud = start.sorted()[Int(Double(start.count - 1) * 0.9)]
+        return min(Silence.threshold(start[...]), loud * Self.eagerQuiet)
+    }
+
     /// The audio left when a live recording stops, in pieces: only the
     /// `maxSeconds` cuts. An early cut there would only add a piece and a
     /// probe to decode after the stop, one after another, so the rest is
@@ -85,15 +95,38 @@ struct Chunker {
     /// Audio still arriving gets the same cuts as the whole clip: an answer
     /// given before the end never changes as more comes.
     func firstCut(_ pcm: ArraySlice<Float>, final: Bool = false) -> Int? {
+        firstCutKind(pcm, final: final)?.at
+    }
+
+    /// `firstCut`, and whether a pause made it (`eagerSeconds`).
+    func firstCutKind(_ pcm: ArraySlice<Float>, final: Bool = false) -> (at: Int, early: Bool)? {
         guard maxSeconds > 0 else { return nil }
         let full = fullCut(pcm)
         // A pause before the full cut was settled ends the piece there instead,
         // once `eagerAfter` follows it. Until then, wait; at the end, it is too late.
         switch eagerCut(pcm, before: full?.settled) {
-        case .cut(let at): return at
-        case .waiting: return final ? full?.cut : nil
-        case .none: return full?.cut
+        case .cut(let at): return (at, true)
+        case .waiting: return final ? full.map { ($0.cut, false) } : nil
+        case .none: return full.map { ($0.cut, false) }
         }
+    }
+
+    /// The longest pause in `pcm` past `eagerSeconds`, by the quiet an early
+    /// cut looks for, in seconds; nil when there is no such stretch to look
+    /// at. For the log: why a piece was or was not cut early.
+    func longestEagerPause(_ pcm: ArraySlice<Float>) -> Double? {
+        guard eagerSeconds > 0 else { return nil }
+        let from = Int(eagerSeconds * Double(rate)) / frame
+        let end = pcm.count / frame
+        guard end > from else { return nil }
+        let threshold = eagerThreshold(pcm, from: from)
+        var run = 0, longest = 0
+        for f in from..<end {
+            let at = pcm.startIndex + f * frame
+            run = Silence.level(pcm[at..<(at + frame)]) <= threshold ? run + 1 : 0
+            longest = max(longest, run)
+        }
+        return Double(longest) * Self.frameSeconds
     }
 
     enum Early: Equatable {
@@ -113,11 +146,7 @@ struct Chunker {
         let need = max(1, Int((Self.eagerPause / Self.frameSeconds).rounded()))
         let end = min(pcm.count / frame, before ?? .max)
         guard end >= from + need else { return .none }
-        // Quiet by the room, and in any case well under the voice: with hardly
-        // a quiet frame in the start, the room's estimate is the voice itself.
-        let start = Silence.levels(pcm, frame: frame, limit: from)
-        let loud = start.sorted()[Int(Double(start.count - 1) * 0.9)]
-        let threshold = min(Silence.threshold(start[...]), loud * Self.eagerQuiet)
+        let threshold = eagerThreshold(pcm, from: from)
         var run = 0
         for f in from..<end {
             let at = pcm.startIndex + f * frame
