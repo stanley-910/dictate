@@ -153,6 +153,23 @@ struct AudioTests {
         #expect(chunker.splitAtStop(long) == Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate).split(long))
     }
 
+    /// A pause just before the full cut settles cannot hold that cut up: the
+    /// full cut is made as soon as it is settled, live and on the whole clip.
+    @Test func aLatePauseDoesNotHoldUpTheFullCut() {
+        let room = { (s: Double) in AudioTests.noise(s, amplitude: 0.002) }
+        let pcm = Self.speech(29, talk: 0.4...1.2, pause: 0.12...0.25, seed: 2) + room(0.5)
+            + Self.speech(15, talk: 0.4...1.2, pause: 0.12...0.25, seed: 4)
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate, eagerSeconds: 8)
+        let plain = Chunker(maxSeconds: 30, maxPause: 0.6, rate: Self.rate)
+        #expect(chunker.firstCutKind(pcm[...])?.early == false)
+        #expect(chunker.split(pcm) == plain.split(pcm))
+        // As the audio arrives: the cut comes when the plain one does, never later.
+        for s in stride(from: 29.0, through: 44.0, by: 0.25) {
+            let n = min(pcm.count, Int(s * Double(Self.rate)))
+            #expect(chunker.firstCut(pcm[..<n]) == plain.firstCut(pcm[..<n]))
+        }
+    }
+
     /// With no pause, the full cut still comes; with no limit, nothing cuts.
     @Test func eagerCutFallsBackToTheFullCut() {
         // Talk with only short gaps, none a 0.3 s pause: the same pieces as without.

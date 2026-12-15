@@ -102,11 +102,12 @@ struct Chunker {
     func firstCutKind(_ pcm: ArraySlice<Float>, final: Bool = false) -> (at: Int, early: Bool)? {
         guard maxSeconds > 0 else { return nil }
         let full = fullCut(pcm)
-        // A pause before the full cut was settled ends the piece there instead,
-        // once `eagerAfter` follows it. Until then, wait; at the end, it is too late.
+        // A pause ends the piece there instead once `eagerAfter` follows it,
+        // but only if that came before the full cut was settled: once settled,
+        // the full cut stands and decodes at once. Until either, wait.
         switch eagerCut(pcm, before: full?.settled) {
         case .cut(let at): return (at, true)
-        case .waiting: return final ? full.map { ($0.cut, false) } : nil
+        case .waiting: return nil
         case .none: return full.map { ($0.cut, false) }
         }
     }
@@ -138,13 +139,16 @@ struct Chunker {
 
     /// Where a pause ends the first piece of `pcm` early: the middle of the
     /// first `eagerPause` of quiet that starts at least `eagerSeconds` in,
-    /// looking no further than frame `before`. Quiet is set by the room in
-    /// the piece's first `eagerSeconds`, so it is known before any such cut.
+    /// confirmed by `eagerAfter` of audio after it, all before frame `before`
+    /// (where the full cut was settled). Quiet is set by the room in the
+    /// piece's first `eagerSeconds`, so it is known before any such cut.
     func eagerCut(_ pcm: ArraySlice<Float>, before: Int? = nil) -> Early {
         guard eagerSeconds > 0 else { return .none }
         let from = Int(eagerSeconds * Double(rate)) / frame
         let need = max(1, Int((Self.eagerPause / Self.frameSeconds).rounded()))
         let end = min(pcm.count / frame, before ?? .max)
+        // What a cut can be confirmed by: the audio so far, or up to where the full cut settled.
+        let heard = before.map { min(pcm.endIndex, pcm.startIndex + $0 * frame) } ?? pcm.endIndex
         guard end >= from + need else { return .none }
         let threshold = eagerThreshold(pcm, from: from)
         var run = 0
@@ -153,7 +157,8 @@ struct Chunker {
             run = Silence.level(pcm[at..<(at + frame)]) <= threshold ? run + 1 : 0
             if run == need {
                 let at = pcm.startIndex + (f + 1 - need) * frame + need * frame / 2
-                return pcm.endIndex - at >= Int(Self.eagerAfter * Double(rate)) ? .cut(at) : .waiting
+                guard heard - at >= Int(Self.eagerAfter * Double(rate)) else { return before == nil ? .waiting : .none }
+                return .cut(at)
             }
         }
         return .none
