@@ -283,7 +283,17 @@ final class SettingsModel: ObservableObject {
     func result(_ phrase: String) -> String { config.withMenuPicks.postProcess(phrase) }
 
     /// The built-in shorthands, grouped, with what saying each gives now.
-    var shorthands: [(String, [(String, String)])] { config.withMenuPicks.shorthandRows() }
+    /// Each example run through the rules, worked out again only when the
+    /// config changes: the page redraws on every keystroke and slider step.
+    var shorthands: [(String, [(String, String)])] {
+        let picked = config.withMenuPicks
+        let key = (try? JSONEncoder().encode(picked)) ?? Data()
+        if let cached = shorthandCache, cached.key == key { return cached.rows }
+        let rows = picked.shorthandRows()
+        shorthandCache = (key, rows)
+        return rows
+    }
+    private var shorthandCache: (key: Data, rows: [(String, [(String, String)])])?
 
     // MARK: Dictionary
 
