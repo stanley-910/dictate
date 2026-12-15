@@ -221,6 +221,20 @@ struct PillStyleTests {
 
 /// Halftone's grid moves a whole number of dots each frame: a grid that
 /// slips part of a dot shimmers and the scroll reads as slow.
+/// Steps' LED rows: a quiet syllable lights the first row on both sides, the loudest fills all three.
+@Suite struct StepsMeterTests {
+    @Test func rowsLightByLevel() {
+        #expect(WaveView.ledLit(0, row: 1, of: 3) == 0)
+        #expect(WaveView.ledLit(0.2, row: 1, of: 3) == 1)
+        #expect(WaveView.ledLit(0.2, row: 2, of: 3) == 0)
+        #expect(WaveView.ledLit(0.5, row: 2, of: 3) == 1)
+        #expect(WaveView.ledLit(0.5, row: 3, of: 3) == 0)
+        #expect(WaveView.ledLit(1, row: 3, of: 3) == 1)
+        // A short ramp, not a jump, at a threshold.
+        #expect(WaveView.ledLit(0.35, row: 2, of: 3) == 0.5)
+    }
+}
+
 struct HalftoneGridTests {
     @Test func scrollStepIsWholeDots() {
         let dots = (PillStyle.barWidth + PillStyle.barGap) / WaveView.halftonePitch

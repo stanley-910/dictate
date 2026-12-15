@@ -1038,6 +1038,14 @@ final class WaveView: NSView {
 
     /// A repeatable 0..<1 for column `a`, so texture scrolls with the levels instead of flickering.
     /// Halftone's dot spacing: three to the scroll step, so the grid holds still.
+    /// How lit row `row` (1 is next to the centre) of an LED stack is at
+    /// level `e`: on past its threshold, with a short ramp so rows fade in.
+    static func ledLit(_ e: CGFloat, row: Int, of rows: Int) -> CGFloat {
+        let thresholds: [CGFloat] = [0.12, 0.35, 0.65]
+        let t = thresholds[min(thresholds.count - 1, (row - 1) * 3 / max(1, rows))]
+        return min(1, max(0, (e - t) / 0.08 + 0.5))
+    }
+
     static let halftonePitch = (PillStyle.barWidth + PillStyle.barGap) / 3
 
     static func noise(_ a: Int, _ salt: Int) -> CGFloat {
@@ -1182,19 +1190,28 @@ final class WaveView: NSView {
             }
             dots.draw(cg)
         case .steps:
-            let pitch: CGFloat = 4.2, sq: CGFloat = 2.6, gap: CGFloat = 0.9
+            // An LED meter: a centre square and three rows either side, one
+            // column to a scroll step. Both sides light at once, the lower a
+            // beat behind, so it stacks over and under rather than picking a side.
+            let pitch = PillStyle.barWidth + PillStyle.barGap, sq = PillStyle.barWidth, gap: CGFloat = 0.7
+            let rows = max(1, min(3, Int((half - sq / 2) / (sq + gap))))
             guard let range = columns(pitch, inset: sq / 2) else { return }
             var marks = Batch(color: color, send: send)
             for a in range {
-                let x = CGFloat(a) * pitch - shift, tp = taper(x), e = level(x) * tp
+                let x = CGFloat(a) * pitch - shift, tp = taper(x)
+                let up = level(x) * tp, down = (0.75 * level(x) + 0.25 * level(x - pitch)) * tp
                 let (mint, alpha) = ink((x - start) / span, tp)
-                marks.rect(CGRect(x: x - sq / 2, y: mid - 0.4, width: sq, height: 0.8), mint: mint, alpha: alpha * 0.5)
-                let n = Int((e * 3.4).rounded())
-                guard n > 0 else { continue }
-                let up = sin(CGFloat(a) * 0.28) >= 0
-                for j in 1...n {
-                    let y = up ? mid + 0.4 + gap + CGFloat(j - 1) * (sq + gap) : mid - 0.4 - CGFloat(j) * (sq + gap)
-                    batch.rect(CGRect(x: x - sq / 2, y: y, width: sq, height: sq), mint: mint, alpha: alpha)
+                marks.rect(CGRect(x: x - sq / 2, y: mid - sq / 2, width: sq, height: sq),
+                           mint: mint, alpha: alpha * (0.3 + 0.7 * min(1, up / 0.12)))
+                for (e, side) in [(up, CGFloat(1)), (down, -1)] {
+                    let lit = (1...rows).map { WaveView.ledLit(e, row: $0, of: rows) }
+                    let top = lit.lastIndex { $0 > 0.5 }
+                    for (k, on) in lit.enumerated() where on > 0.02 {
+                        // The outermost lit square a touch brighter: a meter's peak.
+                        let shade = on * (k == top ? 1 : 0.78)
+                        let y = mid + side * CGFloat(k + 1) * (sq + gap) - sq / 2
+                        batch.rect(CGRect(x: x - sq / 2, y: y, width: sq, height: sq), mint: mint, alpha: alpha * shade)
+                    }
                 }
             }
             marks.draw(cg)
