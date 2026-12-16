@@ -213,4 +213,48 @@ extension RewindTests {
         #expect(e.cut == pause)
         #expect(e.keptWords == 2)
     }
+
+    /// A time the model gives in squeezed audio maps back to the same moment in the take.
+    @Test func squeezedTimesMapBackPastThePauses() {
+        let pcm = Self.quiet(0.3) + Self.talk(1) + Self.quiet(1.5) + Self.talk(1)
+        let gaps = Silence.squeezeGaps(pcm, maxPause: 0.3, rate: Self.rate)
+        #expect(gaps.count == 1)
+        let squeezed = Silence.squeeze(pcm, gaps: gaps, rate: Self.rate)
+        #expect(squeezed == Silence.squeeze(pcm, maxPause: 0.3, rate: Self.rate))
+        #expect(squeezed.count == pcm.count - gaps[0].count)
+        // The second word starts 2.8 s into the take, 1.2 s sooner once squeezed.
+        let second = Int(2.8 * Double(Self.rate))
+        #expect(Silence.unsqueeze(second - gaps[0].count, gaps: gaps) == second)
+        #expect(Silence.unsqueeze(Self.rate / 2, gaps: gaps) == Self.rate / 2)
+        let back = second - gaps[0].count
+        let heard: [(text: String, range: Range<Int>)] = [("lunch", Self.rate / 2..<Self.rate), ("Tuesday", back..<(back + Self.rate / 2))]
+        let placed: [Rewind.Word] = Rewind.timed(heard, gaps: gaps, at: 1000)
+        let starts: [Int] = placed.map { $0.start }
+        #expect(starts == [1000 + Self.rate / 2, 1000 + second])
+        #expect(placed.allSatisfy { $0.timed })
+    }
+
+    /// With timed words the cut lands between the last word kept and the first
+    /// taken, however the snap fell: never inside a word, never past a grey one.
+    @Test func theCutFallsBetweenTimedWords() {
+        func w(_ t: String, _ a: Int, _ b: Int) -> Rewind.Word { Rewind.Word(text: t, start: a, end: b, timed: true) }
+        let words = [w("lunch", 0, 100), w("on", 100, 140), w("Tuesday", 200, 300)]
+        // Line before "on"'s middle: "on" is grey, so a snap into it is pulled back to its start.
+        #expect(Rewind.between(words, line: 115, snapped: 130, end: 400) == 100)
+        // Line past "on": the cut sits in the pause before "Tuesday", where it snapped.
+        #expect(Rewind.between(words, line: 150, snapped: 170, end: 400) == 170)
+        // A snap past "Tuesday"'s start is held at it.
+        #expect(Rewind.between(words, line: 150, snapped: 230, end: 400) == 200)
+        // Estimated words leave the snap alone.
+        let guessed = words.map { Rewind.Word(text: $0.text, start: $0.start, end: $0.end) }
+        #expect(Rewind.between(guessed, line: 115, snapped: 130, end: 400) == 130)
+    }
+
+    /// A piece the model timed keeps its words' places rather than an estimate.
+    @Test func timedPiecesKeepTheirPlaces() {
+        let pcm = Self.talk(2)
+        let timed = [Rewind.Word(text: "a", start: 100, end: 200, timed: true), Rewind.Word(text: "b", start: 9000, end: 20_000, timed: true)]
+        let words = Rewind.place([Rewind.Span(range: 0..<pcm.count, text: "a b", words: timed)], in: pcm, rate: Self.rate)
+        #expect(words == timed)
+    }
 }

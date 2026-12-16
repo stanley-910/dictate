@@ -1221,8 +1221,9 @@ final class WaveView: NSView {
         var line: Int { Int(position * CGFloat(end)) }
         /// Where a cut at the line lands (`Rewind.snap`), worked out once it is made.
         var cut: Int {
-            position >= 1 ? end
-                : Rewind.snap(line, stops: stops, levels: levels, frame: frame, rate: Int(Recorder.targetRate))
+            guard position < 1 else { return end }
+            let snapped = Rewind.snap(line, stops: stops, levels: levels, frame: frame, rate: Int(Recorder.targetRate))
+            return Rewind.between(words ?? [], line: line, snapped: snapped, end: end)
         }
 
         init(_ pcm: [Float], stops: [Int], bars count: Int) {

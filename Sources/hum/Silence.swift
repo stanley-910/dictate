@@ -22,41 +22,63 @@ enum Silence {
     /// `maxPause`, half kept at each end. `maxPause` 0 returns it unchanged.
     /// Quiet is below `threshold`, by default set from the whole clip's room.
     static func squeeze(_ pcm: [Float], maxPause: Double, rate: Int, threshold: Float? = nil) -> [Float] {
+        squeeze(pcm, gaps: squeezeGaps(pcm, maxPause: maxPause, rate: rate, threshold: threshold), rate: rate)
+    }
+
+    /// The stretches of `pcm` that `squeeze` takes out, in order: the middle
+    /// of each quiet run longer than `maxPause`.
+    static func squeezeGaps(_ pcm: [Float], maxPause: Double, rate: Int, threshold: Float? = nil) -> [Range<Int>] {
         let frame = max(1, Int(frameSeconds * Double(rate)))
         let frames = pcm.count / frame
-        guard let maxFrames = pauseFrames(maxPause), frames > maxFrames else { return pcm }
-
+        guard let maxFrames = pauseFrames(maxPause), frames > maxFrames else { return [] }
         let levels = Silence.levels(pcm[...], frame: frame)
         let threshold = threshold ?? Silence.threshold(levels[...])
-
-        let fade = Int(fadeSeconds * Double(rate))
         let keepHead = maxFrames / 2
         let keepTail = maxFrames - keepHead
-        var out: [Float] = []
-        out.reserveCapacity(pcm.count)
-        var copied = 0  // samples of pcm already handled
+        var gaps: [Range<Int>] = []
         var f = 0
         while f < frames {
             guard levels[f] <= threshold else { f += 1; continue }
             var end = f
             while end < frames && levels[end] <= threshold { end += 1 }
-            if end - f > maxFrames {
-                // Blend across the join rather than butt the two ends: a step
-                // in the room noise is a click, and the model hears a break.
-                // Centred on the cut, so the length is what a hard cut gives.
-                let out1 = (f + keepHead) * frame, in2 = (end - keepTail) * frame
-                let half = min(fade / 2, out1 - copied, pcm.count - in2)
-                out.append(contentsOf: pcm[copied..<(out1 - half)])
-                for k in 0..<(2 * half) {
-                    let w = (Float(k) + 0.5) / Float(2 * half) * .pi / 2
-                    out.append(pcm[out1 - half + k] * cos(w) + pcm[in2 - half + k] * sin(w))
-                }
-                copied = in2 + half
-            }
+            if end - f > maxFrames { gaps.append((f + keepHead) * frame..<(end - keepTail) * frame) }
             f = end
+        }
+        return gaps
+    }
+
+    /// `pcm` without `gaps`, each join crossfaded.
+    static func squeeze(_ pcm: [Float], gaps: [Range<Int>], rate: Int) -> [Float] {
+        guard !gaps.isEmpty else { return pcm }
+        let fade = Int(fadeSeconds * Double(rate))
+        var out: [Float] = []
+        out.reserveCapacity(pcm.count)
+        var copied = 0  // samples of pcm already handled
+        for gap in gaps {
+            // Blend across the join rather than butt the two ends: a step
+            // in the room noise is a click, and the model hears a break.
+            // Centred on the cut, so the length is what a hard cut gives.
+            let out1 = gap.lowerBound, in2 = gap.upperBound
+            let half = min(fade / 2, out1 - copied, pcm.count - in2)
+            out.append(contentsOf: pcm[copied..<(out1 - half)])
+            for k in 0..<(2 * half) {
+                let w = (Float(k) + 0.5) / Float(2 * half) * .pi / 2
+                out.append(pcm[out1 - half + k] * cos(w) + pcm[in2 - half + k] * sin(w))
+            }
+            copied = in2 + half
         }
         out.append(contentsOf: pcm[copied...])
         return out
+    }
+
+    /// Where sample `at` of squeezed audio was before `gaps` were taken out.
+    static func unsqueeze(_ at: Int, gaps: [Range<Int>]) -> Int {
+        var at = at
+        for gap in gaps {
+            guard at >= gap.lowerBound else { break }
+            at += gap.count
+        }
+        return at
     }
 
     /// The longest quiet run `squeeze` keeps, in frames; nil when it keeps all.

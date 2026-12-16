@@ -62,8 +62,31 @@ enum Rewind {
 
     struct Word: Equatable {
         let text: String
-        /// Where it is estimated to start and end in the take, in samples.
+        /// Where it starts and ends in the take, in samples.
         let start: Int, end: Int
+        /// Heard there by the model (`Transcriber.decodeTimed`); otherwise estimated (`place`).
+        var timed = false
+    }
+
+    /// A decoded piece: where it sits in the take, its text, and its words'
+    /// places when the model timed them.
+    struct Span: Equatable {
+        let range: Range<Int>
+        let text: String
+        var words: [Word]? = nil
+    }
+
+    /// Where a cut that snapped to `snapped` lands once kept to the words: in
+    /// the space between the last word the line keeps (`kept`, by their
+    /// middles) and the first it takes, so it never slices a word and takes
+    /// exactly the words shown grey. Only timed words are trusted for this;
+    /// estimated ones leave the cut where it snapped.
+    static func between(_ words: [Word], line: Int, snapped: Int, end: Int) -> Int {
+        guard !words.isEmpty, words.allSatisfy(\.timed) else { return snapped }
+        let kept = words.firstIndex { ($0.start + $0.end) / 2 >= line } ?? words.count
+        let lo = kept > 0 ? words[kept - 1].end : 0
+        let hi = kept < words.count ? words[kept].start : end
+        return hi <= lo ? lo : min(max(snapped, lo), hi)
     }
 
     /// The row of words under a rewind, laid out once so it holds still while
@@ -121,10 +144,17 @@ enum Rewind {
     /// laid along its speech in order, each taking time by its length, and
     /// the pauses between are skipped.
     static func place(_ spans: [(range: Range<Int>, text: String)], in pcm: [Float], rate: Int) -> [Word] {
+        place(spans.map { Span(range: $0.range, text: $0.text) }, in: pcm, rate: rate)
+    }
+
+    /// `place`, using the model's own timings for a piece that has them.
+    static func place(_ spans: [Span], in pcm: [Float], rate: Int) -> [Word] {
         let frame = max(1, Int(Silence.frameSeconds * Double(rate)))
         var out: [Word] = []
-        for (range, text) in spans {
-            let range = range.clamped(to: 0..<pcm.count)
+        for span in spans {
+            if let timed = span.words, !timed.isEmpty { out += timed; continue }
+            let (spanRange, text) = (span.range, span.text)
+            let range = spanRange.clamped(to: 0..<pcm.count)
             let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
             guard !words.isEmpty, !range.isEmpty else { continue }
             let levels = Silence.levels(pcm[range], frame: frame)
@@ -145,6 +175,16 @@ enum Rewind {
             }
         }
         return out
+    }
+
+    /// Words timed in squeezed audio (`decodeTimed`), placed in the recording:
+    /// back past the pauses `gaps` took out of a piece starting `at` there.
+    static func timed(_ words: [(text: String, range: Range<Int>)], gaps: [Range<Int>], at start: Int) -> [Rewind.Word] {
+        words.map { w in
+            let a = Silence.unsqueeze(w.range.lowerBound, gaps: gaps)
+            let b = max(a, Silence.unsqueeze(max(w.range.lowerBound, w.range.upperBound - 1), gaps: gaps) + 1)
+            return Rewind.Word(text: w.text, start: start + a, end: start + b, timed: true)
+        }
     }
 
     /// How many decoded pieces, ending at `ends`, a cut at `cut` keeps: those
