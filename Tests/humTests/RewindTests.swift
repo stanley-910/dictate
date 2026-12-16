@@ -171,30 +171,29 @@ extension RewindTests {
         #expect(LiveTranscript.reusable(earlier, from: 100, upTo: 250).map(\.range) == [100..<200])
     }
 
-    /// Scrubbing back, the line catches on a sentence end, holds while the fingers go a
-    /// little further, then lets go; with no words yet it runs free.
-    @Test func lineCatchesOnSentenceEnds() {
+    /// The line goes exactly where the fingers take it, sentence ends or not:
+    /// passing one only reports it, for a tick. It never stops or holds there.
+    @Test func sentenceEndsTickButNeverHoldTheLine() {
         let n = 16_000 * 10
         var e = WaveView.Edit([Float](repeating: 0.1, count: n), stops: [0], bars: 80)
-        e.scrub(-50, width: 1000)
-        #expect(abs(e.position - 0.95) < 0.0001)
         e.words = [Rewind.Word(text: "Hello", start: 0, end: n / 4), Rewind.Word(text: "there.", start: n / 4, end: n / 2),
                    Rewind.Word(text: "Again", start: n / 2, end: n * 3 / 4)]
-        // Going back past the sentence end at half way: it stops there.
-        let caught = e.scrub(-500, width: 1000)
-        #expect(caught)
-        #expect(e.position == 0.5)
-        // Held until the fingers have gone a further `breakaway`.
-        let again = e.scrub(-10, width: 1000)
-        #expect(!again)
-        #expect(e.position == 0.5)
-        e = WaveView.Edit([Float](repeating: 0.1, count: n), stops: [0], bars: 80)
-        e.words = [Rewind.Word(text: "there.", start: 0, end: n / 2)]
-        e.scrub(-600, width: 1000)
-        e.scrub(-10, width: 1000)
-        #expect(e.position == 0.5)
-        e.scrub(-10, width: 1000)
-        #expect(e.position < 0.5 && e.caught == nil)
+        // Within the last sentence: no tick, and the line is where the fingers put it.
+        let tick1 = e.scrub(-300, width: 1000)
+        #expect(!tick1)
+        #expect(abs(e.position - 0.7) < 0.0001)
+        // Over the sentence end at half way: a tick, and the line carries on past it.
+        let tick2 = e.scrub(-300, width: 1000)
+        #expect(tick2)
+        #expect(abs(e.position - 0.4) < 0.0001)
+        // Small moves just past it go on freely; nothing holds the line.
+        let tick3 = e.scrub(-10, width: 1000)
+        #expect(!tick3)
+        #expect(abs(e.position - 0.39) < 0.0001)
+        // Back over it the other way ticks too.
+        let tick4 = e.scrub(200, width: 1000)
+        #expect(tick4)
+        #expect(abs(e.position - 0.59) < 0.0001)
     }
 
     /// The words shown grey are the ones the cut takes: with the line just before a
@@ -213,11 +212,34 @@ extension RewindTests {
         #expect(e.cut == pause)
         #expect(e.keptWords == 2)
     }
-    /// Opening and letting go feel firmer than scrubbing, so the two can be told apart.
-    @Test func openAndReleaseKnockHarderThanScrubbing() {
+
+    /// Opening and recording taking over again feel firmer than scrubbing, so the two can be told apart.
+    @Test func openAndResumeKnockHarderThanScrubbing() {
         #expect(Rewind.Feel.open.taps.count > Rewind.Feel.sentence.taps.count)
-        #expect(Rewind.Feel.release.taps.count == Rewind.Feel.open.taps.count)
+        #expect(Rewind.Feel.resume.taps.count == Rewind.Feel.open.taps.count)
         #expect(Rewind.Feel.sentence.taps.map(\.pattern) == [.alignment])
         #expect(Rewind.Feel.open.taps.first?.pattern == .levelChange)
+    }
+
+    /// The knock after a rewind comes only when recording really takes over again.
+    @Test func resumeKnocksOnlyWhileTheSameTakeRecords() {
+        func k(resuming: Bool = true, shown: Bool = true, recording: Bool = true, sameTake: Bool = true, rewinding: Bool = false) -> Bool {
+            Rewind.knocksOnResume(resuming: resuming, shown: shown, recording: recording, sameTake: sameTake, rewinding: rewinding)
+        }
+        #expect(k())
+        // Closed because the take stopped, was cancelled or the pill hid: no knock.
+        #expect(!k(resuming: false))
+        // Cancelled during the bird's zoom back: hidden by the time it would knock.
+        #expect(!k(shown: false))
+        // Stopped and transcribing by then.
+        #expect(!k(recording: false))
+        // A new take, or a new rewind, began in between.
+        #expect(!k(sameTake: false))
+        #expect(!k(rewinding: true))
+        // Near the time limit or with cancel armed the take still records: it knocks.
+        #expect(Indicator.takeModes.isSuperset(of: [.recording, .armed, .ending]))
+        #expect(!Indicator.takeModes.contains(.transcribing))
+        // A take whose mic hears nothing does not say talk again: its gate is passed recording false.
+        #expect(Indicator.takeModes.contains(.micIssue))
     }
 }

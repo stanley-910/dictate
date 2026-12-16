@@ -466,11 +466,14 @@ final class Indicator {
     // MARK: Rewind
 
     private var rewinding: Bool { wave.edit != nil }
+    /// The modes of a take still recording: where a rewind may open, and after
+    /// which recording takes over again when it closes.
+    static let takeModes: Set<Mode> = [.recording, .armed, .ending, .micIssue]
 
     /// `dx`: points the fingers moved, left negative.
     private func scrolled(_ dx: CGFloat) {
         if !rewinding {
-            guard dx < 0, [.recording, .armed, .ending, .micIssue].contains(mode), let recorded else { return }
+            guard dx < 0, Indicator.takeModes.contains(mode), let recorded else { return }
             let pcm = recorded()
             let rate = Int(Recorder.targetRate)
             guard pcm.count >= rate else { return }
@@ -499,7 +502,7 @@ final class Indicator {
         // Against the rewind's own track, not the pill's width as it is now: the first
         // swipe arrives before it has widened (from the bird's short waveform, much
         // narrower), and would throw the line far back.
-        // Catching on a sentence end, the trackpad taps.
+        // Passing a sentence end, the trackpad ticks lightly; the line goes on.
         if wave.edit?.scrub(dx, width: Indicator.scrubTrack(resting: restingWidth)) == true {
             Rewind.Feel.sentence.play()
         }
@@ -507,21 +510,33 @@ final class Indicator {
     }
 
     /// Fingers or the button down (true) hold the rewind open; let go, the
-    /// cut is made `graceSeconds` later unless they come back.
+    /// cut is made `graceSeconds` later unless they come back, and recording
+    /// takes over again.
     private func held(_ held: Bool) {
         graceTimer?.invalidate()
         guard rewinding, !held else { return }
-        // Letting go knocks as opening did: the last moment the fingers can feel it.
-        Rewind.Feel.release.play()
         graceTimer = Timer.scheduledTimer(withTimeInterval: Indicator.graceSeconds, repeats: false) { [weak self] _ in
-            self?.endRewind(apply: true)
+            self?.endRewind(apply: true, resuming: true)
         }
     }
 
-    /// Closes a rewind in progress; with `apply`, makes its cut.
-    func endRewind(apply: Bool) {
+    /// Closes a rewind in progress; with `apply`, makes its cut. `resuming`:
+    /// the take goes on (the fingers let go), so when the live waveform is back
+    /// the trackpad knocks as it did on opening: talk again now. A take that
+    /// stops, cancels or hides with the rewind open does not knock.
+    func endRewind(apply: Bool, resuming: Bool = false) {
         graceTimer?.invalidate()
         guard let edit = wave.edit else { return }
+        // Which take and which rewind this close belongs to: the knock below may
+        // come after the bird's zoom back, by when the take may have ended.
+        let take = (show: showCount, rewind: rewindCount)
+        let knock = { [weak self] in
+            guard let self else { return }
+            if Rewind.knocksOnResume(resuming: resuming, shown: self.shown, recording: Indicator.takeModes.contains(self.mode) && self.mode != .micIssue,
+                                     sameTake: take == (self.showCount, self.rewindCount), rewinding: self.rewinding) {
+                Rewind.Feel.resume.play()
+            }
+        }
         let tail = apply && edit.cut < edit.end ? edit.cut : edit.end
         wave.close(tail: tail)
         wave.needsDisplay = true
@@ -532,11 +547,13 @@ final class Indicator {
                 guard let self, !self.rewinding else { return }
                 self.wave.finishClose()
                 if let frame = self.collapsedFrame { self.resize(to: frame.size) } else { self.updateHints() }
+                knock()
             }
         } else {
             wave.finishClose()
             // Placed again once the pill has shrunk back: see `resize`.
             if let frame = collapsedFrame { resize(to: frame.size) } else { updateHints() }
+            knock()
         }
         if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end) }
         updateReveal()
@@ -1242,41 +1259,21 @@ final class WaveView: NSView {
         }
 
         /// Where sentences end in the take, as fractions of it: after each word
-        /// ending in . ? or !, once the words are in. The line catches on these.
+        /// ending in . ? or !, once the words are in. Passing one ticks the trackpad.
         var sentenceEnds: [CGFloat] {
             guard let words, end > 0 else { return [] }
             return words.filter { w in w.text.last.map { ".?!".contains($0) } ?? false }
                 .map { CGFloat($0.end) / CGFloat(end) }
                 .filter { $0 > 0.005 && $0 < 0.995 }
         }
-        /// The sentence end the line is caught on, and how far past it the fingers have gone.
-        private(set) var caught: CGFloat?
-        private var pull: CGFloat = 0
-        /// How far past a sentence end the fingers go before the line lets go of it.
-        static let breakaway: CGFloat = 18
-
-        /// Moves the line by `dx` points on a track `width` points wide, catching on
-        /// the first sentence end it reaches and holding there until the fingers
-        /// have gone a further `breakaway`. True when it has just caught on one.
+        /// Moves the line by `dx` points on a track `width` points wide. It never
+        /// stops or holds anywhere: the fingers alone say where it goes. True
+        /// when it passed a sentence end on the way, for a light tick.
         @discardableResult
         mutating func scrub(_ dx: CGFloat, width: CGFloat) -> Bool {
-            let w = max(1, width)
-            if let at = caught {
-                pull += dx
-                guard abs(pull) >= Edit.breakaway else { return false }
-                position = min(1, max(0, at + pull / w))
-                caught = nil
-                pull = 0
-                return false
-            }
-            let from = position, to = min(1, max(0, position + dx / w))
-            let passed = sentenceEnds.filter { dx < 0 ? $0 < from && $0 >= to : $0 > from && $0 <= to }
-            guard let stop = dx < 0 ? passed.max() : passed.min() else { position = to; return false }
-            // The rest of this move is taken up by the catch: a quick swipe stops here too.
-            position = stop
-            caught = stop
-            pull = 0
-            return true
+            let from = position, to = min(1, max(0, position + dx / max(1, width)))
+            position = to
+            return Rewind.passed(sentenceEnds, from: from, to: to)
         }
     }
 

@@ -147,17 +147,31 @@ enum Rewind {
         return out
     }
 
-    /// What the trackpad does at each moment of a rewind. Opening and letting
-    /// go knock twice, firmly, so they read apart from the light tick of
-    /// catching on a sentence end while scrubbing. Letting go is the last moment
-    /// a tap can be felt: the cut, and talking again, follow once the fingers are off.
+    /// Whether a line moving from `from` to `to` (fractions of the take) went
+    /// over one of `marks`, or landed on one, either way.
+    static func passed(_ marks: [CGFloat], from: CGFloat, to: CGFloat) -> Bool {
+        guard from != to else { return false }
+        return marks.contains { to < from ? $0 < from && $0 >= to : $0 > from && $0 <= to }
+    }
+
+    /// Whether closing a rewind knocks to say recording has taken over again:
+    /// only when the fingers let it go (`resuming`), and only while that same
+    /// take is still shown and recording with no new rewind open. A close
+    /// because the take stopped, was cancelled or hid does not knock.
+    static func knocksOnResume(resuming: Bool, shown: Bool, recording: Bool, sameTake: Bool, rewinding: Bool) -> Bool {
+        resuming && shown && recording && sameTake && !rewinding
+    }
+
+    /// What the trackpad does at each moment of a rewind. Opening, and
+    /// recording taking over again once it closes, knock twice, firmly, so they
+    /// read apart from the light tick of passing a sentence end while scrubbing.
     enum Feel {
-        case open, sentence, release
+        case open, sentence, resume
 
         /// Each tap: its pattern and its delay after the first, in seconds.
         var taps: [(pattern: NSHapticFeedbackManager.FeedbackPattern, after: Double)] {
             switch self {
-            case .open, .release: [(.levelChange, 0), (.generic, 0.07)]
+            case .open, .resume: [(.levelChange, 0), (.generic, 0.07)]
             case .sentence: [(.alignment, 0)]
             }
         }
