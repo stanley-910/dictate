@@ -48,7 +48,7 @@ enum PillStyle {
         let key = "\(size) \(weight.rawValue)"
         if let f = fonts[key] { return f }
         var f = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
-        if let family = typeface.family,
+        if let family = typeface.family.flatMap(PillStyle.family),
            let named = NSFontManager.shared.font(withFamily: family, traits: [], weight: weight == .medium ? 6 : 8, size: size)
                 ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size) {
             let even: [NSFontDescriptor.FeatureKey: Int] = [.typeIdentifier: kNumberSpacingType, .selectorIdentifier: kMonospacedNumbersSelector]
@@ -57,6 +57,34 @@ enum PillStyle {
         fonts[key] = f
         return f
     }
+
+    /// The family to draw with for `pillFont`: a family name as it is, or a font
+    /// file's path (`/…` or `~/…`), loaded for Hum alone, as the family it holds.
+    /// nil: a file that is not there or holds no font.
+    static func family(_ setting: String) -> String? {
+        guard isFontFile(setting) else { return setting }
+        let path = (setting as NSString).expandingTildeInPath
+        if let known = loaded[path] { return known }
+        let url = URL(fileURLWithPath: path)
+        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+              let name = descriptors.lazy.compactMap({ CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String }).first
+        else { return nil }
+        // Loaded for this process only: nothing is installed in Font Book. One already
+        // loaded (or installed) is fine as it is.
+        var error: Unmanaged<CFError>?
+        if !CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) {
+            let code = error.map { CFErrorGetCode($0.takeRetainedValue()) } ?? 0
+            guard code == CTFontManagerError.alreadyRegistered.rawValue else { return nil }
+        }
+        // Only a family that now draws: else the system font, as for a family not installed.
+        guard NSFontManager.shared.font(withFamily: name, traits: [], weight: 5, size: 12) != nil else { return nil }
+        loaded[path] = name
+        return name
+    }
+    private static var loaded: [String: String] = [:]
+
+    /// A `pillFont` that names a font file rather than a family.
+    static func isFontFile(_ setting: String) -> Bool { setting.hasPrefix("/") || setting.hasPrefix("~/") }
 
     /// The pill's width for a label `label` points wide (0: none): the resting
     /// width unless the label and a short run of bars need more, capped at `maxWidth`.

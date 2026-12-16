@@ -207,10 +207,10 @@ recordings and history, the signing certificate and the downloaded source.
 - The menu's top line says whether the model is loaded (Ready), unloaded
   (Inactive, the next recording loads it), Recording or Transcribing.
 - Menu bar > Settings… (Cmd-, while the menu is open) opens a window for
-  everything in the config file: General, Appearance (theme, app icon, the
-  pill's waveform, corners, transparency, colours, and font and size for
-  its words and key hints, any font in Font Book, with a preview that
-  plays on hover), Shortcuts, Transcription (with Download Models…, the
+  everything in the config file: General, Appearance (theme, app icon, menu
+  bar icon, the bird, the pill's waveform, corners, transparency, colours,
+  and font and size for its words and key hints, any font in Font Book or a
+  font file chosen from disk, with a preview that plays on hover), Shortcuts, Transcription (with Download Models…, the
   installer's own list, checksums checked), Dictionary, Recordings and
   Updates. Each control writes only its own key, so hand edits and keys it
   does not show are kept.
@@ -357,15 +357,17 @@ recordings and history, the signing certificate and the downloaded source.
   wingtips last, and a wave passes along the waveform while it transcribes.
   When the text lands the waveform fills mint and the bird fades out with it
   (after a send it nods forward as it goes; "Copied" if the text went to the
-  clipboard); a cancel sinks the waveform flat as the bird drops away. The
-  menu bar menu's Appearance › Show the Bird turns it on and off. With
+  clipboard); a cancel sinks the waveform flat as the bird drops away. It is
+  in Settings › Appearance › Bird, with `birdClock`: `hover` (default) shows
+  the time under it only while you point at it, `always` all take. With
   Reduce Motion it stays still and the flush does not show.
-- `birdMatchesBackground` (default false; Settings › General › Pill › Match
+- `birdMatchesBackground` (default false; Settings › Appearance › Bird › Match
   the background, or the menu bar menu's Accessibility › Match the
   Background) makes the bird and its waveform black or white for what is
   actually under them, so they show on a white page in dark mode; the state
-  colours deepen over light to stay readable. It needs Screen Recording,
-  which turning it on asks for. Hum then looks at the patch under the bird and
+  colours deepen over light to stay readable. It needs Screen Recording:
+  turning it on makes a real screen-capture request, so macOS lists Hum under
+  Screen Recording and asks; if it is still off, that list opens to switch it on. Hum then looks at the patch under the bird and
   its waveform as it appears, when you drop it, and about once a second: a still a few
   pixels across, of everything but Hum's own windows, never a recording.
   Without the permission it keeps to light and dark mode.
@@ -374,7 +376,15 @@ recordings and history, the signing certificate and the downloaded source.
   default), its corners matching the pill's;
   it sits under the pill, or over it when the pill is too low.
 - `pillWave` picks the pill's waveform: `halftone` (default), `bars`, `silk`,
-  `weave` or `steps`. `pillCorners` is `capsule` (default), `rounded` or
+  `weave`, `steps`, `waterfall` or `mosaic`; the menu bar menu's Appearance
+  picks it too, each with a small picture of it. While recording the
+  waveform runs from the start, scrolling by faintly in silence. `pillFont` is
+  a family as Font Book names it, or the path of a font file (`/…` or `~/…`),
+  loaded for Hum alone. `menuBarIcon` is `bird` (default), `waveform` (five
+  bars with the state's light), `dot` (the classic ring, a coral dot while
+  recording, amber with a cancel armed, violet near the limit, half full
+  while transcribing, mint as the text lands) or `hidden` (open Hum again to
+  reach Settings). `pillCorners` is `capsule` (default), `rounded` or
   `square`. `pillTransparent: false` makes the pill solid; while it is on,
   `pillTransparency` (5 to 80, default 24) is how much of the desktop shows
   through. `pillColors` sets any of `background`, `waveform`, `recording`,

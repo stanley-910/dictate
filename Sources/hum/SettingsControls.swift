@@ -32,10 +32,14 @@ struct PillPreview: NSViewRepresentable {
 
     var look: PillLook
     var state: State
+    /// The font as set now: the preview shows it as soon as it is picked.
+    var typeface = PillStyle.typeface
 
     func makeNSView(context: Context) -> PillPreviewView { PillPreviewView() }
 
     func updateNSView(_ view: PillPreviewView, context: Context) {
+        // Settings runs in Hum itself: the font it shows is the one the pill draws with.
+        if PillStyle.typeface != typeface { PillStyle.typeface = typeface; view.typefaceChanged() }
         view.show(look: look, state: state)
     }
 }
@@ -64,6 +68,13 @@ final class PillPreviewView: NSView {
         surface.look = look
         self.state = state
         if changed { rest() }
+        layoutPill()
+        needsDisplay = true
+    }
+
+    /// The font changed: labels are measured and drawn again.
+    func typefaceChanged() {
+        wave.needsDisplay = true
         layoutPill()
         needsDisplay = true
     }
@@ -547,3 +558,77 @@ struct Keycaps: View {
     }
 }
 
+
+/// The pill's font: System, any family in Font Book, or a font file chosen from
+/// disk (kept as its path). An AppKit pop-up, so picking a family always writes it.
+struct FontPopUp: NSViewRepresentable {
+    /// `pillFont` as set: nil for System, a family name, or a file's path.
+    var value: String?
+    var set: (String?) -> Void
+
+    static let chooseFile = "\u{0}choose"
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: false)
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.picked(_:))
+        button.controlSize = .regular
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.parent = self
+        // Built once; again only when the chosen file's own row comes or goes.
+        let row = value.flatMap { PillStyle.isFontFile($0) ? $0 : nil }
+        if context.coordinator.built != .some(row) { FontPopUp.fill(button.menu!, value: value); context.coordinator.built = .some(row) }
+        button.selectItem(at: FontPopUp.index(in: button.menu!, of: value))
+    }
+
+    /// System, the families, a chosen file (if one is set), and Choose File….
+    static func fill(_ menu: NSMenu, value: String?) {
+        menu.removeAllItems()
+        func add(_ title: String, _ tag: String) {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.representedObject = tag
+            menu.addItem(item)
+        }
+        add("System", "")
+        menu.addItem(.separator())
+        if let value, PillStyle.isFontFile(value) {
+            add((value as NSString).lastPathComponent, value)
+            menu.addItem(.separator())
+        }
+        for family in SettingsModel.fontFamilies { add(family, family) }
+        menu.addItem(.separator())
+        add("Choose Font File…", chooseFile)
+    }
+
+    static func index(in menu: NSMenu, of value: String?) -> Int {
+        menu.items.firstIndex { ($0.representedObject as? String) == (value ?? "") } ?? 0
+    }
+
+    final class Coordinator: NSObject {
+        var parent: FontPopUp?
+        var built: String?? = .none
+
+        @objc func picked(_ sender: NSPopUpButton) {
+            guard let parent, let tag = sender.selectedItem?.representedObject as? String else { return }
+            guard tag == FontPopUp.chooseFile else { return parent.set(tag.isEmpty ? nil : tag) }
+            // Back on what was set until a file is picked.
+            sender.selectItem(at: FontPopUp.index(in: sender.menu!, of: parent.value))
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.font]
+            panel.allowsMultipleSelection = false
+            panel.message = "A font file for the pill and the key hints"
+            // A sheet on Settings, not a modal loop: the rest of Hum keeps running.
+            let chosen: (NSApplication.ModalResponse) -> Void = { response in
+                guard response == .OK, let url = panel.url else { return }
+                guard PillStyle.family(url.path) != nil else { return NSSound.beep() }
+                parent.set(url.path)
+            }
+            if let window = sender.window { panel.beginSheetModal(for: window, completionHandler: chosen) } else { panel.begin(completionHandler: chosen) }
+        }
+    }
+}

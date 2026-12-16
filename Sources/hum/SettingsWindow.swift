@@ -305,14 +305,6 @@ struct GeneralPage: View {
                 } label: {
                     Described("Position", "Or drag the pill anywhere; it stays where you leave it.")
                 }
-                Toggle(isOn: model.toggle(\.pillBird, "pillBird")) {
-                    Described("Show the bird instead", "Tap it to stop, scroll on it to rewind, drag it to move it.")
-                }
-                Toggle(isOn: Binding(get: { model.config.birdMatchesBackground },
-                                     set: { on in model.set("birdMatchesBackground", on); if on { BirdBackdrop.ask() } })) {
-                    Described("Match the background", "Black or white for what's under the bird and its waveform. Needs Screen Recording; Hum only looks at the few pixels under them.")
-                }
-                .disabled(!model.config.pillBird)
                 Toggle(isOn: model.toggle(\.pillKeyHints, "pillKeyHints")) {
                     Described("Show key hints", "The keys that transcribe and cancel, by the pill.")
                 }
@@ -353,12 +345,41 @@ struct AppearancePage: View {
                 } label: {
                     Described("App icon", "Shown in the Dock while Settings is open.")
                 }
+                Picker(selection: model.binding(\.menuBarIcon) { model.set("menuBarIcon", $0.rawValue) }) {
+                    Text("Bird").tag(Config.MenuBarIconChoice.bird)
+                    Text("Waveform").tag(Config.MenuBarIconChoice.waveform)
+                    Text("Dot").tag(Config.MenuBarIconChoice.dot)
+                    Text("Hidden").tag(Config.MenuBarIconChoice.hidden)
+                } label: {
+                    Described("Menu bar icon", "Hidden: open Hum again to get back to Settings.")
+                }
             } header: {
                 SectionHeader("Theme")
             }
             Section {
+                Toggle(isOn: model.toggle(\.pillBird, "pillBird")) {
+                    Described("Show the bird instead of the pill", "Tap it to stop, scroll on it to rewind, drag it to move it.")
+                }
+                Picker(selection: model.binding(\.birdClock) { model.set("birdClock", $0.rawValue) }) {
+                    Text("On Hover").tag(Config.BirdClock.hover)
+                    Text("Always").tag(Config.BirdClock.always)
+                } label: {
+                    Described("Time under the bird", "The take's time, shown when you point at the bird or all the time.")
+                }
+                .disabled(!model.config.pillBird)
+                Toggle(isOn: Binding(get: { model.config.birdMatchesBackground },
+                                     set: { on in model.set("birdMatchesBackground", on); if on { BirdBackdrop.ask() } })) {
+                    Described("Match the background", BirdBackdrop.allowed || !model.config.birdMatchesBackground
+                              ? "Black or white for what's under the bird and its waveform. Needs Screen Recording; Hum only looks at the few pixels under them."
+                              : "Screen Recording is off for Hum, so the bird follows light and dark mode. Turn it on in System Settings › Privacy & Security › Screen Recording.")
+                }
+                .disabled(!model.config.pillBird)
+            } header: {
+                Text("Bird")
+            }
+            Section {
                 VStack(spacing: 10) {
-                    PillPreview(look: look, state: model.previewState)
+                    PillPreview(look: look, state: model.previewState, typeface: PillStyle.Typeface(model.config))
                         .frame(height: 96)
                         .help("Hover to play")
                     Segments(selection: $model.previewState, options: PillPreview.State.allCases.map { ($0, $0.title) })
@@ -374,13 +395,11 @@ struct AppearancePage: View {
                     Segments(selection: model.binding(\.pillCorners) { model.set("pillCorners", $0.rawValue) },
                              options: PillLook.Corners.allCases.map { ($0, $0.title) })
                 }
-                Picker(selection: Binding(get: { model.config.pillFont ?? "" },
-                                          set: { model.set("pillFont", $0.isEmpty ? nil : $0) })) {
-                    Text("System").tag("")
-                    Divider()
-                    ForEach(SettingsModel.fontFamilies, id: \.self) { Text($0).tag($0) }
+                LabeledContent {
+                    FontPopUp(value: model.config.pillFont) { model.set("pillFont", $0) }
+                        .fixedSize()
                 } label: {
-                    Described("Font", "For the pill and the key hints. Any font in Font Book.")
+                    Described("Font", "For the pill and the key hints. Any font in Font Book, or a font file.")
                 }
                 LabeledContent("Size") {
                     Stepper(value: Binding(get: { model.config.pillFontSize }, set: { model.set("pillFontSize", $0) }),

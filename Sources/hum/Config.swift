@@ -83,6 +83,11 @@ struct Config: Codable {
     /// The bird is black or white for what is under it, looked at about once a
     /// second (needs Screen Recording); off: white in dark mode, black in light.
     var birdMatchesBackground: Bool = false
+    /// The take's time under the bird: on hover, or always.
+    var birdClock: BirdClock = .hover
+    /// The menu bar icon: the bird, a waveform, the classic dot, or hidden (open
+    /// Hum again to reach Settings).
+    var menuBarIcon: MenuBarIconChoice = .bird
     /// The pill's waveform: bars, halftone, silk, weave, steps, waterfall or mosaic.
     var pillWave: PillLook.Wave = .halftone
     /// The pill's corners: capsule, rounded or square.
@@ -264,6 +269,8 @@ struct Config: Codable {
     }
     enum Appearance: String, Codable, CaseIterable { case system, light, dark }
     enum AppIconChoice: String, Codable, CaseIterable { case system, paper, night }
+    enum BirdClock: String, Codable, CaseIterable { case hover, always }
+    enum MenuBarIconChoice: String, Codable, CaseIterable { case bird, waveform, dot, hidden }
     enum IndicatorPosition: String, Codable {
         case bottom, top
         case topLeft = "top-left", topRight = "top-right"
@@ -341,6 +348,8 @@ struct Config: Codable {
         pillKeyHints = try c.decodeIfPresent(Bool.self, forKey: .pillKeyHints) ?? d.pillKeyHints
         pillBird = try c.decodeIfPresent(Bool.self, forKey: .pillBird) ?? d.pillBird
         birdMatchesBackground = try c.decodeIfPresent(Bool.self, forKey: .birdMatchesBackground) ?? d.birdMatchesBackground
+        birdClock = (try? c.decodeIfPresent(BirdClock.self, forKey: .birdClock)) ?? d.birdClock
+        menuBarIcon = (try? c.decodeIfPresent(MenuBarIconChoice.self, forKey: .menuBarIcon)) ?? d.menuBarIcon
         pillWave = (try? c.decodeIfPresent(PillLook.Wave.self, forKey: .pillWave)) ?? d.pillWave
         pillCorners = (try? c.decodeIfPresent(PillLook.Corners.self, forKey: .pillCorners)) ?? d.pillCorners
         pillTransparent = try c.decodeIfPresent(Bool.self, forKey: .pillTransparent) ?? d.pillTransparent

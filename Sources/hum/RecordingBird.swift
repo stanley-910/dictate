@@ -57,6 +57,8 @@ final class RecordingBird {
     private var clockSecond = -1, clockText = "0:00"
     /// Picks its colour from what is under it (`birdMatchesBackground`); else from the system.
     var matchesBackground = false
+    /// The time shows under it all take, not only while pointed at.
+    var clockAlways = false
     private var lastLook = Date.distantPast
     private var shown = false
     private var hoverOffAt: Date?
@@ -330,9 +332,9 @@ final class RecordingBird {
 
         // Always flying: a slow, steady flap, faster as you talk.
         driver.step(dt, level: state == .recording ? voice : 0, mode: still ? .idle : .flying)
-        // The time shows only while you point at it, and only while it records; a
+        // The time shows while you point at it (or all take, `clockAlways`), only while it records; a
         // state with something to say says it there without pointing.
-        view.showClock = hovered && state == .recording
+        view.showClock = (hovered || clockAlways) && state == .recording
         let said = look?(view.white)
         view.note = said?.note
         view.heartColour = said?.heart ?? PillStyle.coral

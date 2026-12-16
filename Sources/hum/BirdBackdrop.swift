@@ -20,10 +20,20 @@ enum BirdBackdrop {
     /// Whether Hum may look at the screen.
     static var allowed: Bool { CGPreflightScreenCaptureAccess() }
 
-    /// Asks macOS for Screen Recording, once; it shows its own prompt or Settings.
+    /// Asks macOS for Screen Recording. An app shows up in System Settings' Screen
+    /// Recording list only once it really tries to capture, so this asks
+    /// ScreenCaptureKit for the shareable screens: macOS adds Hum to the list and shows
+    /// its prompt. If that still leaves Hum without it (the prompt was shown before
+    /// and macOS stays silent now), the list opens, with Hum in it to switch on.
     static func ask() {
         guard !allowed else { return }
-        _ = CGRequestScreenCaptureAccess()
+        Task.detached(priority: .userInitiated) {
+            _ = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            await MainActor.run {
+                guard !allowed, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") else { return }
+                NSWorkspace.shared.open(url)
+            }
+        }
     }
 
     /// Looks at what is under `rect` (screen points, y up) on `screen`, leaving out

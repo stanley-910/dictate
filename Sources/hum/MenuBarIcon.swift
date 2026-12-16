@@ -150,3 +150,87 @@ enum MenuBarIcon {
         path.fill()
     }
 }
+
+// MARK: Other icons (`menuBarIcon`)
+
+extension MenuBarIcon {
+    /// The classic look: a ring at rest, a dot in the state's colour.
+    enum Dot: Equatable { case idle, dim, recording, armed, ending, transcribing, landed }
+
+    /// What the classic dot shows for the icon's state and the pill's mode.
+    static func dot(_ state: State, mode: Indicator.Mode?) -> Dot {
+        switch state {
+        case .dim: return .dim
+        case .transcribing: return .transcribing
+        case .recording: return mode == .armed ? .armed : mode == .ending ? .ending : .recording
+        case .idle: return [.pasted, .sent, .copied].contains(mode) ? .landed : .idle
+        }
+    }
+
+    /// The dot's colour when it is filled; nil: a ring in the menu bar's ink.
+    static func color(_ dot: Dot) -> NSColor? {
+        switch dot {
+        case .idle, .dim: nil
+        case .recording: PillStyle.coral
+        case .armed: PillStyle.amber
+        case .ending: PillStyle.violet
+        case .transcribing: PillStyle.ice
+        case .landed: PillStyle.mint
+        }
+    }
+
+    /// The dot, 18 points square. Drawn when shown, so a ring follows the menu bar's light or dark.
+    static func dot(_ dot: Dot) -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            let r: CGFloat = 4.5, c = NSPoint(x: 9, y: 9)
+            let disc = NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
+            switch dot {
+            case .idle, .dim:
+                (dot == .dim ? NSColor.tertiaryLabelColor : NSColor.labelColor).setStroke()
+                let ring = NSBezierPath(ovalIn: disc.insetBy(dx: 0.7, dy: 0.7))
+                ring.lineWidth = 1.4
+                ring.stroke()
+            case .transcribing:
+                // Half full, as the old ◐: working on it.
+                PillStyle.ice.setStroke()
+                let ring = NSBezierPath(ovalIn: disc.insetBy(dx: 0.7, dy: 0.7))
+                ring.lineWidth = 1.4
+                ring.stroke()
+                PillStyle.ice.setFill()
+                let half = NSBezierPath()
+                half.appendArc(withCenter: c, radius: r, startAngle: 90, endAngle: 270)
+                half.close()
+                half.fill()
+            default:
+                color(dot)?.setFill()
+                NSBezierPath(ovalIn: disc).fill()
+            }
+            return true
+        }
+        image.accessibilityDescription = "Hum"
+        return image
+    }
+
+    /// Five bars, as the menu's top line draws them, with the state's light before
+    /// them when it has one (`light`). Drawn when shown, in the menu bar's ink.
+    static func waveform(_ heights: [CGFloat], light: NSColor?) -> NSImage {
+        let lead: CGFloat = light == nil ? 0 : 8
+        let width = lead + CGFloat(heights.count) * 4.2 - 1.8 + 4
+        let image = NSImage(size: NSSize(width: ceil(width), height: 18), flipped: false) { _ in
+            let mid: CGFloat = 9
+            if let light {
+                light.setFill()
+                NSBezierPath(ovalIn: NSRect(x: 2, y: mid - 2.75, width: 5.5, height: 5.5)).fill()
+            }
+            NSColor.labelColor.setFill()
+            for (i, h) in heights.enumerated() {
+                let height = max(2.4, 13 * h)
+                let x = 2 + lead + CGFloat(i) * 4.2
+                NSBezierPath(roundedRect: NSRect(x: x, y: mid - height / 2, width: 2.4, height: height), xRadius: 1.2, yRadius: 1.2).fill()
+            }
+            return true
+        }
+        image.accessibilityDescription = "Hum"
+        return image
+    }
+}

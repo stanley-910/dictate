@@ -134,6 +134,10 @@ final class Indicator {
     var birdEnabled = false
     /// The bird picks black or white from what is under it (`birdMatchesBackground`).
     var birdMatchesBackground = false
+    /// The take's time shows under the bird all the time, not only on hover (`birdClock`).
+    var birdClockAlways = false { didSet { bird?.clockAlways = birdClockAlways } }
+    /// The mode as shown changed (nil: hidden), for the menu bar icon.
+    var onMode: ((Mode?) -> Void)?
     /// The bird was tapped: stop the recording.
     var onBirdTap: (() -> Void)?
     /// Where the bird is on screen (nil: not shown), for clicks on it not to count as a shortcut.
@@ -254,6 +258,7 @@ final class Indicator {
             bird = b
             b.takeStart = takeStart
             b.matchesBackground = birdMatchesBackground
+            b.clockAlways = birdClockAlways
             // On the screen you are typing on, where the pill would rest there.
             let mouse = NSEvent.mouseLocation
             let screen = RecordingBird.focusedScreen() ?? NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
@@ -292,8 +297,10 @@ final class Indicator {
     func hide() {
         endRewind(apply: false)
         shown = false
+        onMode?(nil)
         // Whatever this take showed, a bird still up goes.
-        bird?.hide(mode == .pasted || mode == .sent ? .landed : .fade)
+        // Held green as the pill is (`pastedHold`), then gone; a send nods as it goes.
+        bird?.hide(mode == .sent ? .nod : mode == .pasted ? .landed : .fade)
         revealed = false
         updateHints()
         stopTimer()
@@ -358,17 +365,7 @@ final class Indicator {
         wave.since = since
         if mode == .transcribing || mode == .sendArmed { wave.startSweep() }
         changed(realign: true)
-        if birdOn && shown && (mode == .pasted || mode == .sent) {
-            // Over the bird the mint fills in, then bird and waveform go together; a send nods.
-            let count = showCount, landed = mode
-            DispatchQueue.main.asyncAfter(deadline: .now() + PillClock.fillIn + PillClock.frame) { [weak self] in
-                guard let self, self.showCount == count, self.mode == landed else { return }
-                // The fill drawn whole before it fades: the bird's frames stop as it goes.
-                self.wave.needsDisplay = true
-                self.wave.displayIfNeeded()
-                self.leaveBird(landed == .sent ? .nod : .landed)
-            }
-        }
+        onMode?(mode)
         // Only a bird already up: a new take's bird is set up by `show`.
         if birdOn && shown && bird?.isShown == true { birdFollowsMode(); updateReveal() }
         updateHints()
@@ -1156,7 +1153,9 @@ final class WaveView: NSView {
     /// Whether a tick would change anything drawn.
     var moving: Bool {
         switch mode {
-        case .recording, .armed, .ending, .micIssue: return !flat || WaveView.normalize(target) > 0
+        // Recording runs from the start, sound or not: it is listening.
+        case .recording, .armed, .ending: return true
+        case .micIssue: return !flat || WaveView.normalize(target) > 0
         case .nothing, .silent: return !flat
         case .transcribing, .sendArmed: return !reduceMotion
         case .copied: return false
@@ -1170,10 +1169,11 @@ final class WaveView: NSView {
     func tick() -> Bool {
         switch mode {
         case .recording, .armed, .ending, .micIssue:
-            // Eased attack, slow release, then scroll.
+            // Eased attack, slow release, then scroll. While it records, silence
+            // still scrolls by at a faint floor, so it runs from the first frame.
             let t = WaveView.normalize(target)
-            if t == 0, flat { return false }
-            current = PillStyle.follow(current, toward: t)
+            if t == 0, flat, mode == .micIssue { return false }
+            current = PillStyle.follow(current, toward: mode == .micIssue ? t : max(t, WaveView.idleLevel(scrolled)))
             history.removeFirst()
             history.append(current)
             scrolled &+= 1
@@ -1201,6 +1201,45 @@ final class WaveView: NSView {
         if edit == nil { needsDisplay = true }
         return true
     }
+
+    /// A small picture of `wave` for a menu: a made-up voice drawn by the waveform
+    /// itself, as a template so it takes the menu's ink.
+    static func menuIcon(_ wave: PillLook.Wave) -> NSImage {
+        if let cached = menuIcons[wave] { return cached }
+        let inset = PillStyle.rightInset, size = NSSize(width: 26, height: 14)
+        let view = WaveView(frame: NSRect(x: 0, y: 0, width: size.width + inset * 2, height: size.height + PillStyle.barPad * 2))
+        var look = PillLook()
+        look.wave = wave
+        view.look = look
+        view.bare = true
+        view.bareInk = .black
+        view.preview(levels: (0..<40).map { i in Float(0.45 + 0.3 * sin(Double(i) * 0.9) + 0.2 * sin(Double(i) * 2.1)) }, level: 0.5)
+        // Drawn now, on main, into bitmaps at 1x and 2x: the image keeps no view.
+        let image = NSImage(size: size)
+        for scale in [1, 2] as [CGFloat] {
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let g = NSGraphicsContext(bitmapImageRep: rep) else { continue }
+            rep.size = size
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = g
+            g.cgContext.scaleBy(x: scale, y: scale)
+            g.cgContext.translateBy(x: -inset, y: -PillStyle.barPad)
+            view.draw(view.bounds)
+            NSGraphicsContext.restoreGraphicsState()
+            image.addRepresentation(rep)
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = wave.title
+        menuIcons[wave] = image
+        return image
+    }
+    private static var menuIcons: [PillLook.Wave: NSImage] = [:]
+
+    /// The faint level silence scrolls by at while recording, varying a little from
+    /// bar to bar so it reads as moving rather than a still line.
+    static func idleLevel(_ n: Int) -> Float { Float(0.03 + 0.05 * noise(n, 91)) }
 
     /// Map RMS to 0...1 on a dB scale so quiet speech still moves.
     static func normalize(_ rms: Float) -> Float {

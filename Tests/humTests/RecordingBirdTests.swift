@@ -488,3 +488,34 @@ struct RecordingBirdTests {
         try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HUM_BIRD_SHEET"]!))
     }
 }
+
+/// Renders the menu's waveform icons and the other menu bar icons, to look at:
+/// HUM_MENU_ICONS=/tmp/icons.png swift test --filter menuIcons
+@MainActor struct MenuIconRenders {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_MENU_ICONS"] != nil)) func menuIcons() throws {
+        let scale: CGFloat = 6, cell = NSSize(width: 40, height: 22)
+        let dots: [MenuBarIcon.Dot] = [.idle, .dim, .recording, .armed, .ending, .transcribing, .landed]
+        let cols = max(PillLook.Wave.allCases.count, dots.count)
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(cell.width * scale) * cols, pixelsHigh: Int(cell.height * scale) * 3,
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
+            NSColor.white.setFill()
+            NSRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh).fill()
+            func put(_ image: NSImage, col: Int, row: Int) {
+                let s = image.size
+                image.draw(in: NSRect(x: (CGFloat(col) * cell.width + (cell.width - s.width) / 2) * scale,
+                                      y: (CGFloat(2 - row) * cell.height + (cell.height - s.height) / 2) * scale,
+                                      width: s.width * scale, height: s.height * scale))
+            }
+            for (i, w) in PillLook.Wave.allCases.enumerated() { put(WaveView.menuIcon(w), col: i, row: 0) }
+            for (i, d) in dots.enumerated() { put(MenuBarIcon.dot(d), col: i, row: 1) }
+            put(MenuBarIcon.waveform(MiniWave.rest, light: nil), col: 0, row: 2)
+            put(MenuBarIcon.waveform([0.3, 0.9, 0.5, 0.7, 0.4], light: PillStyle.coral), col: 1, row: 2)
+            put(MenuBarIcon.waveform([0.3, 0.9, 0.5, 0.7, 0.4], light: PillStyle.ice), col: 2, row: 2)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HUM_MENU_ICONS"]!))
+    }
+}

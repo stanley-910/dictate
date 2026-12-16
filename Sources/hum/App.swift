@@ -142,7 +142,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private var maxTimer: Timer?
     private var warnTimer: Timer?
     /// Inside `maximumWarnSeconds` of the safety stop.
-    private var nearMaximum = false
+    private var nearMaximum = false { didSet { if nearMaximum != oldValue { iconFlagsChanged() } } }
     private var watcher: ConfigWatcher?
     private var reloadPending = false
     private var configModified: Date?
@@ -171,7 +171,9 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
         indicator.birdEnabled = config.pillBird
         indicator.birdMatchesBackground = config.birdMatchesBackground
+        indicator.birdClockAlways = config.birdClock == .always
         indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
+        indicator.onMode = { [weak self] mode in self?.pillModeChanged(mode) }
         indicator.transcript = { [dictation] end, completion in dictation.preview(upTo: end, completion: completion) }
         // Tapping the bird stops the take, as the hotkey does.
         indicator.onBirdTap = { [weak self] in
@@ -215,6 +217,13 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         settingsWindow.watchIcon()
+        // Reduce Motion turned on or off mid-take: the menu bar icon starts or stops moving.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.iconWaveStale = true
+            self.setIcon(self.iconState)
+        }
         for page in [nil] + SettingsModel.Page.allCases.map(Optional.some) {
             DistributedNotificationCenter.default().addObserver(forName: Self.showSettings(page?.rawValue), object: nil, queue: .main) { [weak self] _ in
                 self?.settingsWindow.show(page)
@@ -262,6 +271,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     /// Never over a recording or a decode: waits until hum is idle.
     private func showUpdatePopoverWhenIdle(tries: Int = 0) {
         guard updates.available != nil, updatePopover == nil else { return }
+        // Nothing to hang it from with the icon hidden: Settings › Updates has it.
+        guard config.menuBarIcon != .hidden else { return }
         guard state == .idle else {
             if tries < 120 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
@@ -391,7 +402,9 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
         indicator.birdEnabled = config.pillBird
         indicator.birdMatchesBackground = config.birdMatchesBackground
+        indicator.birdClockAlways = config.birdClock == .always
         settingsWindow.configChanged()
+        if config.menuBarIcon != old.menuBarIcon { setIcon(iconState) }
         if config.hotkey != old.hotkey || config.holdHotkey != old.holdHotkey || config.mode != old.mode
             || config.pasteLastHotkey != old.pasteLastHotkey {
             listener?.stop()
@@ -591,14 +604,14 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         playSound(config.soundPack.start)
         dictation.muteSpeakersIfConfigured()
         stopTimers()
-        maxTimer = Timer.scheduledTimer(withTimeInterval: config.maximumSeconds, repeats: false) { [weak self] _ in
+        maxTimer = Self.commonTimer(config.maximumSeconds) { [weak self] in
             guard let self else { return }
             log("reached maximumSeconds (\(Int(self.config.maximumSeconds)) s); stopping")
             self.stopAndTranscribe()
         }
         let warnAt = config.maximumSeconds - config.maximumWarnSeconds
         if config.maximumWarnSeconds > 0, warnAt > 0 {
-            warnTimer = Timer.scheduledTimer(withTimeInterval: warnAt, repeats: false) { [weak self] _ in
+            warnTimer = Self.commonTimer(warnAt) { [weak self] in
                 guard let self, self.recording else { return }
                 log("\(Int(self.config.maximumWarnSeconds)) s to maximumSeconds")
                 self.nearMaximum = true
@@ -619,9 +632,22 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.endsAt = nil
     }
 
+    /// A one-shot timer that fires in every run loop mode, so a menu or a modal
+    /// panel being open cannot hold up a recording's deadline.
+    private static func commonTimer(_ seconds: TimeInterval, _ fire: @escaping () -> Void) -> Timer {
+        let t = Timer(timeInterval: seconds, repeats: false) { _ in fire() }
+        RunLoop.main.add(t, forMode: .common)
+        return t
+    }
+
     /// Short recordings cancel on one Escape; long ones arm on the first press
     /// and cancel on a second within `confirmWindow`.
-    private var cancelArmed = false
+    private var cancelArmed = false { didSet { if cancelArmed != oldValue { iconFlagsChanged() } } }
+
+    /// The dot and the waveform's light show a cancel armed and the limit near.
+    private func iconFlagsChanged() {
+        if config.menuBarIcon != .bird, statusItem != nil { setIcon(iconState) }
+    }
     private var cancelArmTimer: Timer?
     private let confirmWindow: TimeInterval = 2
 
@@ -637,7 +663,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.mode = .armed
         playSound(config.soundPack.arm)
         cancelArmTimer?.invalidate()
-        cancelArmTimer = Timer.scheduledTimer(withTimeInterval: confirmWindow, repeats: false) { [weak self] _ in
+        cancelArmTimer = Self.commonTimer(confirmWindow) { [weak self] in
             guard let self, self.recording else { return }
             self.cancelArmed = false
             self.setIcon(.recording)
@@ -1089,7 +1115,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     /// A click on Hum in the Dock, or opening the app again, opens Settings:
     /// with it closed there is nothing else to show.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { settingsWindow.show() }
+        // With the menu bar icon hidden this is the way back to Settings: always shown.
+        if !flag || config.menuBarIcon == .hidden { settingsWindow.show() }
         return true
     }
 
@@ -1246,6 +1273,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         let step = MenuBarIcon.pulseStep(heartLevel)
         guard step != heartStep else { return }
         heartStep = step
+        // The bird's heart only: the dot and waveform icons read `heartLevel` themselves.
+        guard config.menuBarIcon == .bird else { return }
         // Only the heart changed: swap its image, leave the button as it is.
         let overlay = MenuBarIcon.overlay(.recording, update: updates.available != nil, pulse: step, frame: birdFrame)
         iconOverlay.image = overlay
@@ -1289,6 +1318,21 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private func setIcon(_ state: MenuBarIcon.State) {
         if state != .recording { heartLevel = 0; heartStep = 0 }
         iconState = state
+        let style = config.menuBarIcon
+        // Hidden: open Hum again (the Dock or Finder) to reach Settings.
+        statusItem?.isVisible = style != .hidden
+        if style != shownIconStyle { iconWaveStale = true; shownIconStyle = style }
+        guard style == .bird else {
+            // The bird lands where it is: back to its resting pose next time it shows.
+            flightTimer?.invalidate()
+            flightTimer = nil
+            flight = BirdFlight.Driver()
+            birdFrame = MenuBarIcon.Frame()
+            iconOverlay.isHidden = true
+            return setPlainIcon(state, style: style)
+        }
+        iconWaveTimer?.invalidate()
+        iconWaveTimer = nil
         startFlight(state)
         guard let button = statusItem?.button else { return }
         button.title = ""
@@ -1311,6 +1355,81 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         button.setAccessibilityLabel(["Hum", state == .recording ? "recording" : state == .transcribing ? "transcribing" : nil,
                                       updates.available != nil ? "update available" : nil].compactMap { $0 }.joined(separator: ", "))
         statusItem?.length = NSStatusItem.squareLength
+    }
+
+    // MARK: other menu bar icons
+
+    /// The pill's mode (nil: not shown), for the classic dot's landing colour.
+    private var pillMode: Indicator.Mode?
+    /// The icon style last drawn; a new one redraws the waveform from scratch.
+    private var shownIconStyle: Config.MenuBarIconChoice?
+    private var iconWaveStale = true
+
+    /// The mode the dot and the waveform's light show: while recording, from the app's
+    /// own cancel and limit state (the pill may be off); otherwise the pill's landing.
+    private var iconMode: Indicator.Mode? {
+        guard iconState == .recording else { return pillMode }
+        return cancelArmed ? .armed : nearMaximum ? .ending : .recording
+    }
+    private var iconWaveTimer: Timer?
+    private var iconWave = MiniWave.rest
+    private var iconWavePhase: CGFloat = 0
+
+    /// The classic dot or the small waveform, for `menuBarIcon`.
+    private func setPlainIcon(_ state: MenuBarIcon.State, style: Config.MenuBarIconChoice) {
+        guard let button = statusItem?.button, style != .hidden else { iconWaveTimer?.invalidate(); iconWaveTimer = nil; return }
+        button.title = ""
+        button.imagePosition = .imageOnly
+        button.appearsDisabled = false
+        let dot = MenuBarIcon.dot(state, mode: iconMode)
+        if style == .dot {
+            iconWaveTimer?.invalidate()
+            iconWaveTimer = nil
+            button.image = MenuBarIcon.dot(dot)
+            statusItem?.length = NSStatusItem.squareLength
+        } else {
+            drawIconWave()
+            // Moving while it records or decodes, as the menu's top line does.
+            let moving = (state == .recording || state == .transcribing) && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            if moving, iconWaveTimer == nil {
+                let t = Timer(timeInterval: 1.0 / 20, repeats: true) { [weak self] _ in self?.drawIconWave() }
+                RunLoop.main.add(t, forMode: .common)
+                iconWaveTimer = t
+            } else if !moving {
+                iconWaveTimer?.invalidate()
+                iconWaveTimer = nil
+            }
+            statusItem?.length = NSStatusItem.variableLength
+        }
+        button.setAccessibilityLabel(["Hum", state == .recording ? "recording" : state == .transcribing ? "transcribing" : nil,
+                                      updates.available != nil ? "update available" : nil].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private func drawIconWave() {
+        guard let button = statusItem?.button else { return }
+        let status: MenuStatus = switch iconState {
+        case .recording: .recording
+        case .transcribing: .transcribing
+        case .idle: .ready
+        case .dim: .inactive
+        }
+        if iconWaveTimer != nil { iconWavePhase += 0.35 }
+        let next = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && status != .inactive ? MiniWave.rest
+            : MiniWave.heights(status, phase: iconWavePhase, level: heartLevel, previous: iconWave)
+        let dot = MenuBarIcon.dot(iconState, mode: iconMode)
+        let light = dot == .idle || dot == .dim ? nil : MenuBarIcon.color(dot)
+        if next == iconWave, !iconWaveStale, iconWaveLight == light { return }
+        iconWaveStale = false
+        iconWave = next
+        iconWaveLight = light
+        button.image = MenuBarIcon.waveform(next, light: light)
+    }
+    private var iconWaveLight: NSColor?
+
+    /// The pill's mode changed: the classic dot and the waveform's light follow it.
+    private func pillModeChanged(_ mode: Indicator.Mode?) {
+        pillMode = mode
+        if config.menuBarIcon != .bird { setIcon(iconState) }
     }
 
     private func beep() { NSSound.beep() }
@@ -1375,20 +1494,30 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         MenuChecks.apply(styleMenu)
     }
 
-    /// The recording indicator, the same switch as Settings › Pill › Show the bird instead.
+    /// The waveform's style, the same choice as Settings › Appearance › Waveform, each
+    /// with a small picture of it drawn by the waveform itself.
     private func updateAppearanceMenu() {
         appearanceMenu.removeAllItems()
         let settings = settingsWindow.model
         settings.reload()
-        appearanceMenu.addItem(NSMenuItem.sectionHeader(title: "While Recording"))
-        let bird = NSMenuItem(title: "Show the Bird", action: #selector(toggleBird), keyEquivalent: "")
-        bird.target = self
-        bird.state = settings.config.pillBird ? .on : .off
-        appearanceMenu.addItem(bird)
+        appearanceMenu.addItem(NSMenuItem.sectionHeader(title: "Waveform"))
+        for wave in PillLook.Wave.allCases {
+            let item = NSMenuItem(title: wave.title, action: #selector(pickWave(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = wave.rawValue
+            item.image = WaveView.menuIcon(wave)
+            item.state = settings.config.pillWave == wave ? .on : .off
+            appearanceMenu.addItem(item)
+        }
         MenuChecks.apply(appearanceMenu)
     }
 
-    /// Match the Background, as in Settings › Pill: only with the bird on.
+    @objc private func pickWave(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String else { return }
+        settingsWindow.model.set("pillWave", raw)
+    }
+
+    /// Match the Background, as in Settings › Appearance › Bird: only with the bird on.
     private func updateAccessibilityMenu() {
         accessibilityMenu.removeAllItems()
         accessibilityMenu.autoenablesItems = false
@@ -1401,11 +1530,6 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         match.isEnabled = settings.config.pillBird
         accessibilityMenu.addItem(match)
         MenuChecks.apply(accessibilityMenu)
-    }
-
-    @objc private func toggleBird() {
-        let settings = settingsWindow.model
-        settings.set("pillBird", !settings.config.pillBird)
     }
 
     @objc private func toggleMatchBackground() {
