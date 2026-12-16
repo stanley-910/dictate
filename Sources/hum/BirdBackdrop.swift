@@ -1,94 +1,94 @@
 import AppKit
+import ScreenCaptureKit
 
-/// Whether the recording bird is drawn white or black, from what it appears over.
-/// Hum cannot read the pixels under it (that takes Screen Recording), so it goes
-/// by what it can know: whether a window is under the bird (then the window most
-/// likely follows the system's light or dark mode) and, over the bare desktop,
-/// how light the wallpaper is there.
+/// Whether the recording bird is drawn white or black. By default it follows the
+/// system: white in dark mode, black in light mode. With `birdMatchesBackground`
+/// and Screen Recording allowed it looks at the patch under it instead (a still of
+/// a few pixels, never a recording), about once a second, and is white over
+/// something dark and black over something light.
 enum BirdBackdrop {
-    /// White over something dark, black over something light. `windowUnder`: an
-    /// app's window covers the spot. `systemDark`: dark mode is on. `wallpaper`: the
-    /// wallpaper's luminance there (0...1), if known.
-    static func white(windowUnder: Bool, systemDark: Bool, wallpaper: Double?) -> Bool {
-        if windowUnder { return systemDark }
-        return wallpaper.map { $0 < 0.5 } ?? systemDark
+    /// White or black for a backdrop of `luminance` (0...1; nil: not looked at),
+    /// `wasWhite` before. A little slack either side of the middle, so a mid-grey
+    /// backdrop does not flick it back and forth.
+    static func white(luminance: Double?, systemDark: Bool, wasWhite: Bool) -> Bool {
+        guard let l = luminance else { return systemDark }
+        if l < 0.42 { return true }
+        if l > 0.58 { return false }
+        return wasWhite
     }
 
-    /// Whether another app's ordinary window covers `point` (screen points, y up).
-    static func windowUnder(_ point: CGPoint) -> Bool {
-        let top = NSScreen.screens.first?.frame.maxY ?? 0
-        let p = CGPoint(x: point.x, y: top - point.y)
-        let own = Int(ProcessInfo.processInfo.processIdentifier)
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
-        for w in list {
-            guard (w[kCGWindowLayer as String] as? Int) == 0,
-                  (w[kCGWindowOwnerPID as String] as? Int) != own,
-                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
-                  let b = w[kCGWindowBounds as String] as? NSDictionary,
-                  let r = CGRect(dictionaryRepresentation: b), r.width > 40, r.height > 40 else { continue }
-            if r.contains(p) { return true }
+    /// Whether Hum may look at the screen.
+    static var allowed: Bool { CGPreflightScreenCaptureAccess() }
+
+    /// Asks macOS for Screen Recording, once; it shows its own prompt or Settings.
+    static func ask() {
+        guard !allowed else { return }
+        _ = CGRequestScreenCaptureAccess()
+    }
+
+    /// Looks at what is under `rect` (screen points, y up) on `screen`, leaving out
+    /// Hum's own windows, and calls `done` on main with its mean luminance (nil if
+    /// it could not look). Off the main thread; cheap: a still a few pixels across.
+    static func sample(_ rect: CGRect, on screen: NSScreen, done: @escaping (Double?) -> Void) {
+        guard allowed,
+              let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return done(nil) }
+        let f = screen.frame
+        // ScreenCaptureKit's rect is the display's, in points, from its top left.
+        let source = CGRect(x: rect.minX - f.minX, y: f.maxY - rect.maxY, width: rect.width, height: rect.height)
+        Task.detached(priority: .utility) {
+            let value = await luminance(display: id, rect: source)
+            await MainActor.run { done(value) }
         }
-        return false
     }
 
-    /// The wallpaper's luminance at `point` on `screen`, from a small copy of it
-    /// filled to the screen as the Desktop does. Nil until that copy is made: the
-    /// first look loads the picture off the main thread and calls `ready` when done.
-    static func wallpaper(at point: CGPoint, on screen: NSScreen, ready: @escaping () -> Void) -> Double? {
-        guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else { return nil }
-        let size = screen.frame.size, key = "\(url.path)|\(Int(size.width))x\(Int(size.height))"
-        lock.lock()
-        let grid = grids[key]
-        let loading = pending.contains(key)
-        if grid == nil && !loading { pending.insert(key) }
-        lock.unlock()
-        guard let grid else {
-            if !loading {
-                DispatchQueue.global(qos: .utility).async {
-                    let g = shrink(url, to: size)
-                    lock.lock()
-                    grids[key] = g ?? Grid(cols: 0, rows: 0, values: [])
-                    pending.remove(key)
-                    lock.unlock()
-                    DispatchQueue.main.async(execute: ready)
-                }
-            }
+    /// The display and the windows to leave out, kept for a while: fetching them is
+    /// the costly part, and Hum's own windows do not change.
+    private static let cache = FilterCache()
+
+    private static func luminance(display id: CGDirectDisplayID, rect: CGRect) async -> Double? {
+        guard let filter = await cache.filter(for: id) else { return nil }
+        let config = SCStreamConfiguration()
+        config.sourceRect = rect
+        config.width = 16
+        config.height = 16
+        config.showsCursor = false
+        config.capturesAudio = false
+        guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else {
+            await cache.forget()
             return nil
         }
-        guard grid.cols > 0 else { return nil }
-        let f = screen.frame
-        let i = min(grid.cols - 1, max(0, Int((point.x - f.minX) / f.width * CGFloat(grid.cols))))
-        let j = min(grid.rows - 1, max(0, Int((f.maxY - point.y) / f.height * CGFloat(grid.rows))))
-        return grid.values[j * grid.cols + i]
+        return mean(image)
     }
 
-    private struct Grid { let cols: Int, rows: Int, values: [Double] }
-    private static var grids: [String: Grid] = [:]
-    private static var pending = Set<String>()
-    private static let lock = NSLock()
-
-    /// The picture filled to a screen of `size`, shrunk to a grid of luminances.
-    private static func shrink(_ url: URL, to size: CGSize) -> Grid? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                                                         kCGImageSourceThumbnailMaxPixelSize: 256] as CFDictionary) else { return nil }
-        let cols = 48, rows = max(1, Int((CGFloat(cols) * size.height / size.width).rounded()))
-        guard let ctx = CGContext(data: nil, width: cols, height: rows, bitsPerComponent: 8, bytesPerRow: cols * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        // Aspect fill, as the Desktop shows it.
-        let iw = CGFloat(image.width), ih = CGFloat(image.height), scale = max(CGFloat(cols) / iw, CGFloat(rows) / ih)
-        let w = iw * scale, h = ih * scale
-        ctx.draw(image, in: CGRect(x: (CGFloat(cols) - w) / 2, y: (CGFloat(rows) - h) / 2, width: w, height: h))
-        guard let data = ctx.data else { return nil }
-        let px = data.bindMemory(to: UInt8.self, capacity: cols * rows * 4)
-        var values = [Double](repeating: 0, count: cols * rows)
-        for row in 0..<rows {
-            for col in 0..<cols {
-                // The context's rows run bottom up; the grid's run top down.
-                let o = ((rows - 1 - row) * cols + col) * 4
-                values[row * cols + col] = (0.2126 * Double(px[o]) + 0.7152 * Double(px[o + 1]) + 0.0722 * Double(px[o + 2])) / 255
-            }
+    /// The mean luminance of `image`.
+    static func mean(_ image: CGImage) -> Double? {
+        let w = 16, h = 16
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = ctx.data else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let px = data.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        var sum = 0.0
+        for i in 0..<(w * h) {
+            let o = i * 4
+            sum += 0.2126 * Double(px[o]) + 0.7152 * Double(px[o + 1]) + 0.0722 * Double(px[o + 2])
         }
-        return Grid(cols: cols, rows: rows, values: values)
+        return sum / Double(w * h) / 255
+    }
+
+    private actor FilterCache {
+        private var filters: [CGDirectDisplayID: (SCContentFilter, Date)] = [:]
+
+        func filter(for id: CGDirectDisplayID) async -> SCContentFilter? {
+            if let (f, at) = filters[id], Date().timeIntervalSince(at) < 60 { return f }
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+                  let display = content.displays.first(where: { $0.displayID == id }) else { return nil }
+            let own = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+            let f = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+            filters[id] = (f, Date())
+            return f
+        }
+
+        func forget() { filters = [:] }
     }
 }

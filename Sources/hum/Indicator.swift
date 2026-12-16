@@ -128,6 +128,8 @@ final class Indicator {
     /// above it only while the pointer is on it, a rewind is open, or it has
     /// something to say (a cancel armed, the limit near, no input, nothing heard).
     var birdEnabled = false
+    /// The bird picks black or white from what is under it (`birdMatchesBackground`).
+    var birdMatchesBackground = false
     /// The bird was tapped: stop the recording.
     var onBirdTap: (() -> Void)?
     /// Where the bird is on screen (nil: not shown), for clicks on it not to count as a shortcut.
@@ -142,7 +144,7 @@ final class Indicator {
     private var showCount = 0
     /// Over the bird, pointed at while recording: just a short waveform, no glass, light or label.
     private var bare = false
-    static let bareWidth: CGFloat = 64
+    static let bareWidth: CGFloat = 84
     /// The pill is hidden under the bird: its own clock stops and the bird's moves its waveform.
     private var underBird: Bool { birdOn && !revealed }
     var margin: CGFloat = 14
@@ -240,6 +242,7 @@ final class Indicator {
             let b = bird ?? makeBird()
             bird = b
             b.takeStart = takeStart
+            b.matchesBackground = birdMatchesBackground
             // On the screen with the pointer, where the pill would rest there.
             let mouse = NSEvent.mouseLocation
             let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
@@ -588,11 +591,12 @@ final class Indicator {
         }
     }
 
-    /// Modes whose words or colours the pill has to show, so it shows above the
-    /// bird: a cancel armed, the limit near, no input, nothing heard, a send waiting.
+    /// Whether the pill shows above the bird: its bare waveform while you record, and
+    /// the whole pill for a rewind or a mode with words or colours to show (a cancel
+    /// armed, the limit near, no input, nothing heard, a send waiting).
     static func birdShowsPill(_ mode: Mode, hovered: Bool, rewinding: Bool) -> Bool {
         if mode == .pasted || mode == .sent { return false }
-        return hovered || rewinding || [.armed, .ending, .micIssue, .nothing, .silent, .copied, .sendArmed].contains(mode)
+        return mode == .recording || hovered || rewinding || [.armed, .ending, .micIssue, .nothing, .silent, .copied, .sendArmed].contains(mode)
     }
 
     /// Shows or hides the pill above the bird. Shown, it runs its own clock again.
@@ -603,6 +607,8 @@ final class Indicator {
         revealed = want
         defer { publishBirdFrame() }
         if want {
+            // Bare or whole before it shows, so its glass never flashes up.
+            updateBare()
             fit()
             follow(bird.panel.frame)
             wave.needsDisplay = true
@@ -655,7 +661,9 @@ final class Indicator {
         // Right above the bird: bare, the waveform's own height in the pill's sits on its head.
         var y = birdFrame.maxY - BirdView.margin + (bare ? -6 : 2)
         if y + f.height > visible.maxY { y = birdFrame.minY - f.height }
-        let x = min(max(birdFrame.midX - f.width / 2, visible.minX), visible.maxX - f.width)
+        // Centred on the bird's body, not its box: the beak reaches out one side.
+        let centre = birdFrame.midX + (bird?.bodyOffset ?? 0)
+        let x = min(max(centre - f.width / 2, visible.minX), visible.maxX - f.width)
         let origin = NSPoint(x: x.rounded(), y: y.rounded())
         guard origin != f.origin else { return }
         placing = true
@@ -1092,7 +1100,9 @@ final class WaveView: NSView {
         let tone = PillStyle.tone(mode, look)
         let mid = bounds.midY
         if bare {
-            if look.wave == .bars { drawBars(from: 2, mid: mid, color: bareInk, elapsed: elapsed) } else { drawStrip(from: 2, mid: mid, color: bareInk, elapsed: elapsed) }
+            // Inset the same both ends, so it sits centred.
+            let start = PillStyle.rightInset
+            if look.wave == .bars { drawBars(from: start, mid: mid, color: bareInk, elapsed: elapsed) } else { drawStrip(from: start, mid: mid, color: bareInk, elapsed: elapsed) }
             return
         }
         // A paste fills green into the decode's grey (`landed`).

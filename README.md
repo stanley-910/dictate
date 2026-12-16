@@ -339,20 +339,26 @@ recordings and history, the signing certificate and the downloaded source.
   you record. It opens where the pill would sit on the screen with the
   pointer and stays there, flapping slowly and faster as you talk, bobbing
   and tilting a little, facing the side of the screen with more room. It is
-  black or white for what it opens over: with an app's window under it, as
-  the system's light or dark mode; over the desktop, from the wallpaper
-  there (Hum cannot see more without Screen Recording). Its heart grows in
-  from one dot as it opens and beats coral while you talk. Bring the pointer
+  white in dark mode and black in light mode. A short waveform shows
+  just above it while you talk, no pill around it. Its heart bursts out
+  from one dot once it is in, with a first strong beat, then beats coral
+  while you talk. Bring the pointer
   near and it leans toward it a few points. Point at it and it holds still,
-  with the take's time under it and a short waveform just above it, no pill
-  around it; scrolling on the bird is scrolling that waveform: a rewind, as
-  above, in the full pill. The full pill also shows above it when it has
+  with the take's time under it; scrolling on the bird is scrolling the
+  waveform: a rewind, as above, in the full pill. The full pill also shows above it when it has
   something to say (a cancel armed, the limit near, no input). Tap the bird
   to stop; drag it to move it, and it opens at that spot on whichever screen
   it opens on, until `indicatorPosition` changes. At the stop the coral
   flushes once out from the heart through the body, the head first and the
   wingtips last; when the text lands the bird fades out. With Reduce Motion
   it stays still and the flush does not show.
+- `birdMatchesBackground` (default false; Settings › General › Pill › Match
+  the background) makes the bird black or white for what is actually under
+  it, so it shows on a white page in dark mode. It needs Screen Recording,
+  which turning it on asks for. Hum then looks at the patch under the bird
+  as it appears, when you drop it, and about once a second: a still a few
+  pixels across, of everything but Hum's own windows, never a recording.
+  Without the permission it keeps to light and dark mode.
 - `pillKeyHints` (default true) shows a small capsule by the pill while
   recording with the stop key and Escape (⌃␣ transcribe, ⎋ cancel by
   default), its corners matching the pill's;

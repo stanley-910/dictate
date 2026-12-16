@@ -57,11 +57,21 @@ struct RecordingBirdTests {
     }
 
     /// The heart grows in: none at first, then from its centre to full.
+    /// The heart bursts out once the bird is in: nothing while it fades in, then from
+    /// its centre to full in about a tenth of a second.
     @Test func heartGrowsIn() {
-        #expect(BirdMotion.heartReveal(0) == 0)
-        #expect(BirdMotion.heartReveal(0.1) > 0 && BirdMotion.heartReveal(0.1) < 0.2)
-        #expect(BirdMotion.heartReveal(0.3) < BirdMotion.heartReveal(0.4))
-        #expect(BirdMotion.heartReveal(0.6) == 1)
+        #expect(BirdMotion.heartReveal(0.1) == 0, "not while the bird fades in")
+        #expect(BirdMotion.heartReveal(0.18) > 0 && BirdMotion.heartReveal(0.18) < 0.6)
+        #expect(BirdMotion.heartReveal(0.3) == 1)
+    }
+
+    /// Its first beat is the strongest: it swells past its size as it bursts out and settles back.
+    @Test func firstBeatIsStrong() {
+        let peak = BirdMotion.heartGrow(BirdMotion.openBeat + 0.15, level: 0)
+        #expect(peak > 1.25)
+        #expect(BirdMotion.heartGrow(BirdMotion.openBeat + 0.4, level: 0) < 1.05, "and settles back")
+        let later = (0..<100).map { BirdMotion.heartGrow(2 + Double($0) * 0.01, level: 0) }.max()!
+        #expect(later < peak, "stronger than the beats after it")
     }
 
     /// Always in the air: it flaps slowly when you say nothing, and faster as you talk.
@@ -82,8 +92,9 @@ struct RecordingBirdTests {
     }
 
     @Test func heartBeats() {
-        #expect(BirdMotion.heartGrow(0, level: 0) > BirdMotion.heartGrow(0.5, level: 0), "a beat, then rest")
-        #expect(BirdMotion.heartGrow(0.5, level: 1) > BirdMotion.heartGrow(0.5, level: 0), "bigger when you talk")
+        let start = BirdMotion.openBeat + 0.45
+        #expect(BirdMotion.heartGrow(start, level: 0) > BirdMotion.heartGrow(start + 0.5, level: 0), "a beat, then rest")
+        #expect(BirdMotion.heartGrow(start + 0.5, level: 1) > BirdMotion.heartGrow(start + 0.5, level: 0), "bigger when you talk")
     }
 
     private let home = CGPoint(x: 600, y: 80)
@@ -151,17 +162,34 @@ struct RecordingBirdTests {
         for t in stride(from: 0.0, to: 3, by: 0.1) { #expect(abs(h.tilt(t)) <= 6) }
     }
 
-    /// Black or white from what it appears over.
+    /// Black or white: from the system unless it has looked, then from what is under
+    /// it, with slack round the middle so a grey backdrop does not flick it about.
     @Test(arguments: [
-        (true, true, nil, true), (true, false, 0.9, false),
-        (false, false, 0.2, true), (false, true, 0.8, false), (false, true, nil, true),
-    ] as [(Bool, Bool, Double?, Bool)])
-    func picksBlackOrWhite(_ window: Bool, _ dark: Bool, _ wallpaper: Double?, _ white: Bool) {
-        #expect(BirdBackdrop.white(windowUnder: window, systemDark: dark, wallpaper: wallpaper) == white)
+        (nil, true, false, true), (nil, false, true, false),
+        (0.95, true, true, false), (0.1, false, false, true),
+        (0.5, true, true, true), (0.5, false, false, false), (0.55, true, true, true),
+    ] as [(Double?, Bool, Bool, Bool)])
+    func picksBlackOrWhite(_ luminance: Double?, _ dark: Bool, _ was: Bool, _ white: Bool) {
+        #expect(BirdBackdrop.white(luminance: luminance, systemDark: dark, wasWhite: was) == white)
+    }
+
+    /// The mean luminance of what it looked at: dark, grey and light in order.
+    @Test func readsTheBackdrop() throws {
+        func patch(_ grey: Double) throws -> Double {
+            let ctx = try #require(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
+                                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.setFillColor(CGColor(red: grey, green: grey, blue: grey, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+            let image = try #require(ctx.makeImage())
+            return try #require(BirdBackdrop.mean(image))
+        }
+        let dark = try patch(0), grey = try patch(0.5), light = try patch(1)
+        #expect(dark < 0.02 && light > 0.98)
+        #expect(dark < grey && grey < light)
     }
 
     @Test(arguments: [
-        (Indicator.Mode.recording, false, false, false),
+        (Indicator.Mode.recording, false, false, true),
         (.recording, true, false, true),
         (.recording, false, true, true),
         (.armed, false, false, true),

@@ -308,6 +308,11 @@ struct GeneralPage: View {
                 Toggle(isOn: model.toggle(\.pillBird, "pillBird")) {
                     Described("Show the bird instead", "Tap it to stop, scroll on it to rewind, drag it to move it.")
                 }
+                Toggle(isOn: Binding(get: { model.config.birdMatchesBackground },
+                                     set: { on in model.set("birdMatchesBackground", on); if on { BirdBackdrop.ask() } })) {
+                    Described("Match the background", "Black or white for what's under the bird. Needs Screen Recording; Hum only looks at the few pixels under it.")
+                }
+                .disabled(!model.config.pillBird)
                 Toggle(isOn: model.toggle(\.pillKeyHints, "pillKeyHints")) {
                     Described("Show key hints", "The keys that transcribe and cancel, by the pill.")
                 }

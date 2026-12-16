@@ -3,8 +3,8 @@ import AppKit
 /// The hummingbird that stands in for the pill while you record (`pillBird`): it
 /// pops up where the pill would sit on the screen with the pointer, its heart
 /// beating coral with the time under it, and hovers there, bobbing a little and
-/// leaning toward the pointer when it comes near. Black or white, from what it
-/// appears over (`BirdBackdrop`). Tap it to stop; scroll on it to rewind (the pill
+/// leaning toward the pointer when it comes near. White in dark mode and black in
+/// light, or from what is under it with `birdMatchesBackground` (`BirdBackdrop`). Tap it to stop; scroll on it to rewind (the pill
 /// shows above it for that, `Indicator`); drag it to move it. At the
 /// start and at the stop the coral flushes out once through the body; when the
 /// text lands it fades out.
@@ -12,7 +12,7 @@ final class RecordingBird {
     enum State { case recording, transcribing, done }
 
     /// Points to a `BirdDots` dot: the bird is 36 dots by 28.
-    static let unit: CGFloat = 1.6
+    static let unit: CGFloat = 1.85
     /// Screened as the menu bar bird is, one dot to a cell: big enough dots to see as
     /// blotches, so it reads as printed rather than smooth.
     static let screen = BirdFlight.Screen.coarse
@@ -32,6 +32,9 @@ final class RecordingBird {
     private var hover: BirdMotion.Hover?
     private var room = CGRect.zero
     private var screen: NSScreen?
+    /// Picks its colour from what is under it (`birdMatchesBackground`); else from the system.
+    var matchesBackground = false
+    private var lastLook = Date.distantPast
     private var shown = false
     private var hoverOffAt: Date?
     private var stoppedAt: Date?
@@ -64,6 +67,9 @@ final class RecordingBird {
     var alsoHovered: (() -> NSRect?)?
     private(set) var hovered = false
     var isShown: Bool { shown }
+    /// How far its body's middle is from its window's, across: the beak reaches out
+    /// on the side it faces, so the body sits off the other way.
+    var bodyOffset: CGFloat { -(36 - 2 * 15.5) / 2 * RecordingBird.unit * (hover?.face ?? 1) }
     /// Its colour now: the waveform shown with it is drawn the same.
     var ink: NSColor { view.ink }
 
@@ -148,15 +154,22 @@ final class RecordingBird {
         return CGPoint(x: min(inner.maxX, max(inner.minX, p.x)), y: min(inner.maxY, max(inner.minY, p.y)))
     }
 
-    /// White over something dark, black over something light, from what is under its spot.
+    /// Looks at what is under it to pick white or black (`matchesBackground`, with
+    /// Screen Recording allowed); otherwise white in dark mode, black in light.
     private func pickColour() {
-        guard let home = hover?.home else { return }
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let window = BirdBackdrop.windowUnder(home)
-        let wallpaper = window ? nil : screen.flatMap { s in
-            BirdBackdrop.wallpaper(at: home, on: s) { [weak self] in self?.pickColour() }
+        lastLook = Date()
+        guard matchesBackground, let screen, let h = hover else {
+            view.white = dark
+            return
         }
-        view.white = BirdBackdrop.white(windowUnder: window, systemDark: dark, wallpaper: wallpaper)
+        // The patch under the bird's body, where it rests.
+        let b = RecordingBird.box
+        let rect = CGRect(x: h.home.x - b.width * 0.35, y: h.home.y - b.height * 0.4, width: b.width * 0.7, height: b.height * 0.8)
+        BirdBackdrop.sample(rect, on: screen) { [weak self] l in
+            guard let self, self.shown else { return }
+            self.view.white = BirdBackdrop.white(luminance: l, systemDark: dark, wasWhite: self.view.white)
+        }
     }
 
     /// 30 frames a second while it flies; with Reduce Motion it stays put and only its clock moves.
@@ -214,6 +227,8 @@ final class RecordingBird {
         // It bobs a little: a slow rise and fall as it hovers, and a lift on each downstroke.
         let bob = still ? 0 : 2.5 * sin(t * 2 * .pi / 1.7) + 1.5 * driver.shownAmp * sin(driver.phi)
         place(CGPoint(x: h.pos.x, y: h.pos.y + CGFloat(bob)))
+        // What is under it changes as you scroll or switch windows: a fresh look each second.
+        if matchesBackground, now.timeIntervalSince(lastLook) >= 1 { pickColour() }
         onFrame?()
     }
 

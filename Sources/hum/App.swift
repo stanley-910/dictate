@@ -168,6 +168,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.look = PillLook(config)
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
         indicator.birdEnabled = config.pillBird
+        indicator.birdMatchesBackground = config.birdMatchesBackground
+        if config.pillBird && config.birdMatchesBackground { BirdBackdrop.ask() }
         indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
         indicator.transcript = { [dictation] end, completion in dictation.preview(upTo: end, completion: completion) }
         // Tapping the bird stops the take, as the hotkey does.
@@ -387,6 +389,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.look = PillLook(config)
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
         indicator.birdEnabled = config.pillBird
+        indicator.birdMatchesBackground = config.birdMatchesBackground
+        if config.pillBird && config.birdMatchesBackground { BirdBackdrop.ask() }
         settingsWindow.configChanged()
         if config.hotkey != old.hotkey || config.holdHotkey != old.holdHotkey || config.mode != old.mode
             || config.pasteLastHotkey != old.pasteLastHotkey {

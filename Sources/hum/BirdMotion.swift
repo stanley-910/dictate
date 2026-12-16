@@ -57,10 +57,13 @@ enum BirdMotion {
     /// How far the heart has grown in, `t` seconds after the bird appears: none at
     /// first, then one dot at its centre, growing out to the full heart.
     static func heartReveal(_ t: Double) -> Double {
-        guard t > 0.08 else { return 0 }
-        let a = min(1, (t - 0.08) / 0.4)
+        // Not until the bird is fully in, then out in a burst.
+        guard t > openBeat else { return 0 }
+        let a = min(1, (t - openBeat) / 0.12)
         return 1 - pow(1 - a, 2)
     }
+    /// When the heart bursts out: once the bird has faded in.
+    static let openBeat = 0.15
 
     /// How brightly a dot reached at `arrival` shows in `wave`: 0 (not lit), or
     /// 1, 2 or 3, brightest first. It lights as the wave reaches it, then lets go;
@@ -79,9 +82,14 @@ enum BirdMotion {
     /// How much the heart's dots grow `t` seconds into a take with the voice at
     /// `level` (0...1): a lub-dub, a little bigger when you talk.
     static func heartGrow(_ t: Double, level: Double) -> Double {
-        let u = t.truncatingRemainder(dividingBy: 0.86) / 0.86
+        // The first beat, as it bursts out: it swells past its size and settles back.
+        let first = 0.3 * exp(-pow((t - openBeat - 0.15) / 0.09, 2))
+        // Then the lub-dub, starting after it.
+        let beat = t - openBeat - 0.45
+        guard beat > 0 else { return 1 + first }
+        let u = beat.truncatingRemainder(dividingBy: 0.86) / 0.86
         func g(_ c: Double) -> Double { exp(-pow((u - c) / 0.06, 2)) }
-        return 1 + 0.16 * (g(0) + g(1) + 0.6 * g(0.22)) + 0.05 * (min(1, max(0, level)) * 3).rounded()
+        return 1 + first + 0.16 * (g(0) + g(1) + 0.6 * g(0.22)) + 0.05 * (min(1, max(0, level)) * 3).rounded()
     }
 
     // MARK: flight
