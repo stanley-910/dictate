@@ -30,8 +30,9 @@ struct Chunker {
     static let eagerPause = 0.3
     /// The pause that ends a piece early here: `eagerPause`, or a long one in Writing Mode.
     var pause = Chunker.eagerPause
-    /// Writing Mode's: a pause to think, not one between phrases.
-    static let writingPause = 1.0
+    /// Writing Mode's: a pause to think, not the short gap between phrases. At 0.6 s
+    /// a long take of prose still gets early cuts, so it is not all decoded at the stop.
+    static let writingPause = 0.6
     /// The pause cap for a seam probe's audio and reach: `maxPause`, or with pauses
     /// kept whole (Writing Mode) the usual cap, so a probe across a long pause still
     /// reaches the words on its far side. It decides only the seam's punctuation.

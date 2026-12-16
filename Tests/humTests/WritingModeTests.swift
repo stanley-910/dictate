@@ -59,8 +59,11 @@ struct WritingModeTests {
         let pcm = talk(9) + room(0.5) + talk(4) + room(1.4) + talk(5)
         let n = normal.split(pcm), w = writing.split(pcm)
         #expect(n.count == 2 && abs(Double(n[0].count) / 16_000 - 9.15) < 0.05)
-        #expect(w.count == 2 && abs(Double(w[0].count) / 16_000 - 14.0) < 0.05)
+        #expect(w.count == 2 && abs(Double(w[0].count) / 16_000 - 13.8) < 0.05, "\(w.map { Double($0.count) / 16_000 })")
         #expect(w.map(\.count).reduce(0, +) == pcm.count)
+        // A breath of 0.7 s in prose is pause enough: a long take still cuts early.
+        let breath = talk(9) + room(0.7) + talk(6)
+        #expect(writing.split(breath).count == 2)
     }
 
     /// Normal mode turns a spoken paste into the clipboard; writing mode keeps the word.
@@ -100,8 +103,8 @@ struct WritingModeTests {
         #expect(Chunker(config: Self.config(false)).squeeze(pcm).count < pcm.count)
     }
 
-    /// The early cut needs the whole second of quiet.
-    @Test(arguments: [(0.9, false), (1.15, true)])
+    /// The early cut needs a breath, not the gap between phrases.
+    @Test(arguments: [(0.5, false), (0.75, true)])
     func pauseThreshold(_ pause: Double, _ cuts: Bool) {
         let pcm = AudioTests.tone(9, amplitude: 0.1) + AudioTests.noise(pause, amplitude: 0.002) + AudioTests.tone(4, amplitude: 0.1)
         #expect((Chunker(config: Self.config(true)).split(pcm).count == 2) == cuts)
