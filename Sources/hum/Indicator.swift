@@ -1213,6 +1213,10 @@ final class WaveView: NSView {
         }
         /// `words` laid out in a row, measured once.
         private(set) var caption: Rewind.Caption?
+        /// How many words the cut keeps, judged by where it lands (`cut`), not
+        /// the line: the cut snaps to a pause or quiet frame nearby, so greying by
+        /// the line could show a word as gone that the cut then keeps.
+        var keptWords: Int { caption?.kept(line: cut) ?? 0 }
         /// The sample under the line.
         var line: Int { Int(position * CGFloat(end)) }
         /// Where a cut at the line lands (`Rewind.snap`), worked out once it is made.
@@ -2269,8 +2273,8 @@ final class WaveView: NSView {
         NSBezierPath(roundedRect: NSRect(x: cutX - 0.6, y: bottom, width: 1.2, height: top - bottom), xRadius: 0.6, yRadius: 0.6).fill()
         NSBezierPath(ovalIn: NSRect(x: cutX - 2.5, y: top - 4.5, width: 5, height: 5)).fill()
 
-        if edit.line < edit.end {
-            let seconds = Double(edit.end - edit.line) / Recorder.targetRate
+        if edit.cut < edit.end {
+            let seconds = Double(edit.end - edit.cut) / Recorder.targetRate
             let label = NSAttributedString(string: String(format: "−%.1fs", seconds), attributes: textAttributes(
                 PillStyle.labelFont, bare ? bareInk.withAlphaComponent(0.7) : PillStyle.secondaryText))
             let size = label.size()
@@ -2321,7 +2325,7 @@ final class WaveView: NSView {
             return
         }
         let origin = caption.origin(line: edit.line, left: left, right: right, lead: WaveView.captionLead)
-        let kept = caption.kept(line: edit.line)
+        let kept = edit.keptWords
         guard let cg = NSGraphicsContext.current?.cgContext else { return }
         NSGraphicsContext.saveGraphicsState()
         NSRect(x: left, y: 0, width: right - left, height: height).clip()

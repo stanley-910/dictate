@@ -196,4 +196,21 @@ extension RewindTests {
         e.scrub(-10, width: 1000)
         #expect(e.position < 0.5 && e.caught == nil)
     }
+
+    /// The words shown grey are the ones the cut takes: with the line just before a
+    /// short word's middle, the cut snaps on to the pause after it and keeps it,
+    /// so the word stays dark. Greying by the line showed it gone, then kept it.
+    @Test func greyWordsFollowTheCutNotTheLine() {
+        let rate = 16_000, n = rate * 10
+        let pause = Int(4.2 * Double(rate))
+        var e = WaveView.Edit([Float](repeating: 0.1, count: n), stops: [0, pause, n], bars: 80)
+        e.words = [Rewind.Word(text: "lunch", start: 0, end: 4 * rate),
+                   Rewind.Word(text: "on", start: 4 * rate, end: Int(4.1 * Double(rate))),
+                   Rewind.Word(text: "Tuesday", start: Int(4.3 * Double(rate)), end: 6 * rate)]
+        e.scrub(-600, width: 1000)
+        #expect(e.line == 4 * rate)
+        #expect(e.caption?.kept(line: e.line) == 1)
+        #expect(e.cut == pause)
+        #expect(e.keptWords == 2)
+    }
 }
