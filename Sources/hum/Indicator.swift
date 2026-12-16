@@ -474,6 +474,8 @@ final class Indicator {
             let pcm = recorded()
             let rate = Int(Recorder.targetRate)
             guard pcm.count >= rate else { return }
+            // Opening, the trackpad taps.
+            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
             let from = collapsedFrame ?? panel.frame
             wave.edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(Indicator.editingWidth(resting: restingWidth)))
             resize(to: NSSize(width: Indicator.editingWidth(resting: restingWidth), height: Indicator.editHeight))
