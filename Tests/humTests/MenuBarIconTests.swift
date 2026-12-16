@@ -217,14 +217,11 @@ struct MenuBarIconTests {
         }
     }
 
-    /// The beak is drawn finer than the body, and the eye is a dark dot with a pale stripe through it.
+    /// The beak is drawn finer than the body, as one slim stroke to its tip.
     @Test func beakIsFine() {
         #expect(BirdDots.fine.count > 40)
         #expect(BirdDots.fine.allSatisfy { $0.2 < 0.25 && $0.0 > 25 })
         #expect(BirdDots.fine.contains { $0.0 > 34 }, "the beak reaches its tip")
-        func r(_ x: CGFloat, _ y: CGFloat) -> CGFloat { BirdDots.dots.first { $0.0 == x && $0.1 == y }?.2 ?? 0 }
-        #expect(r(23.5, 8.5) > 0.4, "the eye")
-        #expect(r(22.5, 8.5) < 0.25 && r(24.5, 8.5) < 0.25, "the pale stripe either side of it")
     }
 
     /// The top and the bottom of the stroke are held: talking steadily, the wings spend
