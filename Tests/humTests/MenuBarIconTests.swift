@@ -217,17 +217,21 @@ struct MenuBarIconTests {
         }
     }
 
-    /// The top and the bottom of the stroke are held: talking steadily, each is on screen longer than any pose between.
+    /// The top and the bottom of the stroke are held: talking steadily, the wings spend
+    /// longer near each than near the middle of the downstroke or the upstroke.
     @Test func topAndBottomAreHeld() {
         var d = BirdFlight.Driver()
-        var shown = [Int](repeating: 0, count: BirdFlight.keys)
-        for _ in 0..<Int(20 * BirdFlight.fps) {
-            d.step(1 / BirdFlight.fps, level: 0.6, mode: .listening)
-            shown[BirdFlight.key(d.phi)] += 1
+        var near = [Double: Int]()
+        let marks: [Double] = [0, 0.5 * .pi, .pi, 1.5 * .pi]
+        for _ in 0..<Int(40 * 60) {
+            d.step(1 / 60, level: 0.6, mode: .listening)
+            for m in marks {
+                let g = abs(remainder(d.phi - m, 2 * .pi))
+                if g < 0.2 * .pi { near[m, default: 0] += 1 }
+            }
         }
-        let held = [0, BirdFlight.bottomKey]
-        let between = shown.indices.filter { !held.contains($0) }.map { shown[$0] }.max() ?? 0
-        #expect(held.allSatisfy { Double(shown[$0]) > Double(between) * 1.2 }, "\(shown)")
+        let held = [0, Double.pi].map { near[$0] ?? 0 }, between = [0.5 * .pi, 1.5 * .pi].map { near[$0] ?? 0 }
+        #expect(held.min()! > Int(Double(between.max()!) * 1.2), "\(near)")
     }
 
     /// Each pose at each stroke size, 6x, to the PNG at `HUM_FLIGHT_SHEET`.

@@ -2,18 +2,23 @@ import Foundation
 
 /// The menu bar bird in flight. Its wings beat while you talk and land on the
 /// icon pose when you stop. The dots never move: each pose re-screens the
-/// wings onto the same halftone grid as `BirdDots`. Each wing swings about
-/// its shoulder, bows as its tip trails, and shortens or lengthens as it
-/// turns toward the camera. The downstroke hooks both wings down past the
-/// back and forward: the near one ends in front of the belly, drawn in
-/// lighter dots over it, the far one behind it on the same row. The
-/// upstroke lifts them back edge-on. A stroke is shown as a few `phases`, held
-/// on twos, as hand-drawn animation is. Prototyped on the design canvas
-/// ("Menu bar bird · flight").
+/// wings onto the same halftone grid as `BirdDots`. The stroke follows slow
+/// motion footage of hovering hummingbirds. Each wingtip leads and the wing
+/// turns about its shoulder to follow it. Down, the tip travels a shallow line
+/// from the top left, just in front of the shoulder, to forward under the
+/// beak: the wing twists, flares at the elbow and points at you in the
+/// middle, so it never swings round past the belly. Up, the shoulder opens
+/// and the wing sweeps straight back at shoulder height, spreads wide behind,
+/// then turns over and lifts to the top. The near wing is drawn in front of
+/// the body, in a lighter tone over it, and the far wing peeks out above it
+/// at the bottom. A stroke is shown as a few `phases`, held on twos, as
+/// hand-drawn animation is. Prototyped on the design canvas ("Menu bar bird ·
+/// flight").
 enum BirdFlight {
-    /// The poses of a stroke, as phases: top (the icon pose), down, late
-    /// down, bottom, up. The top and the bottom are each held a beat longer.
-    static let phases: [Double] = [0, .pi / 2, 0.62 * .pi, .pi, 3 * .pi / 2]
+    /// The poses of a stroke, as phases: top (the icon pose), turning, down
+    /// and forward, forward (the bottom), coming up, spread back. The top and
+    /// the bottom are each held a beat longer.
+    static let phases: [Double] = [0, 0.4 * .pi, 0.78 * .pi, .pi, 1.18 * .pi, 1.6 * .pi]
     static var keys: Int { phases.count }
     /// The pose at the bottom of the stroke.
     static let bottomKey = 3
@@ -43,7 +48,7 @@ enum BirdFlight {
     // MARK: shape
 
     private struct Shape {
-        var sweep = 0.95, fore = 0.32, feather = 0.55, flex = 0.55, bob = 0.35, loop = 0.22
+        var sweep = 0.95, feather = 0.55, flex = 0.55, bob = 0.35
     }
     private static let shape = Shape()
 
@@ -55,6 +60,8 @@ enum BirdFlight {
         /// Shoulder, and the unit axis from it to the tip at rest.
         let pivot: (Double, Double), axis: (Double, Double)
         let a0: Double, span: Double, length: Double, end: Double, lag: Double, bendScale: Double
+        /// How sharply the tip narrows to a point at the bottom.
+        let taper: Double
     }
 
     /// The rest bird cut in three: body, far wing (tip at the left), near wing (tip at the top).
@@ -81,19 +88,21 @@ enum BirdFlight {
         }
         func unit(_ x: Double, _ y: Double) -> (Double, Double) { let l = hypot(x, y); return (x / l, y / l) }
         let nAxis = unit(8.5 - 16.4, 1.5 - 10.6), nA0 = atan2(nAxis.1, nAxis.0)
-        let nSpan = 192 * Double.pi / 180, nEnd = 1.3, nLen = 13.2
-        let nearWing = Wing(grid: near, pivot: (16.4, 10.6), axis: nAxis, a0: nA0, span: nSpan, length: nLen, end: nEnd, lag: 0, bendScale: 1)
-        // The far tip lands on the near tip's row, 2.5 dots back, peeking past the belly.
+        let nSpan = 186 * Double.pi / 180, nEnd = 1.35, nLen = 13.2
+        let nearWing = Wing(grid: near, pivot: (16.4, 10.6), axis: nAxis, a0: nA0, span: nSpan, length: nLen, end: nEnd,
+                            lag: 0, bendScale: 1, taper: 0)
+        // The far tip lands 1.5 dots behind the near one and 4.5 dots higher,
+        // peeking up past the belly so the two wings read as separate curves.
         let bend = shape.flex * 0.32 * 0.45 * 0.55
         let thN = nA0 - nSpan * (1 + bend)
-        let tx = 16.4 + cos(thN) * nLen * nEnd - 2.5, ty = 10.6 + sin(thN) * nLen * nEnd
+        let tx = 16.4 + cos(thN) * nLen * nEnd - 1.5, ty = 10.6 + sin(thN) * nLen * nEnd - 4.5
         let fAxis = unit(1.5 - 15.2, 6.2 - 12.4), fA0 = atan2(fAxis.1, fAxis.0)
         let dx = tx - 15.2, dy = ty - 12.4
         var fSpan = fA0 - atan2(dy, dx)
         while fSpan <= 0 { fSpan += 2 * .pi }
         // The far wing bows less than the near one, so the two track each other.
         let farWing = Wing(grid: far, pivot: (15.2, 12.4), axis: fAxis, a0: fA0, span: fSpan / (1 + bend * 0.4),
-                           length: 14, end: max(0.4, hypot(dx, dy) / 14), lag: 0.15, bendScale: 0.4)
+                           length: 14, end: max(0.4, hypot(dx, dy) / 14), lag: 0.15, bendScale: 0.4, taper: 0.75)
         return (body, farWing, nearWing, beak)
     }()
 
@@ -105,27 +114,76 @@ enum BirdFlight {
     }
 
     /// Where a wing is at phase `p`: its turn from rest, length and width as
-    /// fractions of rest, how much its tip trails, and whether it is in front of the body.
-    private struct Stroke { var turn: Double, length: Double, width: Double, bend: Double, front: Bool }
+    /// fractions of rest, how much its tip trails, how much the inner wing
+    /// flares and the tip narrows, and whether it is in front of the body.
+    private struct Stroke {
+        var turn: Double, length: Double, width: Double, bend: Double, front: Bool, flare: Double, taper: Double
+    }
+
+    private static func gauss(_ x: Double, _ c: Double, _ w: Double) -> Double { exp(-pow((x - c) / w, 2)) }
+    private static func smooth(_ a: Double) -> Double { a * a * (3 - 2 * a) }
 
     private static func stroke(_ w: Wing, _ p: Double, _ amp: Double) -> Stroke {
         let s = shape
         let kmax = min(1, s.sweep * amp * 1.6)
         let sp = sin(p), down = sp >= 0, u = (1 - cos(p)) / 2
         // 0 at rest, 1 at the bottom; coming back it rises early.
-        let k = kmax * (down ? u : pow(u, 3))
-        var length = 1 + (w.end - 1) * k
-        // Down, it swings out wide to the side rather than in along the body; up, a little tucked.
-        length += down ? s.fore * 0.5 * sin(.pi * k) : -s.loop * 0.9 * sin(.pi * k)
-        // The tip trails the motion and overshoots at each turnaround; the bow
-        // eases as the wing comes forward and fades on the way back up.
+        let k = kmax * (down ? u : pow(u, 3)), kn = k / max(kmax, 1e-6)
+        let (px, py) = w.pivot
+        let rest = (px + w.axis.0 * w.length, py + w.axis.1 * w.length)
+        let ae = w.a0 - w.span
+        let end = (px + cos(ae) * w.length * w.end, py + sin(ae) * w.length * w.end)
+        var tip: (Double, Double), q = 0.0
+        if down {
+            // The tip leads along a shallow line from rest to forward, passing just in front
+            // of the shoulder; the wing turns about the shoulder to follow it.
+            let lx = end.0 - rest.0, ly = end.1 - rest.1, ll = max(1e-6, hypot(lx, ly))
+            let sag = 4.5 * kmax * sin(.pi * kn)
+            tip = (rest.0 + lx * k - ly / ll * sag, rest.1 + ly * k + lx / ll * sag)
+        } else {
+            // Up: the shoulder opens and the wing sweeps straight back at shoulder height,
+            // leading edge first, and spreads wide; then it turns over and lifts to the top.
+            // Worked out for a full stroke, then scaled to this one.
+            q = 1 - u
+            let bth = 1.03 * Double.pi, bl = w.length * 1.05
+            let back = (px + cos(bth) * bl, py + sin(bth) * bl)
+            var full: (Double, Double)
+            if q < 0.55 {
+                let e = smooth(q / 0.55)
+                let bx = back.0 - end.0, by = back.1 - end.1, bn = max(1e-6, hypot(bx, by))
+                let lift = -1.5 * sin(.pi * e) // passes just above the shoulder
+                full = (end.0 + bx * e + by / bn * lift, end.1 + by * e - bx / bn * lift)
+            } else {
+                let e = smooth((q - 0.55) / 0.45)
+                var d = w.a0 - bth
+                while d > .pi { d -= 2 * .pi }
+                while d < -.pi { d += 2 * .pi }
+                let ang = bth + d * e, len = bl + (w.length - bl) * e
+                full = (px + cos(ang) * len, py + sin(ang) * len)
+            }
+            tip = (rest.0 + (full.0 - rest.0) * kmax, rest.1 + (full.1 - rest.1) * kmax)
+        }
+        let vx = tip.0 - px, vy = tip.1 - py
+        let length = hypot(vx, vy) / w.length, th = atan2(vy, vx)
+        // The wing stays straight through the twist; it bows only as it reaches the
+        // front, and a little on the way back up.
         let keep = down ? 1 : 0.3 + 0.7 * u * u
-        let bend = s.flex * kmax * w.span * 0.32 * (sp + 0.45 * cos(p)) * (1 - 0.45 * k) * keep * w.bendScale
-        // Edge-on as it flips at the bottom, and a little coming back up.
-        let flip = exp(-pow((p.truncatingRemainder(dividingBy: 2 * .pi) - .pi) / 0.5, 2))
+        let straight = down ? pow(kn, 3) : 0.25
+        let bend = s.flex * kmax * w.span * 0.32 * (sp + 0.45 * cos(p)) * (1 - 0.45 * k) * keep * w.bendScale * straight
+        let flip = gauss(p.truncatingRemainder(dividingBy: 2 * .pi), .pi, 0.5)
         let kW = s.feather * min(1, amp * 1.6)
-        let width = max(0.28, 1 - kW * (0.35 * max(0, -sp) + 0.2 * flip))
-        return Stroke(turn: -w.span * k, length: max(0.22, length), width: width, bend: bend, front: down && k > 0.12)
+        // Down: it turns a little edge-on as it twists, and fans open broad at the bottom.
+        // Up: edge-on as it opens, then spread wide behind.
+        let twist = down ? gauss(kn, 0.45, 0.2) * kmax : 0
+        let width = down
+            ? max(0.28, 1 - kW * 0.2 * flip - 0.2 * twist + 0.25 * kmax * pow(kn, 6))
+            : 1 + kmax * (0.2 * gauss(q, 0.6, 0.2) - 0.3 * gauss(q, 0.2, 0.12))
+        // Pointing at you, a wing shows its face: short and broad, with the elbow flared.
+        let faceOn = max(0, 0.75 - length)
+        let flare = 0.9 * twist + 1.2 * faceOn + (down ? 0 : 0.6 * kmax * gauss(q, 0.3, 0.2))
+        return Stroke(turn: th - w.a0, length: max(0.3, length), width: width * (1 + 0.5 * faceOn), bend: bend,
+                      front: (down && k > 0.12) || (!down && q < 0.5 && kmax > 0.3),
+                      flare: flare, taper: down ? w.taper * kmax * pow(kn, 4) : 0)
     }
 
     /// How much of wing `w` covers the point (x, y) in stroke `s`.
@@ -135,7 +193,9 @@ enum BirdFlight {
         let c = cos(ang), sn = sin(ang)
         let rx = vx * c - vy * sn, ry = vx * sn + vy * c
         let (ux, uy) = w.axis
-        let a = (rx * ux + ry * uy) / s.length, b = (-rx * uy + ry * ux) / s.width
+        // Undo the foreshortening, the width, the elbow's flare and the tip's taper.
+        let across = s.width * (1 + s.flare * max(0, 1 - f * 1.4)) * max(0.2, 1 - s.taper * max(0, (f - 0.45) / 0.55))
+        let a = (rx * ux + ry * uy) / s.length, b = (-rx * uy + ry * ux) / across
         return sample(w.grid, w.pivot.0 + a * ux - b * uy, w.pivot.1 + a * uy + b * ux) * (0.55 + 0.45 * s.width)
     }
 
@@ -158,7 +218,7 @@ enum BirdFlight {
                     for j in -1...1 where y + j >= 0 && y + j < gh {
                         for i in -1...1 where x + i >= 0 && x + i < gw { ring = max(ring, nearCover[y + j][x + i]) }
                     }
-                    d = nv > 0.3 ? nv * (bd > 0.25 ? 0.42 : 0.9) : ring > 0.45 ? base * 0.12 : max(base, nv)
+                    d = nv > 0.3 ? nv * (bd > 0.25 ? 0.62 : 0.9) : ring > 0.45 ? base * 0.12 : max(base, nv)
                 } else {
                     d = bd > 0.25 ? bd : max(base, nv) // behind: the body hides it
                 }
