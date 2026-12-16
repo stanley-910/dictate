@@ -474,8 +474,8 @@ final class Indicator {
             let pcm = recorded()
             let rate = Int(Recorder.targetRate)
             guard pcm.count >= rate else { return }
-            // Opening, the trackpad taps.
-            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+            // Opening, the trackpad knocks.
+            Rewind.Feel.open.play()
             let from = collapsedFrame ?? panel.frame
             wave.edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(Indicator.editingWidth(resting: restingWidth)))
             resize(to: NSSize(width: Indicator.editingWidth(resting: restingWidth), height: Indicator.editHeight))
@@ -501,7 +501,7 @@ final class Indicator {
         // narrower), and would throw the line far back.
         // Catching on a sentence end, the trackpad taps.
         if wave.edit?.scrub(dx, width: Indicator.scrubTrack(resting: restingWidth)) == true {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            Rewind.Feel.sentence.play()
         }
         wave.needsDisplay = true
     }
@@ -511,6 +511,8 @@ final class Indicator {
     private func held(_ held: Bool) {
         graceTimer?.invalidate()
         guard rewinding, !held else { return }
+        // Letting go knocks as opening did: the last moment the fingers can feel it.
+        Rewind.Feel.release.play()
         graceTimer = Timer.scheduledTimer(withTimeInterval: Indicator.graceSeconds, repeats: false) { [weak self] _ in
             self?.endRewind(apply: true)
         }

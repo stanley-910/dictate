@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Taking back the end of a recording while it goes on: where a cut lands,
 /// and what survives it. The line moves freely; the cut is pulled into a
@@ -184,6 +184,31 @@ enum Rewind {
             let a = Silence.unsqueeze(w.range.lowerBound, gaps: gaps)
             let b = max(a, Silence.unsqueeze(max(w.range.lowerBound, w.range.upperBound - 1), gaps: gaps) + 1)
             return Rewind.Word(text: w.text, start: start + a, end: start + b, timed: true)
+        }
+    }
+
+    /// What the trackpad does at each moment of a rewind. Opening and letting
+    /// go knock twice, firmly, so they read apart from the light tick of
+    /// catching on a sentence end while scrubbing. Letting go is the last moment
+    /// a tap can be felt: the cut, and talking again, follow once the fingers are off.
+    enum Feel {
+        case open, sentence, release
+
+        /// Each tap: its pattern and its delay after the first, in seconds.
+        var taps: [(pattern: NSHapticFeedbackManager.FeedbackPattern, after: Double)] {
+            switch self {
+            case .open, .release: [(.levelChange, 0), (.generic, 0.07)]
+            case .sentence: [(.alignment, 0)]
+            }
+        }
+
+        func play() {
+            for tap in taps {
+                if tap.after == 0 { NSHapticFeedbackManager.defaultPerformer.perform(tap.pattern, performanceTime: .now); continue }
+                DispatchQueue.main.asyncAfter(deadline: .now() + tap.after) {
+                    NSHapticFeedbackManager.defaultPerformer.perform(tap.pattern, performanceTime: .now)
+                }
+            }
         }
     }
 

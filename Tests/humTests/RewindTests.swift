@@ -257,4 +257,12 @@ extension RewindTests {
         let words = Rewind.place([Rewind.Span(range: 0..<pcm.count, text: "a b", words: timed)], in: pcm, rate: Self.rate)
         #expect(words == timed)
     }
+
+    /// Opening and letting go feel firmer than scrubbing, so the two can be told apart.
+    @Test func openAndReleaseKnockHarderThanScrubbing() {
+        #expect(Rewind.Feel.open.taps.count > Rewind.Feel.sentence.taps.count)
+        #expect(Rewind.Feel.release.taps.count == Rewind.Feel.open.taps.count)
+        #expect(Rewind.Feel.sentence.taps.map(\.pattern) == [.alignment])
+        #expect(Rewind.Feel.open.taps.first?.pattern == .levelChange)
+    }
 }
