@@ -157,4 +157,17 @@ extension RewindTests {
         #expect(words[0].start == 0 && words[0].end == half)
         #expect(words[1].start == half && words[1].end == pcm.count)
     }
+
+    /// A second rewind's caption uses what the first decoded: the pieces running on
+    /// from the live ones, all but the last (cut where the take then ended).
+    @Test func captionReusesEarlierDecodes() {
+        let earlier: [(range: Range<Int>, text: String?)] = [(100..<200, "a"), (200..<300, nil), (300..<400, "b"), (400..<450, "c")]
+        let r = LiveTranscript.reusable(earlier, from: 100, upTo: 1000)
+        #expect(r.map(\.range) == [100..<200, 200..<300, 300..<400])
+        // Live pieces since moved past some: the rest still runs on from there.
+        #expect(LiveTranscript.reusable(earlier, from: 200, upTo: 1000).map(\.range) == [200..<300, 300..<400])
+        // A gap (live pieces ending mid-piece) or a shorter take: none past it.
+        #expect(LiveTranscript.reusable(earlier, from: 150, upTo: 1000).isEmpty)
+        #expect(LiveTranscript.reusable(earlier, from: 100, upTo: 250).map(\.range) == [100..<200])
+    }
 }

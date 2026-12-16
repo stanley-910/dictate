@@ -603,29 +603,58 @@ final class LiveTranscript {
     }
 
     /// After the recording was cut back to sample `cut` (`Recorder.remove`):
-    /// drops the pieces past it, so decoding resumes from the last one kept.
+    /// drops the pieces past it, so decoding resumes from the last one kept,
+    /// and the caption pieces past it.
     func rewind(to cut: Int) {
         transcriber.queue.async {
             self.cutter.rewind(to: self.pieces.rewind(to: cut))
+            self.previewed.removeAll { $0.range.upperBound > cut }
             log("rewound to \(seconds(cut)) s; \(self.pieces.count) piece\(self.pieces.count == 1 ? "" : "s") kept")
         }
     }
 
+    /// What earlier captions decoded past the live pieces, in order and without
+    /// gaps (nil text: no speech there), so the next caption decodes only what is new.
+    private var previewed: [(range: Range<Int>, text: String?)] = []
+
+    /// The caption pieces that can be used again from `start` up to `end`: those
+    /// running on from `start` without a gap. The last of the latest caption is
+    /// left out: it was cut where the take then ended, perhaps mid-word.
+    static func reusable(_ previewed: [(range: Range<Int>, text: String?)], from start: Int, upTo end: Int)
+        -> [(range: Range<Int>, text: String?)] {
+        var out: [(range: Range<Int>, text: String?)] = [], at = start
+        for p in previewed.dropLast() {
+            if p.range.upperBound <= at { continue }
+            guard p.range.lowerBound == at, p.range.upperBound <= end else { break }
+            out.append(p)
+            at = p.range.upperBound
+        }
+        return out
+    }
+
     /// What was said up to sample `end`, piece by piece, for a rewind's
-    /// caption: the pieces decoded so far, then the rest decoded now (and
-    /// not kept: the live pieces are cut where they always are). Completion
-    /// runs on the transcriber's queue.
+    /// caption: the pieces decoded so far, what earlier captions decoded, then
+    /// the rest decoded now (kept for the next caption, not as live pieces:
+    /// those are cut where they always are). Completion runs on the transcriber's queue.
     func preview(upTo end: Int, completion: @escaping ([(range: Range<Int>, text: String)]) -> Void) {
         transcriber.queue.async {
             var spans = self.pieces.spans
-            var at = self.decoded
+            let reused = LiveTranscript.reusable(self.previewed, from: self.decoded, upTo: end)
+            var at = reused.last?.range.upperBound ?? self.decoded
+            var fresh: [(range: Range<Int>, text: String?)] = []
             let rest = self.audio.read(at..<max(at, end))
             for chunk in self.chunker.split(rest) where !chunk.isEmpty {
                 defer { at += chunk.count }
+                let range = at..<(at + chunk.count)
                 guard Silence.speechSeconds(chunk, rate: self.chunker.rate) >= Silence.minSpeechSeconds,
-                      let text = try? self.transcriber.decode(self.chunker.squeeze(chunk)), !text.isEmpty else { continue }
-                spans.append((at..<(at + chunk.count), text))
+                      let text = try? self.transcriber.decode(self.chunker.squeeze(chunk)), !text.isEmpty else {
+                    fresh.append((range, nil)); continue
+                }
+                fresh.append((range, text))
             }
+            self.previewed = reused + fresh
+            spans += self.previewed.compactMap { p in p.text.map { (p.range, $0) } }
+            if self.details { log("rewind caption: \(reused.count) piece\(reused.count == 1 ? "" : "s") reused, \(seconds(rest.count)) s decoded") }
             completion(spans)
         }
     }
