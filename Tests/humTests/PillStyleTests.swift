@@ -624,13 +624,12 @@ struct PillLookTests {
         try JSONDecoder().decode(Config.self, from: Data(json.utf8))
     }
 
-    /// With nothing set the pill is exactly the one it always was.
-    /// Halftone is the default waveform; the rest is the pill as it always was.
-    @Test func defaultsAreTheOldPillInHalftone() throws {
+    /// With nothing set: mosaic, capsule, 30% glass over the pill's own colour.
+    @Test func defaultsAreMosaicAtThirtyPercent() throws {
         let look = PillLook(try config("{}"))
         #expect(look == PillLook())
-        #expect(look.wave == .halftone && look.corners == .capsule && look.transparent)
-        let tint = try #require(look.tint.usingColorSpace(.sRGB)), old = try #require(PillStyle.tint.usingColorSpace(.sRGB))
+        #expect(look.wave == .mosaic && look.corners == .capsule && look.transparent && look.transparency == 30)
+        let tint = try #require(look.tint.usingColorSpace(.sRGB)), old = try #require(PillStyle.tint.withAlphaComponent(0.70).usingColorSpace(.sRGB))
         for (a, b) in [(tint.redComponent, old.redComponent), (tint.greenComponent, old.greenComponent),
                        (tint.blueComponent, old.blueComponent), (tint.alphaComponent, old.alphaComponent)] {
             #expect(abs(a - b) < 0.001)
@@ -656,7 +655,7 @@ struct PillLookTests {
     /// An unknown style or a stray amount never costs the rest of the config.
     @Test func badValuesFallBack() throws {
         let c = try config(#"{"pillWave": "sparkles", "pillCorners": 3, "pillTransparency": 400, "sounds": false}"#)
-        #expect(c.pillWave == .halftone && c.pillCorners == .capsule && !c.sounds)
+        #expect(c.pillWave == .mosaic && c.pillCorners == .capsule && !c.sounds)
         #expect(PillLook(c).transparency == PillLook.transparencyRange.upperBound)
     }
 

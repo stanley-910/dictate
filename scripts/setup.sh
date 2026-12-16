@@ -353,6 +353,9 @@ set_key() {
   fi
   "$BUILT" config set "$1" "$2" >>"$SETUP_LOG" 2>&1
 }
+# A new install starts from the starter settings (no recordings or history kept,
+# example word rules); an existing config is left as it is.
+"$BUILT" config starter >>"$SETUP_LOG" 2>&1 || die "Could not write $CONFIG."
 { set_key model "$model_value" "$HOME/.local/share/hum/models/cohere-transcribe-2.0-Q8_0.gguf" && set_key language "$language_value" en \
   && set_key hotkey "$hotkey" control+space; } || die "Could not write $CONFIG."
 ok "Settings saved to ${CONFIG/#$HOME/~}"
@@ -439,6 +442,14 @@ else
   dim "Waiting… (press Enter to skip)"
   if wait_log " ready: " 600; then ok "Accessibility allowed"
   else warn "Not allowed yet. hum keeps checking; turn on Hum under Privacy & Security > Accessibility."; fi
+fi
+if [ "$INTERACTIVE" = 1 ] && new_log | grep -q "asking for Screen Recording"; then
+  note "One more, and optional: ${B}Screen Recording${N}."
+  note "While you record, a small bird shows by your cursor. With Screen Recording, it turns"
+  note "black or white to stand out against what is under it. Hum reads only the few pixels"
+  note "under the bird, about once a second; it never saves a picture or sends anything."
+  note "Turn on ${B}Hum${N} in the list System Settings opened. If macOS asks to quit and reopen Hum, let it."
+  note "${D}Skip it and the bird follows light and dark mode; Settings › Appearance › Match the background turns it off.${N}"
 fi
 if new_log | grep -q "microphone access denied"; then
   warn "Microphone access was denied."

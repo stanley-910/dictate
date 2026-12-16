@@ -28,7 +28,7 @@ struct SetupTests {
         try Setup.set("pillWave", to: .null, in: url)
         try Setup.set("appearance", to: .null, in: url)
         let c = try JSONDecoder().decode(Config.self, from: Data(contentsOf: url))
-        #expect(c.pillWave == .halftone && c.appearance == .system)
+        #expect(c.pillWave == .mosaic && c.appearance == .system)
     }
 
     @Test func setsOneKeyAndKeepsTheRest() throws {
@@ -120,8 +120,9 @@ struct ModelDefaultTests {
         #expect(try JSONDecoder().decode(Config.self, from: Data(#"{"logQuietBeforeStop": true}"#.utf8)).logsTimingDetails)
     }
 
-    @Test func transcriptStyleIsReadAndDefaultsToTheModels() throws {
-        #expect(Config().transcriptStyle == .default)
+    /// Fillers are removed unless you say otherwise.
+    @Test func transcriptStyleIsReadAndDefaultsToClean() throws {
+        #expect(Config().transcriptStyle == .clean)
         let c = try JSONDecoder().decode(Config.self, from: Data(#"{"transcriptStyle": "clean"}"#.utf8))
         #expect(c.transcriptStyle == .clean)
         #expect(throws: (any Error).self) {

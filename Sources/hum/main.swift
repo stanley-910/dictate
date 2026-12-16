@@ -53,6 +53,10 @@ case "config" where args.dropFirst().first == "set":
         print("\(args[2]) set in \(Config.path.path)")
     } catch { fail("\(error)") }
 
+case "config" where args.dropFirst().first == "starter":
+    // hum config starter: a new install's config, only when there is none yet.
+    print(Config.writeStarterIfNew() ? "starter settings written to \(Config.path.path)" : "config already there; left as it is")
+
 case "config":
     print(Config.path.path)
     let config = Config.load()
@@ -149,6 +153,8 @@ case "help", "-h", "--help":
 
 default:
     redirectLogIfDetached()
+    // Opened by hand with no installer: a new install all the same.
+    if Config.writeStarterIfNew() { log("new install: starter settings written") }
     let config = Config.load()
     // Refuse to run twice: two event taps would both claim the hotkey.
     let me = ProcessInfo.processInfo.processIdentifier

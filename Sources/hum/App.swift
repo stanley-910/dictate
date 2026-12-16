@@ -471,10 +471,22 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         }
         listener = l
         setIdleIcon()
+        askScreenRecordingOnce()
         let hold = config.holdHotkey.map { ", hold \($0)" } ?? ""
         log("ready: \(config.hotkey) (\(config.mode.rawValue))\(hold), model \(config.modelURL.lastPathComponent)")
     }
     private var warnedAboutAccessibility = false
+
+    /// A new install asks for Screen Recording once, after Accessibility, so the
+    /// bird can match the background (the installer says why first).
+    private func askScreenRecordingOnce() {
+        let marker = Config.screenRecordingAsk
+        guard FileManager.default.fileExists(atPath: marker.path) else { return }
+        try? FileManager.default.removeItem(at: marker)
+        guard config.pillBird, config.indicator, config.birdMatchesBackground, !BirdBackdrop.allowed else { return }
+        log("asking for Screen Recording, for Match the background")
+        BirdBackdrop.ask()
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         dictation.shutdown()
@@ -1537,7 +1549,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         let match = NSMenuItem(title: "Match the Background", action: #selector(toggleMatchBackground), keyEquivalent: "")
         match.target = self
         match.state = settings.config.birdMatchesBackground ? .on : .off
-        match.isEnabled = settings.config.pillBird
+        match.isEnabled = settings.config.pillBird && settings.config.indicator
         accessibilityMenu.addItem(match)
         MenuChecks.apply(accessibilityMenu)
     }

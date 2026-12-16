@@ -41,6 +41,19 @@ command on your PATH, opens the Accessibility settings and waits while you
 allow it, and has you dictate a first sentence into the terminal to check it
 all works.
 
+It also asks once for **Screen Recording**, which is optional. While you
+record, a small bird shows by your cursor, and with Screen Recording it turns
+black or white to stand out against what is under it. Hum reads only the few
+pixels under the bird, about once a second, and never saves a picture or
+sends anything. Skip it and the bird follows light and dark mode; Settings ›
+Appearance › Match the background turns it off.
+
+A new install starts with no recordings or transcript history kept (turn
+them on in Settings › Recordings), fillers removed, and a few examples to learn
+from: "Kubernetes" in the dictionary, and two replacements, a plain one
+(Excalibur → Excalidraw) and a regular expression (`\bwink(?:y|ie)? face\b`
+→ `;)`). An existing config is never changed.
+
 Run it again, or `hum setup`, to change the model or hotkey or to
 update; settings you did not change are kept. `hum doctor` checks the
 model, permissions, daemon and microphone and says how to fix what is off.
@@ -84,7 +97,9 @@ open ~/Applications/Hum.app
 First launch asks for Accessibility (hotkey tap and Cmd-V) and Microphone.
 Both grants are keyed to the `hum-dev` signature (`dictate-dev` on installs from before the rename), so rebuilds keep them.
 Until Accessibility is granted the menu bar dot is dimmed; the app retries
-every 2 s, so no restart is needed. No config file is required.
+every 2 s, so no restart is needed. No config file is required: opened with
+none, Hum writes the new-install settings above (`hum config starter` does
+the same) and asks once for Screen Recording after Accessibility.
 
 ### Updates
 
@@ -192,7 +207,8 @@ recordings and history, the signing certificate and the downloaded source.
 - `maximumSeconds` (default 600) stops and transcribes a recording left
   running. `maximumWarnSeconds` (default 30) before that, the `warn` sound
   plays and the indicator turns purple; 0 turns the warning off.
-- The last `keepRecordings` (default 5) recordings are kept in
+- The last `keepRecordings` (default 5; a new install starts at 0, so none are
+  kept until you choose a number) recordings are kept in
   `~/.local/state/hum/recordings/` as `<time>.wav` with a `.txt` beside
   it, owner-readable only; cancelled ones and one cut short by quitting
   included. `last.wav` and `last.txt` link to the newest. While recording,
@@ -235,7 +251,7 @@ recordings and history, the signing certificate and the downloaded source.
   fixed words light up in Hum's mint for a moment. With
   `history` off the preview covers only that recording. The words checked
   never go to the log.
-- `history` (default true) appends a line to
+- `history` (default true; a new install starts with it off) appends a line to
   `~/.local/state/hum/history.jsonl` (owner-readable only) for each
   dictation delivered: `raw` (the model's text), `text` (after the text
   rules), `final` (what was pasted, when fitting it to the cursor changed
@@ -304,7 +320,7 @@ recordings and history, the signing certificate and the downloaded source.
   recording stopped, it is copied instead of pasted (or sent) and the `copied`
   sound plays; focus is not moved back. Paste it where you meant with Cmd-V.
   `restoreClipboard: false` leaves the transcript on the clipboard after
-  pasting; with it on, `restoreClipboardAfterSeconds` (0.25) is how long the
+  pasting; with it on, `restoreClipboardAfterSeconds` (1.5) is how long the
   transcript stays there first, so a clipboard history manager can catch it.
   Anything copied during that wait is left in place.
   `casing` is `model` (as transcribed), `lower` (everything lowercase;
@@ -335,6 +351,11 @@ recordings and history, the signing certificate and the downloaded source.
   Drag either side of the pill to widen or narrow it (150 to 420 points)
   for more or less waveform; its height, corners and text stay as set. The
   width is kept too, and a double-click on a side puts it back.
+- Settings › General › While recording › Show picks the bird (default), the
+  pill or nothing; in the config that is `indicator` (false: nothing) and
+  `pillBird` (false: the pill). With the bird, the pill's position, corners,
+  glass and colours are greyed out; the waveform style, font and key hints
+  apply to both.
 - `pillBird` (default true) shows the hummingbird instead of the pill while
   you record. It opens where the pill would sit on the screen you are
   typing on (the pointer's, if no window has focus) and stays there, flapping slowly and faster as you talk, bobbing
@@ -358,10 +379,10 @@ recordings and history, the signing certificate and the downloaded source.
   When the text lands the waveform fills mint and the bird fades out with it
   (after a send it nods forward as it goes; "Copied" if the text went to the
   clipboard); a cancel sinks the waveform flat as the bird drops away. It is
-  in Settings › Appearance › Bird, with `birdClock`: `hover` (default) shows
-  the time under it only while you point at it, `always` all take. With
+  in Settings › Appearance › Bird, with `birdClock`: `always` (default) shows
+  the time under it all take, `hover` only while you point at it. With
   Reduce Motion it stays still and the flush does not show.
-- `birdMatchesBackground` (default false; Settings › Appearance › Bird › Match
+- `birdMatchesBackground` (default true; Settings › Appearance › Bird › Match
   the background, or the menu bar menu's Accessibility › Match the
   Background) makes the bird and its waveform black or white for what is
   actually under them, so they show on a white page in dark mode; the state
@@ -370,23 +391,25 @@ recordings and history, the signing certificate and the downloaded source.
   Screen Recording and asks; if it is still off, that list opens to switch it on. Hum then looks at the patch under the bird and
   its waveform as it appears, when you drop it, and about once a second: a still a few
   pixels across, of everything but Hum's own windows, never a recording.
-  Without the permission it keeps to light and dark mode.
+  Without the permission it keeps to light and dark mode. A new install
+  asks once, after Accessibility, and the installer says why first; an
+  existing setup is never asked unprompted.
 - `pillKeyHints` (default true) shows a small capsule by the pill while
   recording with the stop key and Escape (⌃␣ transcribe, ⎋ cancel by
-  default), its corners matching the pill's;
+  default), by the pill or the bird, its corners matching the pill's;
   it sits under the pill, or over it when the pill is too low.
-- `pillWave` picks the pill's waveform: `halftone` (default), `bars`, `silk`,
-  `weave`, `steps`, `waterfall` or `mosaic`; the menu bar menu's Appearance
+- `pillWave` picks the pill's waveform: `mosaic` (default), `halftone`, `bars`,
+  `silk`, `weave`, `steps` or `waterfall`; the menu bar menu's Appearance
   picks it too, each with a small picture of it. While recording the
   waveform runs from the start, scrolling by faintly in silence. `pillFont` is
   a family as Font Book names it, or the path of a font file (`/…` or `~/…`),
-  loaded for Hum alone. `menuBarIcon` is `bird` (default), `waveform` (five
-  bars with the state's light), `dot` (the classic ring, a coral dot while
+  loaded for Hum alone. `menuBarIcon` is `waveform` (default; five
+  bars with the state's light), `bird`, `dot` (the classic ring, a coral dot while
   recording, amber with a cancel armed, violet near the limit, half full
   while transcribing, mint as the text lands) or `hidden` (open Hum again to
   reach Settings). `pillCorners` is `capsule` (default), `rounded` or
   `square`. `pillTransparent: false` makes the pill solid; while it is on,
-  `pillTransparency` (5 to 80, default 24) is how much of the desktop shows
+  `pillTransparency` (5 to 80, default 30) is how much of the desktop shows
   through. `pillColors` sets any of `background`, `waveform`, `recording`,
   `transcribing`, `copied`, `cancelArmed` and `sendArmed` to an sRGB hex such
   as `"#FF5A4E"`; unset ones keep the stock colours.
@@ -449,7 +472,7 @@ recordings and history, the signing certificate and the downloaded source.
   path takes effect after the decodes in flight. Left unset, `model` is
   Cohere Transcribe 2 Q8, or the first Cohere Transcribe when only that is
   downloaded (an install from before 2 was the default).
-- `transcriptStyle` (default `default`, the model's own): `clean` has the
+- `transcriptStyle` (default `clean`; `default` is the model's own): `clean` has the
   model leave out fillers ("um", "uh") and some repetitions and false
   starts; `verbatim` keeps them. Menu bar > Remove Fillers switches between
   the two (a dash while it is the model's own). Only models with transcript styles read it

@@ -26,7 +26,7 @@ struct Config: Codable {
     var language: String? = "en"
     /// "verbatim" keeps fillers, repetitions and false starts; "clean"
     /// drops them. Only models that support it (Cohere Transcribe 2) read it.
-    var transcriptStyle: TranscriptStyleName = .default
+    var transcriptStyle: TranscriptStyleName = .clean
     /// Seconds of inactivity before the model is dropped from memory. 0 = never.
     var unloadAfterSeconds: Double = 300
     /// Input device UID or name. The menu bar pick overrides this; nil = system default.
@@ -59,7 +59,7 @@ struct Config: Codable {
     var clipboardRichMiB = 192
     /// How long the transcript stays on the clipboard before the previous
     /// contents come back. Raise it so a clipboard history manager records it.
-    var restoreClipboardAfterSeconds: Double = 0.25
+    var restoreClipboardAfterSeconds: Double = 1.5
     /// "model" keeps the model's casing, "lower" lowercases everything
     /// (dictionary terms keep theirs), "sentence" only uppercases the first letter.
     var casing: Casing = .model
@@ -82,19 +82,19 @@ struct Config: Codable {
     var pillBird: Bool = true
     /// The bird is black or white for what is under it, looked at about once a
     /// second (needs Screen Recording); off: white in dark mode, black in light.
-    var birdMatchesBackground: Bool = false
+    var birdMatchesBackground: Bool = true
     /// The take's time under the bird: on hover, or always.
-    var birdClock: BirdClock = .hover
+    var birdClock: BirdClock = .always
     /// The menu bar icon: the bird, a waveform, the classic dot, or hidden (open
     /// Hum again to reach Settings).
-    var menuBarIcon: MenuBarIconChoice = .bird
+    var menuBarIcon: MenuBarIconChoice = .waveform
     /// The pill's waveform: bars, halftone, silk, weave, steps, waterfall or mosaic.
-    var pillWave: PillLook.Wave = .halftone
+    var pillWave: PillLook.Wave = .mosaic
     /// The pill's corners: capsule, rounded or square.
     var pillCorners: PillLook.Corners = .capsule
     /// Whether the desktop shows through the pill, and how much (5-80 percent).
     var pillTransparent: Bool = true
-    var pillTransparency: Double = 24
+    var pillTransparency: Double = 30
     /// Colours for the pill, each an sRGB hex; unset ones keep their default.
     var pillColors: PillLook.Colors = PillLook.Colors()
     /// The font family for the pill's words and its key hints, as Font Book
@@ -400,6 +400,47 @@ struct Config: Codable {
         pasteOrder = try c.decodeIfPresent(ClipboardHistory.Order.self, forKey: .pasteOrder) ?? d.pasteOrder
         profiles = Profile.table { try c.decodeIfPresent([String: Profile.Lenient].self, forKey: .profiles) }
     }
+
+    /// What a new install's config starts with, beyond the defaults: no recordings
+    /// or history kept until you turn them on, and a few examples to learn the
+    /// word rules from. Written only when there is no config yet, so an update
+    /// never changes what an existing setup keeps.
+    static let starter: [String: JSONValue] = [
+        "keepRecordings": .number(0),
+        "history": .bool(false),
+        "dictionary": .array([.string("Kubernetes")]),
+        "replacements": .array([
+            .object(["from": .string("Excalibur"), "to": .string("Excalidraw")]),
+            .object(["from": .string(#"\bwink(?:y|ie)? face\b"#), "to": .string(";)"), "regex": .bool(true)]),
+        ]),
+        "cheatSheet": .array(["winky face", "a, new line, b", "bullet milk bullet eggs", "she said, quote, I'm done, end quote",
+                              "snake case user id", "5 megabytes"].map(JSONValue.string)),
+    ]
+
+    /// Writes `starter` when there is no config file yet; true when it did. A new
+    /// install also gets asked once for Screen Recording (`asksScreenRecording`).
+    @discardableResult
+    static func writeStarterIfNew(at file: URL = path, askMarker: URL? = Config.screenRecordingAsk) -> Bool {
+        let url = file.resolvingSymlinksInPath()
+        guard !FileManager.default.fileExists(atPath: url.path) else { return false }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            try (encoder.encode(JSONValue.object(starter)) + Data("\n".utf8)).write(to: url, options: .withoutOverwriting)
+        } catch {
+            return false
+        }
+        if let askMarker {
+            try? FileManager.default.createDirectory(at: askMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: askMarker.path, contents: nil)
+        }
+        return true
+    }
+
+    /// Left by `writeStarterIfNew`: the app asks for Screen Recording once, for
+    /// Match the background, then removes it. Existing setups are never asked unprompted.
+    static var screenRecordingAsk: URL { Setup.logURL.deletingLastPathComponent().appendingPathComponent("ask-screen-recording") }
 
     static var path: URL {
         let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]

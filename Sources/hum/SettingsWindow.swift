@@ -293,8 +293,14 @@ struct GeneralPage: View {
                 Toggle("Play sounds", isOn: model.toggle(\.sounds, "sounds"))
                 Toggle("Mute speakers while recording", isOn: model.toggle(\.muteSpeakersWhileRecording, "muteSpeakersWhileRecording"))
             }
-            Section("Pill") {
-                Toggle("Show the pill while recording", isOn: model.toggle(\.indicator, "indicator"))
+            Section("While recording") {
+                Picker(selection: Binding(get: { RecordingLook(model.config) }, set: { $0.save(to: model) })) {
+                    Text("Bird").tag(RecordingLook.bird)
+                    Text("Pill").tag(RecordingLook.pill)
+                    Text("Nothing").tag(RecordingLook.nothing)
+                } label: {
+                    Described("Show", "The bird: tap it to stop, scroll on it to rewind. The pill: a small bar with the waveform.")
+                }
                 Picker(selection: model.binding(\.indicatorPosition) { model.set("indicatorPosition", $0.rawValue) }) {
                     Text("Bottom").tag(Config.IndicatorPosition.bottom)
                     Text("Top").tag(Config.IndicatorPosition.top)
@@ -303,11 +309,13 @@ struct GeneralPage: View {
                     Text("Bottom Left").tag(Config.IndicatorPosition.bottomLeft)
                     Text("Bottom Right").tag(Config.IndicatorPosition.bottomRight)
                 } label: {
-                    Described("Position", "Or drag the pill anywhere; it stays where you leave it.")
+                    Described("Pill position", "Or drag the pill anywhere; it stays where you leave it.")
                 }
+                .disabled(RecordingLook(model.config) != .pill)
                 Toggle(isOn: model.toggle(\.pillKeyHints, "pillKeyHints")) {
-                    Described("Show key hints", "The keys that transcribe and cancel, by the pill.")
+                    Described("Show key hints", "The keys that transcribe and cancel, by the bird or the pill.")
                 }
+                .disabled(RecordingLook(model.config) == .nothing)
             }
             Section("Advanced") {
                 LabeledContent("Config file") {
@@ -328,6 +336,9 @@ struct GeneralPage: View {
 
 struct AppearancePage: View {
     @ObservedObject var model: SettingsModel
+
+    /// With the bird, the pill's own shape and glass do not show.
+    private var pillOnly: Bool { RecordingLook(model.config) != .pill }
 
     var body: some View {
         let look = model.look
@@ -357,25 +368,26 @@ struct AppearancePage: View {
                 SectionHeader("Theme")
             }
             Section {
-                Toggle(isOn: model.toggle(\.pillBird, "pillBird")) {
-                    Described("Show the bird instead of the pill", "Tap it to stop, scroll on it to rewind, drag it to move it.")
-                }
                 Picker(selection: model.binding(\.birdClock) { model.set("birdClock", $0.rawValue) }) {
                     Text("On Hover").tag(Config.BirdClock.hover)
                     Text("Always").tag(Config.BirdClock.always)
                 } label: {
                     Described("Time under the bird", "The take's time, shown when you point at the bird or all the time.")
                 }
-                .disabled(!model.config.pillBird)
+                .disabled(RecordingLook(model.config) != .bird)
                 Toggle(isOn: Binding(get: { model.config.birdMatchesBackground },
                                      set: { on in model.set("birdMatchesBackground", on); if on { BirdBackdrop.ask() } })) {
                     Described("Match the background", BirdBackdrop.allowed || !model.config.birdMatchesBackground
                               ? "Black or white for what's under the bird and its waveform. Needs Screen Recording; Hum only looks at the few pixels under them."
                               : "Screen Recording is off for Hum, so the bird follows light and dark mode. Turn it on in System Settings › Privacy & Security › Screen Recording.")
                 }
-                .disabled(!model.config.pillBird)
+                .disabled(RecordingLook(model.config) != .bird)
             } header: {
                 Text("Bird")
+            } footer: {
+                if RecordingLook(model.config) != .bird {
+                    Text("Shown while recording when General › While recording › Show is Bird.").font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section {
                 VStack(spacing: 10) {
@@ -395,6 +407,7 @@ struct AppearancePage: View {
                     Segments(selection: model.binding(\.pillCorners) { model.set("pillCorners", $0.rawValue) },
                              options: PillLook.Corners.allCases.map { ($0, $0.title) })
                 }
+                .disabled(pillOnly)
                 LabeledContent {
                     FontPopUp(value: model.config.pillFont) { model.set("pillFont", $0) }
                         .fixedSize()
@@ -410,7 +423,8 @@ struct AppearancePage: View {
                 Toggle(isOn: model.toggle(\.pillTransparent, "pillTransparent")) {
                     Described("Transparency", "Lets what is behind the pill show through.")
                 }
-                if look.transparent {
+                .disabled(pillOnly)
+                if look.transparent && !pillOnly {
                     LabeledContent("Amount") {
                         HStack {
                             Slider(value: Binding(get: { look.transparency }, set: { model.dragTransparency($0) }),
@@ -425,19 +439,26 @@ struct AppearancePage: View {
             }
             Section {
                 PillColorWell(title: "Background", key: \.background, look: look, model: model)
+                    .disabled(pillOnly)
                 PillColorWell(title: "Waveform", key: \.waveform, look: look, model: model)
+                    .disabled(pillOnly)
                 PillColorWell(title: "Recording light", key: \.recording, look: look, model: model)
+                    .disabled(pillOnly)
                 PillColorWell(title: "Transcribing light", key: \.transcribing, look: look, model: model)
+                    .disabled(pillOnly)
                 PillColorWell(title: "Copied light", key: \.copied, look: look, model: model)
+                    .disabled(pillOnly)
                 PillColorWell(title: "Cancel armed", key: \.cancelArmed, look: look, model: model)
+                    .disabled(pillOnly)
                 PillColorWell(title: "Send armed", key: \.sendArmed, look: look, model: model)
+                    .disabled(pillOnly)
             } header: {
                 HStack {
                     Text("Colours")
                     Spacer()
                     Button("Reset to Default") { model.resetColors() }
                         .controlSize(.small)
-                        .disabled(look.colors == PillLook.Colors())
+                        .disabled(look.colors == PillLook.Colors() || pillOnly)
                 }
             }
         }
@@ -984,5 +1005,17 @@ struct UpdatesPage: View {
                 model.updateStatus = "Could not reach GitHub."
             }
         }
+    }
+}
+
+/// What shows while you record: one choice over `indicator` and `pillBird`.
+enum RecordingLook: Hashable {
+    case bird, pill, nothing
+
+    init(_ c: Config) { self = !c.indicator ? .nothing : c.pillBird ? .bird : .pill }
+
+    func save(to model: SettingsModel) {
+        model.set("indicator", self != .nothing)
+        if self != .nothing { model.set("pillBird", self == .bird) }
     }
 }

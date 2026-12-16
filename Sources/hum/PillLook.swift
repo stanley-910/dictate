@@ -44,12 +44,12 @@ struct PillLook: Equatable {
         }
     }
 
-    var wave: Wave = .halftone
+    var wave: Wave = .mosaic
     var corners: Corners = .capsule
     /// Whether the desktop shows through, blurred.
     var transparent = true
-    /// How much shows through, 5...80 percent. 24 is the pill's long-standing glass.
-    var transparency: Double = 24
+    /// How much shows through, 5...80 percent. 24 was the pill's first glass.
+    var transparency: Double = 30
     var colors = Colors()
 
     static let transparencyRange: ClosedRange<Double> = 5...80
