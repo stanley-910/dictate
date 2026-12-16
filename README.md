@@ -408,8 +408,8 @@ recordings and history, the signing certificate and the downloaded source.
 - `pillWave` picks the pill's waveform: `mosaic` (default), `halftone`, `bars`,
   `silk`, `weave`, `steps` or `waterfall`; the menu bar menu's Appearance
   picks it too, each with a small picture of it. While recording the
-  waveform runs from the start, scrolling by faintly in silence. `pillFont` is
-  a family as Font Book names it, or the path of a font file (`/…` or `~/…`),
+  waveform runs from the start, scrolling by faintly in silence. `pillFont` (default
+  Charter; `system` for the system font) is a family as Font Book names it, or the path of a font file (`/…` or `~/…`),
   loaded for Hum alone. `menuBarIcon` is `waveform` (default; five
   bars with the state's light), `bird`, `dot` (the classic ring, a coral dot while
   recording, amber with a cancel armed, violet near the limit, half full

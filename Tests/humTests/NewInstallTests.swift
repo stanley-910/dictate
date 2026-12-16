@@ -11,7 +11,7 @@ import Testing
 
     @Test func defaults() {
         let c = Config()
-        #expect(c.pillWave == .mosaic && c.pillCorners == .capsule && c.pillTransparency == 30 && c.pillFont == nil)
+        #expect(c.pillWave == .mosaic && c.pillCorners == .capsule && c.pillTransparency == 30 && c.pillFont == "Charter")
         #expect(c.indicator && c.pillBird && c.birdClock == .always && c.birdMatchesBackground)
         #expect(c.menuBarIcon == .waveform && c.appIcon == .system)
         #expect(c.hotkey == "control+space" && c.doubleTapControlCancels && c.sounds && !c.muteSpeakersWhileRecording)
@@ -20,6 +20,15 @@ import Testing
         #expect(c.restoreClipboard && c.restoreClipboardAfterSeconds == 1.5)
         // An update keeps an existing setup's recordings and history.
         #expect(c.keepRecordings == 5 && c.history)
+    }
+
+    /// Charter unless set; "system" picks the system font and stays picked.
+    @Test func fontDefaultsToCharter() throws {
+        let read = { (json: String) in try JSONDecoder().decode(Config.self, from: Data(json.utf8)).pillFont }
+        #expect(try read("{}") == "Charter")
+        #expect(try read(#"{"pillFont": null}"#) == "Charter")
+        #expect(try read(#"{"pillFont": "system"}"#) == nil)
+        #expect(try read(#"{"pillFont": "Menlo"}"#) == "Menlo")
     }
 
     @Test func starterIsWrittenOnceAndOnlyWhenNew() throws {

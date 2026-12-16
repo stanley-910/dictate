@@ -65,7 +65,8 @@ import Testing
         coordinator.picked(button)
         button.selectItem(at: 0)
         coordinator.picked(button)
-        #expect(written == [family, nil])
+        // System is written as a word, so it is not taken for unset (Charter).
+        #expect(written == [family, Config.systemFont])
     }
 
     /// The font menu shows each family in its own face, a symbol font in the menu's,

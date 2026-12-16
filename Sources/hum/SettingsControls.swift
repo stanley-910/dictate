@@ -649,7 +649,8 @@ struct FontPopUp: NSViewRepresentable {
 
         @objc func picked(_ sender: NSPopUpButton) {
             guard let parent, let tag = sender.selectedItem?.representedObject as? String else { return }
-            guard tag == FontPopUp.chooseFile else { return parent.set(tag.isEmpty ? nil : tag) }
+            // System is written as a word: an unset font is the default, Charter.
+            guard tag == FontPopUp.chooseFile else { return parent.set(tag.isEmpty ? Config.systemFont : tag) }
             // Back on what was set until a file is picked.
             sender.selectItem(at: FontPopUp.index(in: sender.menu!, of: parent.value))
             let panel = NSOpenPanel()
