@@ -1,0 +1,41 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import hum
+
+/// Opt-in (`HUM_SETTINGS_SHOTS`, a folder): each Settings page as it draws
+/// with a default config, light and dark, as PNGs for the design canvas.
+@Suite(.serialized) @MainActor struct SettingsRenderTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_SETTINGS_SHOTS"] != nil))
+    func shots() throws {
+        let out = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["HUM_SETTINGS_SHOTS"]))
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("hum-settings-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        _ = NSApplication.shared
+        for page in SettingsModel.Page.allCases {
+            for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                let model = SettingsModel(page: page, file: file)
+                let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+                w.styleMask = [.titled, .fullSizeContentView]
+                w.titlebarAppearsTransparent = true
+                w.titleVisibility = .hidden
+                w.appearance = NSAppearance(named: look)
+                w.setContentSize(NSSize(width: 820, height: 620))
+                w.orderFront(nil)
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+                try snap(w, to: out.appendingPathComponent("\(page.rawValue)-\(name).png"))
+                w.close()
+            }
+        }
+    }
+
+    private func snap(_ window: NSWindow, to url: URL) throws {
+        let view = try #require(window.contentView?.superview)
+        window.displayIfNeeded()
+        view.layoutSubtreeIfNeeded()
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try #require(rep.representation(using: .png, properties: [:])).write(to: url)
+    }
+}
