@@ -144,6 +144,8 @@ final class Indicator {
     var onBirdFrame: (([NSRect]) -> Void)?
     /// While the welcome tour runs: the bird is shown, at this spot, whatever the setting.
     var tourHome: (point: CGPoint, screen: NSScreen?)?
+    /// Where the tour's bird stands right now, so the take's bird starts there.
+    var tourBirdAt: (() -> CGPoint?)?
     private var bird: RecordingBird?
     /// The bird is this take's indicator: set at the show, so a setting changed
     /// mid-take only takes effect at the next one.
@@ -268,7 +270,7 @@ final class Indicator {
             let mouse = NSEvent.mouseLocation
             let screen = RecordingBird.focusedScreen() ?? NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
             if let tour = tourHome {
-                b.show(anchor: panel.frame, on: tour.screen, home: tour.point)
+                b.show(anchor: panel.frame, on: tour.screen, home: tour.point, at: tourBirdAt?())
             } else {
                 b.show(anchor: screen.map { restingFrame(on: $0) } ?? panel.frame, on: screen)
             }

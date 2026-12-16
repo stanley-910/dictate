@@ -1611,11 +1611,13 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         let t = WelcomeTour(key: ShortcutRecorder.display(config.hotkey))
         t.onEnd = { [weak self] in
             self?.indicator.tourHome = nil
+            self?.indicator.tourBirdAt = nil
             self?.tour = nil
         }
         tour = t
         t.start()
         indicator.tourHome = t.home
+        indicator.tourBirdAt = { [weak t] in t?.gazPosition }
     }
 
     /// A new install's first ready: the tour, once, after the permission asks.

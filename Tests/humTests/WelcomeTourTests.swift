@@ -49,6 +49,15 @@ struct WelcomeTourTests {
     }
 
     /// Gaz and his bubble over the practice window, to look at:
+    /// The take's bird starts where Gaz stands, and Gaz comes back where it
+    /// stood: a window origin and a body position map back and forth.
+    @Test @MainActor func birdsHandOverInPlace() {
+        for p in [CGPoint(x: 812, y: 455), CGPoint(x: 40.5, y: 1000.25)] {
+            let back = RecordingBird.position(ofWindowAt: RecordingBird.windowOrigin(for: p))
+            #expect(abs(back.x - p.x) <= 0.5 && abs(back.y - p.y) <= 0.5)
+        }
+    }
+
     /// The tail tip hangs `gap` above the top of his head, on whichever side he
     /// faces, with the bubble out on that side.
     @Test @MainActor func bubbleSitsAboveHisHead() {

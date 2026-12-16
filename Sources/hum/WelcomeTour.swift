@@ -55,6 +55,8 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var field: NSTextView?
     private var nextButton: NSButton?
+    /// Where the take's bird last stood, for Gaz to come back to.
+    private var realBirdAt: CGPoint?
     private var timers: [Timer] = []
     private var recording = false
     /// Where Gaz stands, and the real bird during a take.
@@ -89,11 +91,16 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
 
     // MARK: what the app reports
 
+    /// Where Gaz stands now, while shown: the take's bird starts there.
+    var gazPosition: CGPoint? { gaz.position }
+
     func recordingStarted() {
         guard step != .done else { return }
         cancelTimers()
         recording = true
-        gaz.hide(.landed)
+        realBirdAt = nil
+        // The take's bird has just appeared where he stands: he goes on the same frame.
+        gaz.hide(.now)
         if step == .yourTurn || step == .hello { step = .yourTurn; handle(.started) }
         // While they talk, the line steps out of the way.
         after(3.5) { [weak self] in if self?.recording == true { self?.bubble.hide() } }
@@ -106,6 +113,7 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
     /// The real bird's window while a take runs: the bubble stays by it.
     func realBirdMoved(_ frame: NSRect?) {
         guard recording, let frame else { return }
+        realBirdAt = RecordingBird.position(ofWindowAt: frame.origin)
         // It stands where Gaz stood, so it faces the same way, over the same backdrop.
         bubble.follow(frame, facing: gaz.facing, white: gaz.white)
     }
@@ -116,7 +124,8 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         bubble.hide()
         after(seconds) { [weak self] in
             guard let self, !self.recording, self.step != .done else { return }
-            self.showGaz()
+            // Back where the take's bird last stood.
+            self.showGaz(at: self.realBirdAt)
             self.handle(event)
         }
     }
@@ -174,9 +183,9 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         if gaz.isShown { bubble.follow(gaz.panel.frame, facing: gaz.facing, white: gaz.white) }
     }
 
-    private func showGaz() {
+    private func showGaz(at start: CGPoint? = nil) {
         guard let home else { return }
-        gaz.show(anchor: .zero, on: home.screen, home: home.point)
+        gaz.show(anchor: .zero, on: home.screen, home: home.point, at: start)
     }
 
     private func openWindow() {

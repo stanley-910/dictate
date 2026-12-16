@@ -15,14 +15,15 @@ final class RecordingBird {
     /// `nod`: a send went too, so it dips forward as it fades. `drop`: cancelled, its
     /// heart shrinks back to its centre dot and out as it drops away.
     enum Leave {
-        case fade, landed, nod, drop
-        var seconds: TimeInterval { self == .landed ? 0.12 : 0.2 }
+        /// now: gone on this frame, as another bird takes its place.
+        case fade, landed, nod, drop, now
+        var seconds: TimeInterval { self == .now ? 0 : self == .landed ? 0.12 : 0.2 }
         /// Points it moves as it goes, across (the way it faces) and down.
         var travel: CGVector {
             switch self {
             case .nod: CGVector(dx: 3, dy: 3)
             case .drop: CGVector(dx: 0, dy: 6)
-            case .fade, .landed: .zero
+            case .fade, .landed, .now: .zero
             }
         }
     }
@@ -156,7 +157,18 @@ final class RecordingBird {
     /// Pops up on `screen` (the one with the pointer): at `home` if given (the
     /// welcome tour's spot), else where it was dragged to, as a share of the
     /// screen, else about `anchor`, where the pill would sit there.
-    func show(anchor: NSRect, on screen: NSScreen?, home given: CGPoint? = nil) {
+    /// Where its body is now, while shown.
+    var position: CGPoint? { shown ? hover?.pos : nil }
+
+    /// The body's position for a bird window at `origin`: `windowOrigin(for:)` undone.
+    static func position(ofWindowAt origin: NSPoint) -> CGPoint {
+        let size = BirdView.size, m = BirdView.margin
+        return CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height - m - box.height / 2)
+    }
+
+    /// `start`: where another bird is standing that this one takes the place of.
+    /// It starts there, as it is, without rising or fading in.
+    func show(anchor: NSRect, on screen: NSScreen?, home given: CGPoint? = nil, at start: CGPoint? = nil) {
         leaving = nil
         panel.ignoresMouseEvents = false
         view.resetClock()
@@ -174,8 +186,12 @@ final class RecordingBird {
         }
         var h = BirdMotion.Hover(home: keptOnScreen(home), pointer: NSEvent.mouseLocation)
         h.face = h.home.x > room.midX ? -1 : 1
-        // From a little below, so it rises as it pops in.
-        h.pos.y -= 14
+        if let start {
+            h.pos = start
+        } else {
+            // From a little below, so it rises as it pops in.
+            h.pos.y -= 14
+        }
         hover = h
         driver = BirdFlight.Driver()
         state = .recording
@@ -191,9 +207,13 @@ final class RecordingBird {
         hoverOffAt = nil
         step()
         panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.15
-            panel.animator().alphaValue = 1
+        if start != nil {
+            panel.alphaValue = 1
+        } else {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.15
+                panel.animator().alphaValue = 1
+            }
         }
         if screens == nil {
             screens = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
