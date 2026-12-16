@@ -269,4 +269,22 @@ struct WelcomeTourTests {
         #expect(quarter.height <= 12)
         #expect(pair.width <= 11)
     }
+
+    /// Modifier caps follow the flag macOS sets, which follows any remapping,
+    /// not the raw key code; a sided one (right ⌥) still goes by its code.
+    @Test func modifierCapsGoByTheirFlag() {
+        let caps = Keycap.keys("control+option+space")
+        #expect(caps.map(\.flag) == [.maskControl, .maskAlternate, nil])
+        #expect(Keycap.keys("right_option").first?.flag == nil)
+    }
+
+    /// The pressed shortcut stays shown down a beat, then lets go.
+    @Test func pressedKeysAreHeldABeat() async throws {
+        let space = Keycap.keys("space")[0]
+        Keycap.latch([space], for: 0.15)
+        #expect(Keycap.isHeld(space))
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(!Keycap.isHeld(space) || CGEventSource.keyState(.combinedSessionState, key: space.codes[0]))
+        #expect(WelcomeTour.pressBeat >= 0.4)
+    }
 }

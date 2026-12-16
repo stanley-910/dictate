@@ -10,6 +10,8 @@ enum Keycap {
         let label: String
         /// The key codes that light it: either side for a plain modifier.
         let codes: [CGKeyCode]
+        /// For a plain modifier (either side), the flag macOS sets while it is down.
+        var flag: CGEventFlags? = nil
     }
 
     /// "control+space" as its caps: ⌃ and space.
@@ -27,11 +29,12 @@ enum Keycap {
 
     private static let named: [String: Key] = {
         func k(_ label: String, _ codes: Int...) -> Key { Key(label: label, codes: codes.map { CGKeyCode($0) }) }
-        let control = k("⌃", kVK_Control, kVK_RightControl), option = k("⌥", kVK_Option, kVK_RightOption)
-        let command = k("⌘", kVK_Command, kVK_RightCommand), escape = k("esc", kVK_Escape)
+        func m(_ label: String, _ flag: CGEventFlags, _ codes: Int...) -> Key { Key(label: label, codes: codes.map { CGKeyCode($0) }, flag: flag) }
+        let control = m("⌃", .maskControl, kVK_Control, kVK_RightControl), option = m("⌥", .maskAlternate, kVK_Option, kVK_RightOption)
+        let command = m("⌘", .maskCommand, kVK_Command, kVK_RightCommand), escape = k("esc", kVK_Escape)
         return ["control": control, "ctrl": control, "option": option, "alt": option, "command": command, "cmd": command,
-                "shift": k("⇧", kVK_Shift, kVK_RightShift), "space": k("space", kVK_Space), "escape": escape, "esc": escape,
-                "return": k("↩", kVK_Return, kVK_ANSI_KeypadEnter), "tab": k("⇥", kVK_Tab), "fn": k("fn", kVK_Function)]
+                "shift": m("⇧", .maskShift, kVK_Shift, kVK_RightShift), "space": k("space", kVK_Space), "escape": escape, "esc": escape,
+                "return": k("↩", kVK_Return, kVK_ANSI_KeypadEnter), "tab": k("⇥", kVK_Tab), "fn": m("fn", .maskSecondaryFn, kVK_Function)]
     }()
 
     /// SF Symbols for the symbol caps: crisper and better centred than the font's glyphs.
@@ -40,8 +43,25 @@ enum Keycap {
     /// For renders and tests: the keys to draw as held, instead of the keyboard's.
     static var pretendHeld: Set<CGKeyCode>?
 
+    /// Keys shown held a moment longer than they were: the hotkey is let go
+    /// almost as it is pressed, too soon to see. By key code, until when.
+    private static var latched: [CGKeyCode: Date] = [:]
+
+    /// Shows `keys` held for `seconds`, whatever the keyboard says.
+    static func latch(_ keys: [Key], for seconds: TimeInterval) {
+        let until = Date().addingTimeInterval(seconds)
+        for code in keys.flatMap(\.codes) { latched[code] = until }
+    }
+
     static func isHeld(_ key: Key) -> Bool {
         if let pretend = pretendHeld { return key.codes.contains(where: pretend.contains) }
+        let now = Date()
+        latched = latched.filter { $0.value > now }
+        if key.codes.contains(where: { latched[$0] != nil }) { return true }
+        // A plain modifier by the flag macOS sets for it, after any remapping (System
+        // Settings, Karabiner): what the hotkey itself answers to. A key's raw code can
+        // belong to the key it was remapped from.
+        if let flag = key.flag { return CGEventSource.flagsState(.combinedSessionState).contains(flag) }
         // The keyboard's own state too: Hum's hotkey tap swallows a key like the hotkey's
         // space before the session sees it go down.
         return key.codes.contains { CGEventSource.keyState(.hidSystemState, key: $0) || CGEventSource.keyState(.combinedSessionState, key: $0) }

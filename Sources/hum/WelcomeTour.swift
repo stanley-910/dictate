@@ -119,6 +119,9 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
     /// Where Gaz stands now, while shown: the take's bird starts there.
     var gazPosition: CGPoint? { gaz.position }
 
+    /// How long a pressed shortcut shows in the line before it moves on.
+    static let pressBeat: TimeInterval = 0.6
+
     func recordingStarted() {
         guard step != .done else { return }
         cancelTimers()
@@ -127,7 +130,16 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         // The take's bird has just appeared where he stands: he goes on the same frame.
         gaz.hide(.now)
         practice?.take = .listening
-        if step == .yourTurn || step == .hello { step = .yourTurn; handle(.started) }
+        if step == .yourTurn || step == .hello {
+            step = .yourTurn
+            // The keys stay shown pressed a beat before the line moves on, so the
+            // press is seen: the shortcut is let go almost as it goes down.
+            Keycap.latch(Keycap.keys(key), for: WelcomeTour.pressBeat)
+            after(WelcomeTour.pressBeat) { [weak self] in
+                guard let self, self.recording, self.step == .yourTurn else { return }
+                self.handle(.started)
+            }
+        }
         // While they talk, the line steps out of the way.
         after(3.5) { [weak self] in if self?.recording == true { self?.bubble.hide() } }
     }
