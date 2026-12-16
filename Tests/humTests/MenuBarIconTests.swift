@@ -170,7 +170,7 @@ struct MenuBarIconTests {
         return (turned / (2 * .pi), amp / Double(max(n, 1)))
     }
 
-    /// Quiet hovers; talking beats wider and faster; a stop lands on the icon pose within a stroke.
+    /// Quiet hovers; talking beats wider and faster than that; a stop lands on the icon pose within a stroke.
     @Test func wingsFollowTheVoice() {
         var quiet = BirdFlight.Driver()
         _ = run(&quiet, 2, level: { _ in 0 }, mode: .listening) // past the hotkey's stroke
@@ -185,6 +185,18 @@ struct MenuBarIconTests {
         var still = BirdFlight.Driver()
         _ = run(&still, 1, level: { _ in 1 }, mode: .idle)
         #expect(still.resting)
+    }
+
+    /// Talking always beats the whole stroke, soft or loud; loudness only sets the pace.
+    @Test func louderIsFasterNotWider() {
+        var soft = BirdFlight.Driver(), loud = BirdFlight.Driver()
+        _ = run(&soft, 2, level: { _ in 0.25 }, mode: .listening)
+        _ = run(&loud, 2, level: { _ in 0.9 }, mode: .listening)
+        let s = run(&soft, 6, level: { _ in 0.25 }, mode: .listening), l = run(&loud, 6, level: { _ in 0.9 }, mode: .listening)
+        #expect(abs(s.amp - l.amp) < 0.02)
+        #expect(l.strokes > s.strokes * 1.4)
+        let bottom = MenuBarIcon.frame(phi: .pi, amp: soft.shownAmp)
+        #expect(bottom == MenuBarIcon.frame(phi: .pi, amp: loud.shownAmp))
     }
 
     /// The bottom of the stroke is held: talking steadily, it is on screen longer than any other pose.

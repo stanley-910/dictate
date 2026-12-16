@@ -162,8 +162,8 @@ enum BirdFlight {
 
     // MARK: voice
 
-    /// Turns the voice into a stroke: louder beats wider and faster, quiet
-    /// hovers, and a stop finishes the stroke and lands on the icon pose.
+    /// Turns the voice into a stroke: talking beats the full stroke, faster
+    /// as it gets louder; quiet hovers; and a stop finishes the stroke and lands on the icon pose.
     struct Driver {
         enum Mode { case idle, listening, transcribing }
 
@@ -181,7 +181,8 @@ enum BirdFlight {
             switch mode {
             case .listening:
                 let v = max(0, (env - 0.06) / 0.94)
-                if v > 0 { tAmp = 0.28 + 0.47 * pow(v, 0.8); tHz = 1.1 + 1.3 * v } else { tAmp = 0.16; tHz = 0.7 }
+                // Talking: always the full stroke; louder is only faster.
+                if v > 0 { tAmp = 0.7; tHz = 1.1 + 1.3 * v } else { tAmp = 0.16; tHz = 0.7 }
                 tAmp = max(tAmp, kick * 0.7); tHz = max(tHz, kick * 1.6)
             case .transcribing: tAmp = 0.22; tHz = 1.0
             case .idle: break
