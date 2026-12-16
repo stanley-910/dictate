@@ -474,8 +474,15 @@ final class Indicator {
             let pcm = recorded()
             let rate = Int(Recorder.targetRate)
             guard pcm.count >= rate else { return }
+            let from = collapsedFrame ?? panel.frame
             wave.edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(Indicator.editingWidth(resting: restingWidth)))
             resize(to: NSSize(width: Indicator.editingWidth(resting: restingWidth), height: Indicator.editHeight))
+            // Over the bird the window widens at once (nothing shows it) and the live
+            // waveform zooms out into the take inside it, from where it sat.
+            if bare {
+                let to = panel.frame
+                wave.morphLive = NSRect(x: from.minX - to.minX, y: from.minY - to.minY, width: from.width, height: from.height)
+            }
             container.grips = false
             updateHints()
             rewindCount += 1
@@ -508,11 +515,22 @@ final class Indicator {
     func endRewind(apply: Bool) {
         graceTimer?.invalidate()
         guard let edit = wave.edit else { return }
-        wave.edit = nil
+        let tail = apply && edit.cut < edit.end ? edit.cut : edit.end
+        wave.close(tail: tail)
         wave.needsDisplay = true
         container.grips = !bare
-        // Placed again once the pill has shrunk back: see `resize`.
-        if let frame = collapsedFrame { resize(to: frame.size) } else { updateHints() }
+        if wave.morphLive != nil && !wave.reduceMotion {
+            // Over the bird it zooms back into the live waveform first, then the window narrows.
+            DispatchQueue.main.asyncAfter(deadline: .now() + WaveView.morphClose) { [weak self] in
+                guard let self, !self.rewinding else { return }
+                self.wave.finishClose()
+                if let frame = self.collapsedFrame { self.resize(to: frame.size) } else { self.updateHints() }
+            }
+        } else {
+            wave.finishClose()
+            // Placed again once the pill has shrunk back: see `resize`.
+            if let frame = collapsedFrame { resize(to: frame.size) } else { updateHints() }
+        }
         if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end) }
         updateReveal()
     }
@@ -537,10 +555,12 @@ final class Indicator {
         NSAnimationContext.runAnimationGroup({ ctx in
             // Opening, it eases out to its width with the take unrolling in it; closing, it
             // eases in and out as the rewind fades.
-            ctx.duration = wave.reduceMotion ? 0 : opening ? WaveView.openSeconds : WaveView.closeSeconds + 0.04
+            // Over the bird there is no glass to grow: the window changes size at once and
+            // the waveform inside zooms (`WaveView.morphLive`).
+            ctx.duration = wave.reduceMotion || bare ? 0 : opening ? WaveView.openSeconds : WaveView.closeSeconds + 0.04
             ctx.timingFunction = opening ? CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
                 : CAMediaTimingFunction(controlPoints: 0.45, 0, 0.25, 1)
-            panel.animator().setFrame(frame, display: true)
+            if ctx.duration == 0 { panel.setFrame(frame, display: true) } else { panel.animator().setFrame(frame, display: true) }
         }, completionHandler: { [weak self] in
             guard let self else { return }
             self.placing = false
@@ -1084,13 +1104,47 @@ final class WaveView: NSView {
     /// The rewind in progress.
     var edit: Edit? {
         didSet {
-            // Closed: it fades over the waveform coming back, as the pill narrows.
-            if edit == nil, let old = oldValue, !reduceMotion { closing = (old, Date()) }
+            // Closed on the pill: it fades over the waveform coming back, as the pill narrows.
+            // (Over the bird, `close` zooms it back into the live waveform instead.)
+            if edit == nil, let old = oldValue, !reduceMotion, closing == nil, morphLive == nil { closing = (old, Date(), old.end) }
             if edit != nil { closing = nil }
         }
     }
-    /// A rewind just closed, fading out, and when it closed.
-    private var closing: (edit: Edit, at: Date)?
+    /// A rewind just closed, and when; `tail`: the sample its kept part ends at.
+    private var closing: (edit: Edit, at: Date, tail: Int)?
+
+    /// Over the bird: where the live waveform sat, in this (widened) view, as the
+    /// rewind opened. The rewind grows out of it and closes back into it, one
+    /// waveform zooming out to the whole take and in again. nil on the pill.
+    var morphLive: NSRect?
+    /// The zoom out to the whole take, and back in to the live end.
+    static let morphOpen: TimeInterval = 0.36, morphClose: TimeInterval = 0.32
+
+    /// Closes the rewind: over the bird it zooms back into the live waveform, ending
+    /// at `tail` (the cut, if one was made), and `finishClose` takes it from there.
+    func close(tail: Int) {
+        if let edit, morphLive != nil, !reduceMotion { closing = (edit, Date(), tail) }
+        edit = nil
+    }
+
+    /// The zoom back in is done: the live waveform carries on from the take's own
+    /// levels up to `tail`, so it is the same waveform the rewind closed into.
+    func finishClose() {
+        if let c = closing, morphLive != nil { adopt(c.edit, upTo: c.tail) }
+        closing = nil
+        morphLive = nil
+        needsDisplay = true
+    }
+
+    /// The live waveform's levels from the take: one per frame of `PillClock`, ending at `tail`.
+    private func adopt(_ edit: Edit, upTo tail: Int) {
+        let tick = Double(PillClock.frame * Recorder.targetRate)
+        history = (0..<bars).map { k in
+            let end = Double(tail) - Double(bars - 1 - k) * tick
+            return Float(max(CGFloat(WaveView.idleLevel(k)), edit.average(end - tick, end)))
+        }
+        current = history.last ?? 0
+    }
 
     /// The rewind opens over this long: the take unrolls leftward from its newest end.
     static let openSeconds: TimeInterval = 0.34
@@ -1108,9 +1162,10 @@ final class WaveView: NSView {
             if now.timeIntervalSince(edit.openedAt) < WaveView.openSeconds { return true }
             if let at = edit.wordsAt, let n = edit.words?.count,
                now.timeIntervalSince(at) < WaveView.wordFade + WaveView.wordStagger * Double(n) { return true }
+            if morphLive != nil, now.timeIntervalSince(edit.openedAt) < WaveView.morphOpen { return true }
             return false
         }
-        return closing.map { now.timeIntervalSince($0.at) < WaveView.closeSeconds } ?? false
+        return closing.map { now.timeIntervalSince($0.at) < max(WaveView.closeSeconds, WaveView.morphClose) } ?? false
     }
 
     struct Edit {
@@ -1120,6 +1175,17 @@ final class WaveView: NSView {
         var wordsAt: Date?
         /// Level of each bar of the take, 0...1.
         let bars: [Float]
+        /// Running sums of each frame's level as the waveform shows it (0...1), for `average`.
+        private let sums: [Float]
+
+        /// The waveform's level over samples `a..<b` of the take, frame by frame: 0 outside it.
+        func average(_ a: Double, _ b: Double) -> CGFloat {
+            let n = sums.count - 1
+            let i = max(0, min(n, Int((a / Double(frame)).rounded(.down))))
+            let j = max(0, min(n, Int((b / Double(frame)).rounded(.up))))
+            guard j > i else { return 0 }
+            return CGFloat((sums[j] - sums[i]) / Float(j - i))
+        }
         let stops: [Int]
         /// Loudness of each `Silence.frameSeconds` frame of the take.
         let levels: [Float]
@@ -1155,6 +1221,8 @@ final class WaveView: NSView {
             self.stops = stops
             frame = Int(Silence.frameSeconds * Recorder.targetRate)
             levels = Silence.levels(pcm[...], frame: frame)
+            var run: Float = 0
+            sums = [0] + levels.map { run += WaveView.normalize($0); return run }
             let per = max(1, pcm.count / max(1, count))
             bars = (0..<count).map { b in
                 let from = min(pcm.count, b * per), to = min(pcm.count, from + per)
@@ -1398,7 +1466,21 @@ final class WaveView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if let edit { return drawOpening(edit) }
+        let now = Date()
+        if let edit {
+            // Over the bird the live waveform zooms out into the whole take.
+            if let live = morphLive, frozenNow == nil, !reduceMotion {
+                let t = now.timeIntervalSince(edit.openedAt) / WaveView.morphOpen
+                if t < 1 { return drawMorph(edit, p: WaveView.easeInOut(t), live: live, tail: edit.end) }
+                return draw(edit)
+            }
+            return drawOpening(edit)
+        }
+        // And closes back into it, nothing else drawn meanwhile.
+        if let c = closing, let live = morphLive {
+            let t = now.timeIntervalSince(c.at) / WaveView.morphClose
+            return drawMorph(c.edit, p: 1 - WaveView.easeInOut(t), live: live, tail: c.tail)
+        }
         drawLive()
         // A rewind just closed fades out over the waveform coming back.
         if let c = closing, let cg = NSGraphicsContext.current?.cgContext {
@@ -1428,6 +1510,72 @@ final class WaveView: NSView {
         NSRect(x: bounds.minX, y: bounds.minY, width: max(0, edge - bounds.minX), height: bounds.height).fill(using: .destinationOut)
         NSGradient(starting: .black, ending: .clear)?.draw(in: NSRect(x: edge, y: bounds.minY, width: soft, height: bounds.height), angle: 0)
         cg.endTransparencyLayer()
+    }
+
+    /// Eases in and out: a zoom that starts and settles gently.
+    static func easeInOut(_ t: Double) -> CGFloat {
+        let x = min(1, max(0, t))
+        return CGFloat(x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2)
+    }
+
+    /// One waveform part way between the live one over the bird (`p` 0: the last
+    /// moments up to `tail`, where it sat, `live`) and the rewind (`p` 1: the whole
+    /// take across its track), drawn from the take's own levels in the look's style.
+    /// The cut line, its time and the words come in over the last part of the way.
+    private func drawMorph(_ e: Edit, p: CGFloat, live: NSRect, tail: Int) {
+        guard let cg = NSGraphicsContext.current?.cgContext else { return }
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
+        let h = bounds.height, waveH = min(h, PillStyle.size.height)
+        let w = PillStyle.barWidth, step = w + PillStyle.barGap
+        let liveStart = live.minX + PillStyle.rightInset, liveRight = live.maxX - PillStyle.rightInset
+        // As many of the bird's frames as the live waveform shows.
+        let tick = CGFloat(PillClock.frame * Recorder.targetRate)
+        let shown = CGFloat(max(1, Int((liveRight - liveStart + PillStyle.barGap) / step)))
+        let left = WaveView.editInset, right = left + WaveView.editTrack(bounds.width)
+        let x0 = mix(liveStart, left), x1 = mix(liveRight, right), mid = mix(live.midY, h - waveH / 2)
+        let t1 = mix(CGFloat(tail), CGFloat(e.end)), t0 = mix(CGFloat(tail) - shown * tick, 0)
+        guard x1 - x0 > 1 else { return }
+        let perPoint = (t1 - t0) / (x1 - x0)
+        let span = x1 - x0, maxH = waveH - PillStyle.barPad * 2
+        func level(_ x: CGFloat) -> CGFloat {
+            let at = t0 + (x - x0) * perPoint, half = max(tick / 2, perPoint * step / 2)
+            return max(0.04, e.average(Double(at - half), Double(at + half)))
+        }
+        // The live waveform tapers at its ends; the rewind runs full to them.
+        func taper(_ x: CGFloat) -> CGFloat { 1 - (1 - PillStyle.taper(at: (x - x0) / span, count: span / step)) * (1 - p) }
+        // Kept solid, the part past the line dim (none while it is still the live end).
+        let lineAt = CGFloat(min(tail, e.line)), cutX = min(x1, x0 + (lineAt - t0) / perPoint)
+        let color = editInk
+        if look.wave == .bars {
+            let n = Int((span + PillStyle.barGap) / step)
+            let start = x1 - CGFloat(n) * step + PillStyle.barGap
+            for j in 0..<max(0, n) {
+                let x = start + CGFloat(j) * step, c = x + w / 2, tp = taper(c)
+                let bh = w + (maxH - w) * level(c) * tp
+                color.withAlphaComponent((c < cutX ? 0.92 : 0.22) * (0.35 + 0.65 * tp)).setFill()
+                NSBezierPath(roundedRect: NSRect(x: x, y: mid - bh / 2, width: w, height: bh), xRadius: w / 2, yRadius: w / 2).fill()
+            }
+        } else {
+            let send = look.colors.color(\.sendArmed)
+            for (rect, alpha) in [(NSRect(x: 0, y: 0, width: cutX, height: h), 0.92),
+                                  (NSRect(x: cutX, y: 0, width: bounds.width - cutX, height: h), 0.22)] {
+                cg.saveGState()
+                cg.clip(to: rect)
+                cg.setAlpha(alpha)
+                strip(cg, start: x0, right: x1, mid: mid, half: maxH / 2, shift: 0, color: color, send: send,
+                      level: level, taper: taper, ink: { _, _ in (0, 1) })
+                cg.restoreGState()
+            }
+        }
+        // The line, its time and the words, at their places in the rewind, coming in late.
+        let a = max(0, (p - 0.55) / 0.45)
+        guard a > 0 else { return }
+        cg.saveGState()
+        cg.setAlpha(a * a)
+        cg.beginTransparencyLayer(auxiliaryInfo: nil)
+        drawCut(e, cutX: left + WaveView.editTrack(bounds.width) * CGFloat(lineAt) / CGFloat(max(1, e.end)), mid: h - waveH / 2, waveH: waveH, h: h)
+        cg.endTransparencyLayer()
+        cg.restoreGState()
     }
 
     private func drawLive() {

@@ -465,32 +465,40 @@ struct PillRender {
     }
 
     /// HUM_REWIND=/tmp/dir swift test --filter rewindOpening
-    /// A rewind opening, its words coming in, then closing, as frames at 2x.
+    /// Over the bird, a rewind opening: the live waveform zooming out into the
+    /// whole take, as frames at 2x (closing runs the same frames backwards).
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_REWIND"] != nil))
     @MainActor func rewindOpening() throws {
         let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HUM_REWIND"]!)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let w: CGFloat = 460, h = PillStyle.size.height + WaveView.captionHeight
-        let times: [Double] = [0.04, 0.1, 0.17, 0.25, 0.34, 0.45, 0.6]
-        let frames = NSImage(size: NSSize(width: w + 20, height: (h + 10) * CGFloat(times.count + 2)))
-        frames.lockFocus()
-        NSColor(white: 0.12, alpha: 1).setFill()
-        NSRect(origin: .zero, size: frames.size).fill()
-        for (i, t) in times.enumerated() {
-            let v = rewind(back: 0.3)
-            v.frozenNow = nil
-            v.frame = NSRect(x: 0, y: 0, width: w, height: h)
-            var e = v.edit!
-            e.openedAt = Date().addingTimeInterval(-t)
-            // The words arrive a little after it opens, as from a quick decode.
-            e.wordsAt = Date().addingTimeInterval(-(t - 0.12))
-            v.edit = e
-            let img = NSImage(size: v.bounds.size, flipped: false) { r in v.draw(r); return true }
-            img.draw(in: NSRect(x: 10, y: frames.size.height - CGFloat(i + 1) * (h + 10), width: w, height: h))
+        let liveW = Indicator.bareWidth
+        let times: [Double] = [0, 0.06, 0.12, 0.18, 0.24, 0.3, 0.36]
+        for wave in [PillLook.Wave.bars, .mosaic] {
+            let frames = NSImage(size: NSSize(width: w + 20, height: (h + 10) * CGFloat(times.count)))
+            frames.lockFocus()
+            PillStyle.srgb(0xFBF7EC).setFill()
+            NSRect(origin: .zero, size: frames.size).fill()
+            for (i, t) in times.enumerated() {
+                let v = rewind(back: 0)
+                var look = PillLook(); look.wave = wave
+                v.look = look
+                v.bare = true
+                v.bareInk = NSColor(calibratedRed: 0.114, green: 0.114, blue: 0.122, alpha: 1)
+                v.frozenNow = nil
+                v.frame = NSRect(x: 0, y: 0, width: w, height: h)
+                v.morphLive = NSRect(x: (w - liveW) / 2, y: h - PillStyle.size.height, width: liveW, height: PillStyle.size.height)
+                var e = v.edit!
+                e.openedAt = Date().addingTimeInterval(-t)
+                e.wordsAt = Date().addingTimeInterval(-10)
+                v.edit = e
+                let img = NSImage(size: v.bounds.size, flipped: false) { r in v.draw(r); return true }
+                img.draw(in: NSRect(x: 10, y: frames.size.height - CGFloat(i + 1) * (h + 10), width: w, height: h))
+            }
+            frames.unlockFocus()
+            let rep = NSBitmapImageRep(data: frames.tiffRepresentation!)!
+            try rep.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("rewind-\(wave.rawValue).png"))
         }
-        frames.unlockFocus()
-        let rep = NSBitmapImageRep(data: frames.tiffRepresentation!)!
-        try rep.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("rewind-open.png"))
     }
 
     struct Sample {
