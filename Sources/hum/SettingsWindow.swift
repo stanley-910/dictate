@@ -424,10 +424,10 @@ struct AppearancePage: View {
                     Described("Font", "For the pill and the key hints. Any font in Font Book, or a font file.")
                 }
                 LabeledContent("Size") {
-                    Stepper(value: Binding(get: { model.config.pillFontSize }, set: { model.set("pillFontSize", $0) }),
-                            in: 9...16, step: 0.5) {
-                        Text(String(format: "%g pt", model.config.pillFontSize)).monospacedDigit().foregroundStyle(.secondary)
-                    }
+                    StopField(value: model.config.pillFontSize, spec: StopField.Spec(stops: [9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13, 14, 15, 16]) {
+                        String(format: "%g pt", $0)
+                    }) { model.set("pillFontSize", $0) }
+                    .titleAligned()
                 }
                 Toggle(isOn: model.toggle(\.pillTransparent, "pillTransparent")) {
                     Described("Transparency", "Lets what is behind the pill show through.")
@@ -439,7 +439,10 @@ struct AppearancePage: View {
                             Slider(value: Binding(get: { look.transparency }, set: { model.dragTransparency($0) }),
                                    in: PillLook.transparencyRange,
                                    onEditingChanged: { editing in if !editing { model.commitTransparency() } })
-                            Text("\(Int(look.transparency))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 38, alignment: .trailing)
+                            StopField(value: look.transparency, spec: StopField.Spec(stops: [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80], integer: true) {
+                                "\(Int($0))%"
+                            }, onChange: { model.dragTransparency($0) }, onCommit: { model.commitTransparency() })
+                            .titleAligned()
                         }
                     }
                 }
@@ -511,11 +514,11 @@ struct ShortcutsPage: View {
         if let name = model.overlapping(delivery) {
             let c = model.config
             LabeledContent {
-                Stepper(value: Binding(get: { c.ownModifierGraceSeconds },
-                                       set: { model.set("ownModifierGraceSeconds", ($0 * 100).rounded() / 100) }),
-                        in: 0.15...0.6, step: 0.05) {
-                    Text(String(format: "%.2f s", c.ownModifierGraceSeconds)).monospacedDigit().foregroundStyle(.secondary)
+                StopField(value: c.ownModifierGraceSeconds,
+                          spec: StopField.seconds([0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6], digits: 2)) {
+                    model.set("ownModifierGraceSeconds", ($0 * 100).rounded() / 100)
                 }
+                .titleAligned()
             } label: {
                 let key = ShortcutsPage.symbols[name] ?? name
                 let does = delivery == .send ? "sends" : "copies"
@@ -601,12 +604,10 @@ struct ShortcutsPage: View {
                               : "Throws the take away.")
                 }
                 LabeledContent {
-                    Stepper(value: Binding(get: { c.cancelConfirmAfterSeconds },
-                                           set: { model.set("cancelConfirmAfterSeconds", $0.rounded()) }),
-                            in: 0...60, step: 1) {
-                        Text(c.cancelConfirmAfterSeconds > 0 ? String(format: "%g s", c.cancelConfirmAfterSeconds) : "Never")
-                            .monospacedDigit().foregroundStyle(.secondary)
+                    StopField(value: c.cancelConfirmAfterSeconds, spec: StopField.seconds([0, 5, 10, 15, 20, 30, 45, 60], zero: "Never")) {
+                        model.set("cancelConfirmAfterSeconds", ($0 * 10).rounded() / 10)
                     }
+                    .titleAligned()
                 } label: {
                     Described("Confirm after", "Past this, press a cancel key twice.")
                 }
@@ -728,10 +729,11 @@ struct TranscriptionPage: View {
                     Described("Put the clipboard back", "Brings back what you had copied. Wait longer so a clipboard manager keeps the transcript.")
                 }
                 if c.restoreClipboard {
-                    Picker("Wait before restoring", selection: model.binding(\.restoreClipboardAfterSeconds) { model.set("restoreClipboardAfterSeconds", $0) }) {
-                        ForEach(Array(Set([0.25, 1, 3, 10, c.restoreClipboardAfterSeconds])).sorted(), id: \.self) { s in
-                            Text(s < 1 ? String(format: "%.2g s", s) : String(format: "%g s", s)).tag(s)
+                    LabeledContent("Wait before restoring") {
+                        StopField(value: c.restoreClipboardAfterSeconds, spec: StopField.seconds([0.25, 0.5, 1, 1.5, 2, 3, 5, 10])) {
+                            model.set("restoreClipboardAfterSeconds", ($0 * 100).rounded() / 100)
                         }
+                        .titleAligned()
                     }
                 }
             }
@@ -955,10 +957,11 @@ struct RecordingsPage: View {
         Form {
             PageTitle(model.page.title)
             Section {
-                Picker("Recordings to keep", selection: model.binding(\.keepRecordings) { model.set("keepRecordings", Double($0)) }) {
-                    ForEach(Array(Set([0, 5, 20, c.keepRecordings])).sorted(), id: \.self) { n in
-                        Text(n == 0 ? "None" : "Last \(n)").tag(n)
-                    }
+                LabeledContent("Recordings to keep") {
+                    StopField(value: Double(c.keepRecordings), spec: StopField.Spec(stops: [0, 5, 10, 20, 50, 100], integer: true) {
+                        $0 == 0 ? "None" : "Last \(Int($0))"
+                    }) { model.set("keepRecordings", $0.rounded()) }
+                    .titleAligned()
                 }
                 Toggle(isOn: model.toggle(\.history, "history")) {
                     Described("Keep transcript history", "Stays on this Mac.")
