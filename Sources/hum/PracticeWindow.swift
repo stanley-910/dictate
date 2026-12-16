@@ -9,6 +9,7 @@ final class PracticeView: NSView {
     static let graphite = PillStyle.srgb(0x1C1C20)
     /// Where the lesson strip, the field and the buttons sit (y up).
     static let fieldFrame = NSRect(x: 20, y: 60, width: size.width - 40, height: 120)
+    static let pickerFrame = NSRect(x: 20, y: 54, width: size.width - 40, height: 136)
     static let lessons = ["Talk", "Rewind", "Look"]
     /// Every word in the window, typed ones included, is this size.
     static let textSize: CGFloat = 13
@@ -16,13 +17,15 @@ final class PracticeView: NSView {
     let text: NSTextView
     private let scroll: NSScrollView
     /// The last lesson's patterns, in the field's place.
-    let picker = WavePicker(frame: PracticeView.fieldFrame.insetBy(dx: 1, dy: 1))
+    let picker = WavePicker(frame: PracticeView.pickerFrame)
+    /// The last lesson's page: the field's place and a little more.
     /// Showing the patterns instead of the field.
     var picking = false {
         didSet {
             guard picking != oldValue else { return }
             scroll.isHidden = picking
             picker.isHidden = !picking
+            needsDisplay = true
             window?.makeFirstResponder(picking ? picker : text)
         }
     }
@@ -67,6 +70,9 @@ final class PracticeView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         PracticeView.graphite.setFill()
         bounds.fill()
+        drawLessons()
+        // The last lesson is its own page: no field.
+        guard !picking else { return }
         // The field: a plain hairline edge on a faintly lighter ground.
         let edge = NSBezierPath(roundedRect: PracticeView.fieldFrame.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
         NSColor.white.withAlphaComponent(0.03).setFill()
@@ -74,7 +80,53 @@ final class PracticeView: NSView {
         NSColor.white.withAlphaComponent(0.16).setStroke()
         edge.lineWidth = 1
         edge.stroke()
-        drawLessons()
+        drawTake()
+    }
+
+    /// What became of the take, in the field's bottom right corner: a dot in the
+    /// state's colour and a word or two. Hum's state, shown where the words land.
+    enum Take: Equatable {
+        case listening, rewound, typed, cancelled, nothingHeard
+        var words: String {
+            switch self {
+            case .listening: "Listening…"
+            case .rewound: "Rewound. Say the rest."
+            case .typed: "Typed."
+            case .cancelled: "Cancelled. Nothing typed."
+            case .nothingHeard: "Nothing heard."
+            }
+        }
+        var colour: NSColor {
+            switch self {
+            case .listening: PillStyle.coral
+            case .rewound: NSColor.white
+            case .typed: PillStyle.mint
+            case .cancelled: PillStyle.amber
+            case .nothingHeard: NSColor(white: 0.6, alpha: 1)
+            }
+        }
+        /// An outcome stays a few seconds; a take under way stays while it runs.
+        var lasts: Bool { self == .listening || self == .rewound }
+    }
+    var take: Take? {
+        didSet {
+            needsDisplay = true
+            clearTake?.invalidate()
+            guard let take, !take.lasts else { return }
+            clearTake = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in self?.take = nil }
+        }
+    }
+    private var clearTake: Timer?
+
+    private func drawTake() {
+        guard let take else { return }
+        let font = PillStyle.font(size: PracticeView.textSize, weight: .regular)
+        let s = NSAttributedString(string: take.words, attributes: [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(0.6)])
+        let f = PracticeView.fieldFrame, w = ceil(s.size().width)
+        let base = f.minY + 12
+        s.draw(at: NSPoint(x: f.maxX - 14 - w, y: base + font.descender))
+        take.colour.setFill()
+        PracticeView.cluster(center: NSPoint(x: f.maxX - 14 - w - 10, y: base + font.capHeight / 2), full: true).fill()
     }
 
     /// Talk · Rewind · Look, centred in the title bar: a small dot cluster
@@ -175,106 +227,94 @@ final class PracticeButton: NSButton {
     }
 }
 
-/// The last lesson's picker, in the field's place: the bird over its waveform,
-/// flying and talking in the pattern picked, and the patterns named in a row
-/// under it. A click picks one; the bird shows it at once.
+/// The last lesson, a page of its own in place of the field: the waveform
+/// patterns as tiles, each playing a made-up voice, the one picked ringed.
+/// A click (or ← →) picks one.
 final class WavePicker: NSView {
-    var picked: PillLook.Wave = .bars {
-        didSet { var l = PillLook(); l.wave = picked; wave.look = l; needsDisplay = true }
-    }
-    /// A pattern clicked.
+    var picked: PillLook.Wave = .bars { didSet { needsDisplay = true } }
+    /// A pattern picked.
     var onPick: ((PillLook.Wave) -> Void)?
 
-    private let bird = BirdView(frame: NSRect(origin: .zero, size: BirdView.size))
-    private let wave = WaveView(frame: .zero)
-    private var driver = BirdFlight.Driver()
+    private var waves: [PillLook.Wave: WaveView] = [:]
     private var tick = 0
     private var timer: Timer?
     private var hovered: PillLook.Wave?
-    static let rowGap: CGFloat = 12
+    static let columns = 4, gap: CGFloat = 8, nameHeight: CGFloat = 22
 
     override init(frame r: NSRect) {
         super.init(frame: r)
-        bird.white = true
-        wave.bare = true
-        wave.bareWhite = true
-        wave.bareInk = bird.ink
-        wave.mode = .recording
-        addSubview(wave)
-        addSubview(bird)
-        picked = .bars
+        for w in PillLook.Wave.allCases {
+            let v = WaveView(frame: .zero)
+            var look = PillLook(); look.wave = w
+            v.look = look
+            v.bare = true
+            v.bareWhite = true
+            v.bareInk = NSColor(white: 0.97, alpha: 1)
+            v.mode = .recording
+            addSubview(v)
+            waves[w] = v
+        }
         step()
     }
     required init?(coder: NSCoder) { fatalError() }
-
-    override var isFlipped: Bool { false }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         timer?.invalidate(); timer = nil
         guard window != nil else { return }
         // On the bird's own frames: twelve a second.
-        let t = Timer(timeInterval: 1 / BirdFlight.fps, repeats: true) { [weak self] _ in self?.step() }
+        let t = Timer(timeInterval: 1 / BirdFlight.fps, repeats: true) { [weak self] _ in
+            guard let self, !self.isHiddenOrHasHiddenAncestor else { return }
+            self.step()
+        }
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
 
-    override func removeFromSuperview() { timer?.invalidate(); timer = nil; super.removeFromSuperview() }
-
-    /// One frame: the made-up voice moves on a step, and the bird flaps to it.
+    /// One frame: the made-up voice moves on a step in every tile.
     private func step() {
         tick += 1
         let levels = PillPreviewView.voice(60, from: tick)
-        wave.preview(levels: levels, level: levels.last ?? 0.5)
-        driver.step(1 / BirdFlight.fps, level: Double(levels.last ?? 0.5), mode: .flying)
-        bird.show(phi: driver.phi, amp: driver.shownAmp, face: 1, heart: 1, waves: [], clock: "")
+        for v in waves.values { v.preview(levels: levels, level: levels.last ?? 0.5) }
     }
 
-    /// The names' row, laid out across the bottom: each name's rect.
-    private var names: [(PillLook.Wave, NSAttributedString, NSRect)] {
-        let font = PillStyle.font(size: PracticeView.textSize, weight: .regular)
-        let all = PillLook.Wave.allCases.map { w in (w, NSAttributedString(string: w.title, attributes: [.font: font])) }
-        let total = all.reduce(0) { $0 + ceil($1.1.size().width) } + WavePicker.rowGap * CGFloat(all.count - 1)
-        var x = ((bounds.width - total) / 2).rounded()
-        return all.map { w, s in
-            let r = NSRect(x: x, y: 9, width: ceil(s.size().width), height: ceil(s.size().height))
-            x += r.width + WavePicker.rowGap
-            return (w, s, r)
-        }
+    /// Each pattern's tile: four to a row, the last row centred.
+    func tile(_ w: PillLook.Wave) -> NSRect {
+        let all = PillLook.Wave.allCases, i = all.firstIndex(of: w)!
+        let cols = WavePicker.columns, rows = (all.count + cols - 1) / cols, g = WavePicker.gap
+        let tw = ((bounds.width - g * CGFloat(cols - 1)) / CGFloat(cols)).rounded(.down)
+        let th = ((bounds.height - g * CGFloat(rows - 1)) / CGFloat(rows)).rounded(.down)
+        let row = i / cols, col = i % cols
+        let inRow = min(cols, all.count - row * cols)
+        let x0 = (bounds.width - (tw * CGFloat(inRow) + g * CGFloat(inRow - 1))) / 2
+        return NSRect(x: (x0 + CGFloat(col) * (tw + g)).rounded(), y: bounds.height - CGFloat(row + 1) * th - CGFloat(row) * g, width: tw, height: th)
     }
 
     override func layout() {
         super.layout()
-        // The waveform above the names, and the bird over it, as it flies while you talk.
         let h = PillStyle.size.height
-        let ww = Indicator.bareWidth
-        let foot = (h - WaveView.bareBarHeight) / 2
-        let waveY: CGFloat = 33 - foot
-        let birdBox = RecordingBird.box
-        // The waveform runs wingtip to beak: its middle is off the bird's by the span's offset.
-        let birdX = (bounds.midX - BirdView.size.width / 2 - RecordingBird.spanOffset(face: 1)).rounded()
-        wave.frame = NSRect(x: (bounds.midX - ww / 2).rounded(), y: waveY, width: ww, height: h)
-        // The bird's box sits at the top of its view, a margin down; its foot the gap over the bars.
-        let boxBottom = waveY + foot + WaveView.bareBarHeight + BirdView.gap
-        bird.frame = NSRect(x: birdX, y: boxBottom - (BirdView.size.height - BirdView.margin - birdBox.height),
-                            width: BirdView.size.width, height: BirdView.size.height)
+        for (w, v) in waves {
+            let t = tile(w)
+            // The waveform in the tile's top, its name under it.
+            v.frame = NSRect(x: t.minX + 6, y: (t.minY + WavePicker.nameHeight + (t.height - WavePicker.nameHeight - h) / 2).rounded(),
+                             width: t.width - 12, height: h)
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        for (w, s, r) in names {
-            let a: CGFloat = w == picked ? 0.95 : w == hovered ? 0.7 : 0.38
-            let t = NSMutableAttributedString(attributedString: s)
-            t.addAttribute(.foregroundColor, value: (w == picked ? NSColor.white : NSColor.white).withAlphaComponent(a),
-                           range: NSRange(location: 0, length: t.length))
-            t.draw(at: r.origin)
-            // The one picked: a short rule of Gaz's dots under it.
-            guard w == picked else { continue }
-            NSColor.white.withAlphaComponent(0.85).setFill()
-            let g = BubbleView.pitch * 1.4, n = Int(r.width / g)
-            let x0 = r.midX - CGFloat(n - 1) * g / 2
-            let dots = NSBezierPath()
-            for i in 0..<n { dots.appendOval(in: NSRect(x: x0 + CGFloat(i) * g - 0.9, y: r.minY - 4.5, width: 1.8, height: 1.8)) }
-            dots.fill()
+        let font = PillStyle.font(size: PracticeView.textSize, weight: .regular)
+        for w in PillLook.Wave.allCases {
+            let t = tile(w), on = w == picked, over = w == hovered
+            let edge = NSBezierPath(roundedRect: t.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
+            NSColor.white.withAlphaComponent(on ? 0.07 : over ? 0.05 : 0.03).setFill()
+            edge.fill()
+            NSColor.white.withAlphaComponent(on ? 0.7 : over ? 0.28 : 0.14).setStroke()
+            edge.lineWidth = on ? 1.5 : 1
+            edge.stroke()
+            let name = NSAttributedString(string: w.title, attributes: [
+                .font: font, .foregroundColor: NSColor.white.withAlphaComponent(on ? 0.95 : over ? 0.75 : 0.5)])
+            let ns = name.size()
+            name.draw(at: NSPoint(x: (t.midX - ns.width / 2).rounded(), y: t.minY + 7 + font.descender.rounded() * 0))
         }
     }
 
@@ -283,14 +323,19 @@ final class WavePicker: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
-    private func name(at p: NSPoint) -> PillLook.Wave? { names.first { $0.2.insetBy(dx: -5, dy: -6).contains(p) }?.0 }
+    private func wave(at p: NSPoint) -> PillLook.Wave? { PillLook.Wave.allCases.first { tile($0).contains(p) } }
     override func mouseMoved(with event: NSEvent) {
-        let h = name(at: convert(event.locationInWindow, from: nil))
+        let h = wave(at: convert(event.locationInWindow, from: nil))
         if h != hovered { hovered = h; needsDisplay = true }
     }
     override func mouseExited(with event: NSEvent) { hovered = nil; needsDisplay = true }
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
     override func mouseDown(with event: NSEvent) {
-        guard let w = name(at: convert(event.locationInWindow, from: nil)), w != picked else { return }
+        guard let w = wave(at: convert(event.locationInWindow, from: nil)) else { return }
+        pick(w)
+    }
+    private func pick(_ w: PillLook.Wave) {
+        guard w != picked else { return }
         picked = w
         onPick?(w)
     }
@@ -299,8 +344,8 @@ final class WavePicker: NSView {
     override func keyDown(with event: NSEvent) {
         let all = PillLook.Wave.allCases, i = all.firstIndex(of: picked) ?? 0
         switch Int(event.keyCode) {
-        case 123: if i > 0 { picked = all[i - 1]; onPick?(picked) }
-        case 124: if i < all.count - 1 { picked = all[i + 1]; onPick?(picked) }
+        case 123: if i > 0 { pick(all[i - 1]) }
+        case 124: if i < all.count - 1 { pick(all[i + 1]) }
         default: super.keyDown(with: event)
         }
     }

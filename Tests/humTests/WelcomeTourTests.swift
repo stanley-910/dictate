@@ -236,10 +236,12 @@ struct WelcomeTourTests {
 
         // The practice window waiting, after the first dictation, and at the last lesson, at 2x.
         let ps = PracticeView.size
-        let states: [(T.Step, String, Bool)] = [(.yourTurn, "", false), (.landed, "Testing one two, this is my first dictation.", true),
-                                                (.look, "Testing one two, this is my first dictation.", true)]
+        let said = "Testing one two, this is my first dictation."
+        let states: [(T.Step, String, Bool, PracticeView.Take?)] = [
+            (.listening, "", false, .listening), (.landed, said, true, .typed), (.rewound, said, false, .rewound),
+            (.rewindLesson, said, true, .cancelled), (.look, said, true, nil)]
         let strip = Self.bitmap(NSSize(width: ps.width + 40, height: (ps.height + 40) * CGFloat(states.count)), scale: scale) {
-            for (i, (step, words, next)) in states.enumerated() {
+            for (i, (step, words, next, take)) in states.enumerated() {
                 let y = CGFloat(states.count - 1 - i) * (ps.height + 40)
                 PillStyle.srgb(0xD9D6CF).setFill()
                 NSRect(x: 0, y: y, width: ps.width + 40, height: ps.height + 40).fill()
@@ -248,6 +250,7 @@ struct WelcomeTourTests {
                 v.next.isHidden = !next
                 v.next.title = step == .look ? "Finish" : "Next"
                 v.picking = step == .look
+                v.take = take
                 v.progress = T.progress(step)
                 let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
                 v.cacheDisplay(in: v.bounds, to: rep)

@@ -63,7 +63,7 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         static let noRewind = "That went in whole. Have another go, and scroll left on me before you stop."
         static let rewindAgain = "No worries. Again: “lunch on Tuesday”, then scroll left on me."
         static let rewindDone = "Sorted. Only what’s left gets typed."
-        static let look = "Now make me look the part. Pick my waves, and have a natter to try them on."
+        static let look = "Now make me look the part. Pick a pattern for my waves, then have a natter to see it on me."
         static let goodbye = "Right, I’ll pop up whenever you talk. ⟦esc⟧ bins a take. The rest is in the menu bar. Cheerio!"
     }
 
@@ -125,6 +125,7 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         realBirdAt = nil
         // The take's bird has just appeared where he stands: he goes on the same frame.
         gaz.hide(.now)
+        practice?.take = .listening
         if step == .yourTurn || step == .hello { step = .yourTurn; handle(.started) }
         // While they talk, the line steps out of the way.
         after(3.5) { [weak self] in if self?.recording == true { self?.bubble.hide() } }
@@ -134,6 +135,7 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
     /// Mid-take, a scroll on the bird took words back.
     func rewound() {
         guard recording, step != .done else { return }
+        practice?.take = .rewound
         handle(.rewound)
     }
     func cancelled() { finishedTake(.cancelled, gazBackAfter: 0.5) }
@@ -150,6 +152,7 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
     private func finishedTake(_ event: Event, gazBackAfter seconds: TimeInterval) {
         guard step != .done, recording else { return }
         recording = false
+        practice?.take = event == .delivered ? .typed : event == .cancelled ? .cancelled : .nothingHeard
         bubble.hide()
         after(seconds) { [weak self] in
             guard let self, !self.recording, self.step != .done else { return }
