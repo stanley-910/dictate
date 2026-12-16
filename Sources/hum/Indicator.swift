@@ -85,6 +85,10 @@ final class Indicator {
     private static let originKey = "indicatorOrigin"
     /// The cut is made this long after the fingers let go.
     static let graceSeconds = 0.9
+    /// How wide the pill is mid-rewind, from its resting width.
+    static func editingWidth(resting: CGFloat) -> CGFloat { max(editWidth, resting) }
+    /// The track a swipe moves the cut line along: the widened pill's, however wide it is now.
+    static func scrubTrack(resting: CGFloat) -> CGFloat { WaveView.editTrack(editingWidth(resting: resting)) }
 
     /// The take so far, for a rewind. nil: no rewinding.
     var recorded: (() -> [Float])?
@@ -144,7 +148,8 @@ final class Indicator {
     private var showCount = 0
     /// Over the bird, pointed at while recording: just a short waveform, no glass, light or label.
     private var bare = false
-    static let bareWidth: CGFloat = 84
+    /// The bird's width at rest, wingtip to beak tip, plus the waveform's insets.
+    static var bareWidth: CGFloat { RecordingBird.span * RecordingBird.unit + 2 * PillStyle.rightInset }
     /// The pill is hidden under the bird: its own clock stops and the bird's moves its waveform.
     private var underBird: Bool { birdOn && !revealed }
     var margin: CGFloat = 14
@@ -417,8 +422,8 @@ final class Indicator {
             let pcm = recorded()
             let rate = Int(Recorder.targetRate)
             guard pcm.count >= rate else { return }
-            wave.edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(max(Indicator.editWidth, restingWidth)))
-            resize(to: NSSize(width: max(Indicator.editWidth, restingWidth), height: Indicator.editHeight))
+            wave.edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(Indicator.editingWidth(resting: restingWidth)))
+            resize(to: NSSize(width: Indicator.editingWidth(resting: restingWidth), height: Indicator.editHeight))
             container.grips = false
             updateHints()
             rewindCount += 1
@@ -430,7 +435,10 @@ final class Indicator {
                 self.wave.needsDisplay = true
             }
         }
-        wave.edit?.scrub(dx, width: WaveView.editTrack(wave.bounds.width))
+        // Against the rewind's own track, not the pill's width as it is now: the first
+        // swipe arrives before it has widened (from the bird's short waveform, much
+        // narrower), and would throw the line far back.
+        wave.edit?.scrub(dx, width: Indicator.scrubTrack(resting: restingWidth))
         wave.needsDisplay = true
     }
 
@@ -658,11 +666,13 @@ final class Indicator {
         guard birdOn, revealed, !placing else { return }
         let f = panel.frame
         let visible = (bird?.panel.screen ?? NSScreen.main)?.visibleFrame ?? birdFrame
-        // Right above the bird: bare, the waveform's own height in the pill's sits on its head.
-        var y = birdFrame.maxY - BirdView.margin + (bare ? -6 : 2)
+        // Right above the bird: bare, its bars' foot sits `BirdView.gap` above the bird's
+        // box, as the clock sits below it.
+        let foot = (Indicator.size.height - WaveView.bareBarHeight) / 2
+        var y = birdFrame.maxY - BirdView.margin + (bare ? BirdView.gap - foot : 2)
         if y + f.height > visible.maxY { y = birdFrame.minY - f.height }
-        // Centred on the bird's body, not its box: the beak reaches out one side.
-        let centre = birdFrame.midX + (bird?.bodyOffset ?? 0)
+        // Over the bird from wingtip to beak tip.
+        let centre = birdFrame.midX + (bird?.spanOffset ?? 0)
         let x = min(max(centre - f.width / 2, visible.minX), visible.maxX - f.width)
         let origin = NSPoint(x: x.rounded(), y: y.rounded())
         guard origin != f.origin else { return }
@@ -1091,6 +1101,8 @@ final class WaveView: NSView {
 
     /// Just the waveform, in `bareInk`: no light, no label, over the recording bird.
     var bare = false
+    /// The tallest the bars stand in the pill, centred on its middle.
+    static let bareBarHeight: CGFloat = 22
     var bareInk = NSColor.white
 
     override func draw(_ dirtyRect: NSRect) {

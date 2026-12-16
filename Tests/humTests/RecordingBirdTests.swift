@@ -162,6 +162,24 @@ struct RecordingBirdTests {
         for t in stride(from: 0.0, to: 3, by: 0.1) { #expect(abs(h.tilt(t)) <= 6) }
     }
 
+    /// A swipe moves the cut line along the widened rewind's track, even when it
+    /// arrives while the pill is still the bird's short waveform.
+    @Test func rewindStartsAtTheEnd() {
+        var edit = WaveView.Edit([Float](repeating: 0.1, count: 16_000 * 30), stops: [0], bars: 80)
+        edit.scrub(-20, width: Indicator.scrubTrack(resting: Indicator.bareWidth))
+        #expect(edit.line > 16_000 * 27, "a small swipe stays near the last words")
+        #expect(Indicator.scrubTrack(resting: Indicator.bareWidth) == Indicator.scrubTrack(resting: PillStyle.size.width))
+    }
+
+    /// The waveform over the bird spans it, wingtip to beak.
+    @Test func waveformSpansTheBird() {
+        let rest = BirdFlight.pose(key: 0, amp: 0)
+        let left = rest.map { $0.0 - $0.2 }.min()!, right = rest.map { $0.0 + $0.2 }.max()!
+        #expect(abs((right - left) - RecordingBird.span) < 0.6)
+        #expect(abs((right + left) / 2 - RecordingBird.spanMid) < 0.3)
+        #expect(abs(Indicator.bareWidth - 2 * PillStyle.rightInset - RecordingBird.span * RecordingBird.unit) < 0.01)
+    }
+
     /// The screen holding most of a window is the one the bird opens on.
     @Test @MainActor func opensOnTheScreenHoldingTheWindow() throws {
         let main = try #require(NSScreen.screens.first)

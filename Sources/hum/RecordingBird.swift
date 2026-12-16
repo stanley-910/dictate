@@ -67,9 +67,10 @@ final class RecordingBird {
     var alsoHovered: (() -> NSRect?)?
     private(set) var hovered = false
     var isShown: Bool { shown }
-    /// How far its body's middle is from its window's, across: the beak reaches out
-    /// on the side it faces, so the body sits off the other way.
-    var bodyOffset: CGFloat { -(36 - 2 * 15.5) / 2 * RecordingBird.unit * (hover?.face ?? 1) }
+    /// The bird at rest, from the far wingtip (1.0) to the beak tip (34.6), in dots.
+    static let span: CGFloat = 33.6, spanMid: CGFloat = 17.8
+    /// How far the middle of that span is from its window's, across, the way it faces.
+    var spanOffset: CGFloat { (RecordingBird.spanMid - 18) * RecordingBird.unit * (hover?.face ?? 1) }
     /// Its colour now: the waveform shown with it is drawn the same.
     var ink: NSColor { view.ink }
 
@@ -326,6 +327,8 @@ final class RecordingBird {
 final class BirdView: NSView {
     /// Room round the bird for its tilt and shadow.
     static let margin: CGFloat = 14, clockHeight: CGFloat = 14
+    /// The clock below the bird and the waveform above it each sit this far from its box.
+    static let gap: CGFloat = 4
     static var size: NSSize {
         let b = RecordingBird.box
         return NSSize(width: (b.width + margin * 2).rounded(.up), height: (b.height + clockHeight + margin * 2).rounded(.up))
@@ -537,7 +540,7 @@ final class BirdView: NSView {
             clockText = (clock, text, text.size())
         }
         if let (_, text, size) = clockText {
-            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: BirdView.margin + RecordingBird.box.height + 1))
+            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: BirdView.margin + RecordingBird.box.height + BirdView.gap))
         }
     }
 
