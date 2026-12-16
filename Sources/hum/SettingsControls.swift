@@ -284,6 +284,21 @@ final class ShortcutRecorder: NSView {
         return super.resignFirstResponder()
     }
 
+    /// Leaving the window (another app, another window) ends the wait for keys:
+    /// the hotkeys are off while it waits, and must not stay off out of sight.
+    private var keyObserver: NSObjectProtocol?
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+        keyObserver = nil
+        if newWindow == nil { recording = false }
+        guard let newWindow else { return }
+        keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: newWindow,
+                                                             queue: .main) { [weak self] _ in self?.recording = false }
+    }
+
+    /// Whether it is waiting for keys (for tests).
+    var isWaitingForKeys: Bool { recording }
+
     override func keyDown(with event: NSEvent) {
         guard recording else { return super.keyDown(with: event) }
         loneCandidate = nil

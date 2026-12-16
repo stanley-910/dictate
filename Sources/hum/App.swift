@@ -1222,10 +1222,13 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     }
 
     /// Recording a shortcut in Settings: the hotkeys stand down so pressing one records it.
+    /// Never during a take: its stop key, Escape and double Control must keep working.
     private func hotkeysSuspended(_ off: Bool) {
         if off {
+            guard !recording else { return log("shortcut field clicked while recording; the hotkeys stay on") }
             listener?.stop()
             listener = nil
+            log("hotkeys paused while a shortcut field waits for keys")
         } else if listener == nil {
             startListening()
         }
