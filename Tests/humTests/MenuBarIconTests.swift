@@ -217,11 +217,16 @@ struct MenuBarIconTests {
         }
     }
 
-    /// The beak is drawn finer than the body, as one slim stroke to its tip.
-    @Test func beakIsFine() {
-        #expect(BirdDots.fine.count > 40)
-        #expect(BirdDots.fine.allSatisfy { $0.2 < 0.25 && $0.0 > 25 })
-        #expect(BirdDots.fine.contains { $0.0 > 34 }, "the beak reaches its tip")
+    /// The beak runs coarse to fine along one straight line: each dot smaller and closer than the last, none off the line.
+    @Test func beakRunsCoarseToFine() {
+        let beak = BirdDots.fine
+        #expect(beak.count > 8)
+        #expect(beak.last!.0 > 34, "the beak reaches its tip")
+        let gaps = zip(beak, beak.dropFirst()).map { hypot($1.0 - $0.0, $1.1 - $0.1) }
+        #expect(zip(beak, beak.dropFirst()).allSatisfy { $1.2 < $0.2 }, "each dot smaller")
+        #expect(zip(gaps, gaps.dropFirst()).allSatisfy { $1 < $0 }, "and closer")
+        let (x0, y0, _) = beak.first!, (x1, y1, _) = beak.last!
+        for (x, y, _) in beak { #expect(abs((y - y0) - (x - x0) * (y1 - y0) / (x1 - x0)) < 0.02) }
     }
 
     /// The top and the bottom of the stroke are held: talking steadily, the wings spend
