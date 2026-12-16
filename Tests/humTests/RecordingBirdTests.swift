@@ -46,18 +46,19 @@ struct RecordingBirdTests {
         #expect(head.max()! < tips.min()!, "the head before the wingtips")
     }
 
-    /// A click: the flush is through the body in about a third of a second.
+    /// Slow enough to see it crawl out unevenly, and through the body in under a second.
     @Test func wavesAreQuick() {
         let rest = drawn
         let latest = rest.map { BirdMotion.arrival($0, bob: 0) }.max()!
-        #expect(latest * BirdMotion.flushPace < 0.4)
+        #expect(latest * BirdMotion.flushPace > 0.5)
+        #expect(latest * BirdMotion.flushPace < 0.8)
         let lit = { (age: Double) in rest.filter { BirdMotion.band(arrival: BirdMotion.arrival($0, bob: 0), wave: .init(age: age)) > 0 }.count }
         #expect(lit(0) > 0, "the heart lights at the stop")
         #expect(lit(BirdMotion.flushSeconds) == 0, "and the flush is gone by its end")
     }
 
     /// One flush as the take stops, none before.
-    @Test(arguments: [(nil, []), (0.0, [0.0]), (0.2, [0.2]), (1.0, [])] as [(Double?, [Double])])
+    @Test(arguments: [(nil, []), (0.0, [0.0]), (0.2, [0.2]), (1.0, [1.0]), (1.5, [])] as [(Double?, [Double])])
     func oneFlushAtTheStop(_ stop: Double?, _ ages: [Double]) {
         #expect(BirdMotion.waves(sinceStop: stop).map(\.age) == ages)
     }
@@ -545,7 +546,7 @@ struct RecordingBirdTests {
                 v.white = k >= cols / 2
                 v.showClock = true
                 v.show(phi: BirdFlight.phases[k], amp: 0.7, face: k % 2 == 0 ? 1 : -1, tilt: CGFloat(k - 2) * 4, heart: row == 0 ? 1.1 : nil,
-                       heartReveal: row == 0 ? Double(k + 1) / 6 : 1, waves: row == 0 ? [] : [.init(age: Double(k) * 0.06)], clock: "0:1\(k)")
+                       heartReveal: row == 0 ? Double(k + 1) / 6 : 1, waves: row == 0 ? [] : [.init(age: Double(k) * BirdMotion.flushPace * 0.25)], clock: "0:1\(k)")
                 let img = NSImage(size: cell, flipped: true) { r in v.draw(r); return true }
                 img.draw(in: NSRect(x: CGFloat(k) * cell.width * scale, y: CGFloat(1 - row) * cell.height * scale, width: cell.width * scale, height: cell.height * scale))
             }
