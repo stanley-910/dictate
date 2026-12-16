@@ -239,6 +239,14 @@ struct ShortcutField: NSViewRepresentable {
     }
 }
 
+extension ShortcutField {
+    /// Lines the field up with its row's title, as a text field would; an
+    /// AppKit view otherwise sits on its bottom edge, a line below.
+    func titleAligned() -> some View {
+        alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+    }
+}
+
 final class ShortcutRecorder: NSView {
     var spec: String? { didSet { if spec != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } } }
     var placeholder = "Set shortcut"

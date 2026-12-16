@@ -259,11 +259,13 @@ struct SidebarFooter: View {
 struct Described: View {
     let title: String
     let detail: String
-    init(_ title: String, _ detail: String) { self.title = title; self.detail = detail }
+    init(_ title: String, _ detail: String = "") { self.title = title; self.detail = detail }
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-            Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !detail.isEmpty {
+                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -479,13 +481,13 @@ struct ShortcutsPage: View {
 
     static let symbols = ["control": "⌃", "option": "⌥", "command": "⌘", "shift": "⇧"]
 
-    /// What holding Start Hum does when push to talk has no key of its own:
+    /// What holding Record does when push to talk has no key of its own:
     /// as `Trigger` has it, a lone modifier and a 0 s threshold never hold.
-    static func sharedHold(_ c: Config, hold: String) -> String {
-        if c.mode == .hold { return "Start Hum already talks while you hold it." }
+    static func sharedHold(_ c: Config, hold: String) -> (detail: String, placeholder: String) {
+        if c.mode == .hold { return ("Record already talks while you hold it.", "Hold Record") }
         let lone = Hotkey.parse(c.hotkey)?.loneModifierKeyCode != nil
-        if lone || c.holdToTalkAfterSeconds <= 0 { return "Give it its own key to hold to talk." }
-        return "Hold Start Hum past \(hold) s, let go to paste."
+        if lone || c.holdToTalkAfterSeconds <= 0 { return ("Hold to talk, let go to paste.", "Set shortcut") }
+        return ("Hold Record past \(hold) s, let go to paste.", "Hold Record")
     }
 
     /// A modifier held as it stops, picked from a menu on its keycap.
@@ -503,6 +505,27 @@ struct ShortcutsPage: View {
         }
     }
 
+    /// How long Send's or Copy's modifier must stay down past the stop when
+    /// it is also part of Record's key; shown only then, under its row.
+    @ViewBuilder private func holdTime(for delivery: Config.Delivery) -> some View {
+        if let name = model.overlapping(delivery) {
+            let c = model.config
+            LabeledContent {
+                Stepper(value: Binding(get: { c.ownModifierGraceSeconds },
+                                       set: { model.set("ownModifierGraceSeconds", ($0 * 100).rounded() / 100) }),
+                        in: 0.15...0.6, step: 0.05) {
+                    Text(String(format: "%.2f s", c.ownModifierGraceSeconds)).monospacedDigit().foregroundStyle(.secondary)
+                }
+            } label: {
+                let key = ShortcutsPage.symbols[name] ?? name
+                let does = delivery == .send ? "sends" : "copies"
+                Described("\(key) is also in Record",
+                          "\(key) \(does) only if still down this long after you stop. Shorter is quicker; longer keeps a slow release from counting.")
+                    .padding(.leading, 16)
+            }
+        }
+    }
+
     private func iconButton(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).frame(width: 20, height: 20) }
             .buttonStyle(.borderless).foregroundStyle(.secondary).help(help)
@@ -510,8 +533,7 @@ struct ShortcutsPage: View {
 
     var body: some View {
         let c = model.config
-        let pttOwn = c.holdHotkey != nil || model.pttOwn
-        let hold = String(format: "%g", c.holdToTalkAfterSeconds)
+        let shared = ShortcutsPage.sharedHold(c, hold: String(format: "%g", c.holdToTalkAfterSeconds))
         // Control alone as a hotkey: its taps start and stop, so they cannot also cancel.
         let controlIsStart = c.doubleTapControlCancels
             && !HumApp.controlTapsAllowed(c, hotkeys: [c.hotkey, c.holdHotkey].compactMap { $0.flatMap(Hotkey.parse) })
@@ -520,45 +542,25 @@ struct ShortcutsPage: View {
             Section {
                 LabeledContent {
                     ShortcutField(spec: c.hotkey, onChange: { if let s = $0 { model.set("hotkey", s) } },
-                                  onRecording: model.actions.suspendHotkeys)
+                                  onRecording: model.actions.suspendHotkeys).titleAligned()
                 } label: {
-                    Described("Start Hum", "A combo, or a modifier on its own like Right ⌘ or fn.")
-                }
-                LabeledContent {
-                    ShortcutField(spec: c.hotkey, dim: true).help("Same as Start Hum")
-                } label: {
-                    Described("Transcribe", c.mode == .hold ? "Letting go of Start Hum ends it and pastes."
-                              : "Start Hum again ends it and pastes.")
+                    Described("Record", c.mode == .hold ? "Hold to talk, let go to paste." : "Press to start, again to paste.")
                 }
                 LabeledContent {
                     HStack(spacing: 4) {
-                        if pttOwn {
-                            ShortcutField(spec: c.holdHotkey, onChange: { model.set("holdHotkey", $0) },
-                                          onRecording: model.actions.suspendHotkeys)
-                            iconButton("arrow.uturn.backward", "Use Start Hum's key") {
-                                model.pttOwn = false
-                                model.set("holdHotkey", nil as String?)
-                            }
-                        } else {
-                            ShortcutField(spec: c.hotkey, dim: true).help("Same as Start Hum")
-                            iconButton("plus", "Give it its own key") { model.pttOwn = true }
+                        ShortcutField(spec: c.holdHotkey, placeholder: shared.placeholder,
+                                      onChange: { model.set("holdHotkey", $0) }, onRecording: model.actions.suspendHotkeys).titleAligned()
+                        if c.holdHotkey != nil {
+                            iconButton("xmark", "Clear") { model.set("holdHotkey", nil as String?) }
                         }
                     }
                 } label: {
-                    Described("Push to talk", pttOwn ? "Its own key. Hold to talk, let go to paste."
-                              : ShortcutsPage.sharedHold(c, hold: hold))
+                    Described("Push to talk", c.holdHotkey != nil ? "Hold to talk, let go to paste." : shared.detail)
                 }
-                held("Send", "Hold while you transcribe: pastes, then presses Return.", .send)
-                held("Copy only", "Hold while you transcribe: copies instead of pasting.", .copy)
-                LabeledContent {
-                    Stepper(value: Binding(get: { c.ownModifierGraceSeconds },
-                                           set: { model.set("ownModifierGraceSeconds", ($0 * 100).rounded() / 100) }),
-                            in: 0.15...0.6, step: 0.05) {
-                        Text(String(format: "%.2f s", c.ownModifierGraceSeconds)).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                } label: {
-                    Described("Hold for", "How long a key that is also in Start Hum must stay down after the stop to count. Shorter sends sooner; a slow release may send.")
-                }
+                held("Send", "Hold as you stop: paste, then Return.", .send)
+                holdTime(for: .send)
+                held("Copy only", "Hold as you stop: copy, no paste.", .copy)
+                holdTime(for: .copy)
                 LabeledContent {
                     KeycapMenu(items: [("⌃ Control twice", { model.set("doubleTapControlCancels", true) }),
                                        ("Off", { model.set("doubleTapControlCancels", false) })]) {
@@ -579,13 +581,13 @@ struct ShortcutsPage: View {
                 LabeledContent {
                     HStack(spacing: 4) {
                         ShortcutField(spec: c.pasteLastHotkey, onChange: { model.set("pasteLastHotkey", $0) },
-                                      onRecording: model.actions.suspendHotkeys)
+                                      onRecording: model.actions.suspendHotkeys).titleAligned()
                         if c.pasteLastHotkey != nil {
                             iconButton("xmark", "Clear") { model.set("pasteLastHotkey", nil as String?) }
                         }
                     }
                 } label: {
-                    Described("Paste last transcript", "For when a paste lands in the wrong place. Never sends.")
+                    Described("Paste last transcript")
                 }
             }
         }

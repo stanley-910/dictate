@@ -47,7 +47,6 @@ final class SettingsModel: ObservableObject {
     @Published var downloading: [String: Double] = [:]
     @Published var downloadError: String?
     /// Push to talk given its own key, before one is typed.
-    @Published var pttOwn = false
     @Published private(set) var config: Config
     /// The last write that was refused, shown under the page title.
     @Published var problem: String?
@@ -177,6 +176,21 @@ final class SettingsModel: ObservableObject {
     /// The modifier that gives `delivery`, if one does.
     func modifier(for delivery: Config.Delivery) -> String? {
         SettingsModel.modifierNames.first { config.modifiers[$0] == delivery }
+    }
+
+    /// Whether the modifier that gives `delivery` is also part of Record's
+    /// or Push to talk's key, so its hold only counts once the stop is past
+    /// (`ownModifierGraceSeconds`). Nil when it isn't, or there is none.
+    func overlapping(_ delivery: Config.Delivery) -> String? {
+        guard let name = modifier(for: delivery) else { return nil }
+        let flag: CGEventFlags = switch name {
+        case "control": .maskControl
+        case "option": .maskAlternate
+        case "command": .maskCommand
+        default: .maskShift
+        }
+        let keys = [config.hotkey, config.holdHotkey].compactMap { $0.flatMap(Hotkey.parse) }
+        return keys.contains { $0.ownFlags(tapped: true).contains(flag) } ? name : nil
     }
 
     /// Makes `modifier` (nil: none) the one for `delivery`; a modifier can do only one thing.

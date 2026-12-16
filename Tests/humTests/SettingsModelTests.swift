@@ -120,17 +120,37 @@ struct SettingsModelTests {
         #expect(UserDefaults.standard.object(forKey: "muteSounds") == nil)
     }
 
-    /// Push to talk's wording follows what holding Start Hum really does.
+    /// Push to talk's wording and empty field follow what holding Record really does.
     @Test func sharedHoldSaysWhatHoldingDoes() {
         var c = Config()
-        #expect(ShortcutsPage.sharedHold(c, hold: "0.4") == "Hold Start Hum past 0.4 s, let go to paste.")
+        #expect(ShortcutsPage.sharedHold(c, hold: "0.4") == ("Hold Record past 0.4 s, let go to paste.", "Hold Record"))
         c.hotkey = "right_command"
-        #expect(ShortcutsPage.sharedHold(c, hold: "0.4") == "Give it its own key to hold to talk.")
+        #expect(ShortcutsPage.sharedHold(c, hold: "0.4") == ("Hold to talk, let go to paste.", "Set shortcut"))
         c.hotkey = "control+space"
         c.holdToTalkAfterSeconds = 0
-        #expect(ShortcutsPage.sharedHold(c, hold: "0") == "Give it its own key to hold to talk.")
+        #expect(ShortcutsPage.sharedHold(c, hold: "0") == ("Hold to talk, let go to paste.", "Set shortcut"))
         c.mode = .hold
-        #expect(ShortcutsPage.sharedHold(c, hold: "0") == "Start Hum already talks while you hold it.")
+        #expect(ShortcutsPage.sharedHold(c, hold: "0") == ("Record already talks while you hold it.", "Hold Record"))
+    }
+
+    /// The hold time shows under Send or Copy only when its modifier is part of Record's key.
+    @Test func holdTimeOnlyOnOverlap() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("hum-overlap-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = SettingsModel(file: file)
+        model.set("hotkey", "control+space")
+        model.setModifier("control", for: .send)
+        model.setModifier("shift", for: .copy)
+        #expect(model.overlapping(.send) == "control")
+        #expect(model.overlapping(.copy) == nil)
+        model.set("hotkey", "right_command")
+        #expect(model.overlapping(.send) == nil)
+        model.set("holdHotkey", "control+option+space")
+        #expect(model.overlapping(.send) == "control")
+        model.set("holdHotkey", nil as String?)
+        model.setModifier("command", for: .copy)
+        #expect(model.overlapping(.copy) == "command")
+        #expect(model.overlapping(.send) == nil)
     }
 
     /// The app file's icon follows App icon, and for System the look Settings would have.
