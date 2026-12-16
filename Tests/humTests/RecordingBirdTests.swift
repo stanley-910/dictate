@@ -337,6 +337,14 @@ struct RecordingBirdTests {
     }
 
     /// The time sits behind the bird by its tail, clear of it, on whichever side it faces away from.
+    /// Dropped on either half, it faces the open side, without being put away first.
+    @Test(arguments: [(100.0, 1.0), (499.0, 1.0), (501.0, -1.0), (900.0, -1.0)])
+    func facesTheOpenSide(_ x: Double, _ face: Double) {
+        let room = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let got = RecordingBird.face(at: CGPoint(x: x, y: 400), in: room)
+        #expect(got == CGFloat(face), "\(got)")
+    }
+
     @Test(arguments: [1.0, -1.0])
     func timeSitsBehindTheBird(_ face: Double) {
         let room = CGRect(x: 0, y: 0, width: 1000, height: 800), home = CGPoint(x: 500, y: 400), size = NSSize(width: 30, height: 14)

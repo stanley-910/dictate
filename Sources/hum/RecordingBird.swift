@@ -185,7 +185,7 @@ final class RecordingBird {
             home = CGPoint(x: anchor.midX, y: anchor.minY + RecordingBird.footprint.height / 2)
         }
         var h = BirdMotion.Hover(home: keptOnScreen(home), pointer: NSEvent.mouseLocation)
-        h.face = h.home.x > room.midX ? -1 : 1
+        h.face = RecordingBird.face(at: h.home, in: room)
         if let start {
             h.pos = start
         } else {
@@ -259,6 +259,9 @@ final class RecordingBird {
     }
 
     /// What is under the bird's body and its waveform, resting at `home`.
+    /// The way it faces standing at `home`: toward the middle of the screen, the open side.
+    static func face(at home: CGPoint, in room: CGRect) -> CGFloat { home.x > room.midX ? -1 : 1 }
+
     static func lookedAt(home: CGPoint, room: CGRect, face: CGFloat = 1) -> CGRect {
         let b = box
         let body = CGRect(x: home.x - b.width * 0.35, y: home.y - b.height * 0.4, width: b.width * 0.7, height: b.height * 0.8)
@@ -426,6 +429,8 @@ final class RecordingBird {
         room = screen?.visibleFrame ?? room
         h.home = keptOnScreen(h.home)
         h.pos = h.home
+        // Dropped on the other half of the screen, it turns to face the open side.
+        h.face = RecordingBird.face(at: h.home, in: room)
         hover = h
         displayID = screen.flatMap(RecordingBird.displayID)
         lookCount += 1
