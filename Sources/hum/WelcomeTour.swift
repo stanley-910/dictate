@@ -474,47 +474,11 @@ final class BubbleView: NSView {
     static func easeIn(_ t: Double) -> CGFloat { CGFloat(pow(min(1, max(0, t)), 2)) }
 
     /// Gaz's chirp over his head: each note's size (0 not there, 1 full), how far
-    /// they have risen in dot rows, and how much they show.
+    /// they have risen in points, and how much they show.
     struct Notes: Equatable {
         var eighths: CGFloat = 0, quarter: CGFloat = 0, lift: CGFloat = 0, alpha: CGFloat = 1
     }
 
-    /// The notes' full size, from the shapes below.
-    static let noteSize: CGFloat = 1.35
-
-    /// A note head at `c`: an oval tilted up to the right, `s` times full size.
-    private static func head(_ c: NSPoint, _ s: CGFloat) -> NSBezierPath {
-        let p = NSBezierPath(ovalIn: NSRect(x: -4.2, y: -3, width: 8.4, height: 6))
-        var t = AffineTransform(translationByX: c.x, byY: c.y)
-        t.scale(s)
-        t.rotate(byDegrees: 22)
-        p.transform(using: t)
-        return p
-    }
-
-    /// Two eighth notes beamed, or a quarter note, its head at `c`, size `s`.
-    static func note(beamed: Bool, at c: NSPoint, size s: CGFloat) -> NSBezierPath {
-        let p = NSBezierPath()
-        func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
-            p.append(NSBezierPath(rect: NSRect(x: c.x + x * s, y: c.y + y * s, width: w * s, height: h * s)))
-        }
-        p.append(head(c, s))
-        rect(2.6, 0.5, 2.4, 17)
-        if beamed {
-            let second = NSPoint(x: c.x + 12 * s, y: c.y + 2.5 * s)
-            p.append(head(second, s))
-            rect(14.6, 3, 2.4, 16.5)
-            // The beam, rising a little to the right.
-            let beam = NSBezierPath()
-            beam.move(to: NSPoint(x: c.x + 2.6 * s, y: c.y + 14 * s))
-            beam.line(to: NSPoint(x: c.x + 17 * s, y: c.y + 16 * s))
-            beam.line(to: NSPoint(x: c.x + 17 * s, y: c.y + 19.5 * s))
-            beam.line(to: NSPoint(x: c.x + 2.6 * s, y: c.y + 17.5 * s))
-            beam.close()
-            p.append(beam)
-        }
-        return p
-    }
     /// The dot grid: the recording bird's own, for his notes.
     static let pitch = RecordingBird.unit
 
@@ -704,21 +668,61 @@ final class BubbleView: NSView {
                options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 
-    /// His notes over the tail tip, in his dots and ink, out on the side he faces.
+    /// A staff space for his notes, in points: the notes stand about as tall as the words.
+    static let staffSpace: CGFloat = 4.2
+
+    /// An engraved notehead: an oval tilted up to the right, as in printed music, centred on `c`.
+    private static func notehead(_ c: NSPoint, sp: CGFloat) -> NSBezierPath {
+        let p = NSBezierPath(ovalIn: NSRect(x: -0.66 * sp, y: -0.44 * sp, width: 1.32 * sp, height: 0.88 * sp))
+        var t = AffineTransform(translationByX: c.x, byY: c.y)
+        t.rotate(byDegrees: 20)
+        p.transform(using: t)
+        return p
+    }
+
+    /// A note as printed music draws it, its head centred on `c`, `sp` a staff space:
+    /// a quarter (head and stem) or two eighths joined by a beam.
+    static func engraved(beamed: Bool, at c: NSPoint, sp: CGFloat) -> NSBezierPath {
+        let p = NSBezierPath()
+        let stemW = 0.13 * sp, stemX = 0.6 * sp, top = 3.4 * sp
+        p.append(notehead(c, sp: sp))
+        p.append(NSBezierPath(rect: NSRect(x: c.x + stemX - stemW, y: c.y + 0.2 * sp, width: stemW, height: top - 0.2 * sp)))
+        guard beamed else { return p }
+        // The second eighth a step higher, the beam rising with it.
+        let gap = 2.3 * sp, rise = 0.5 * sp, thick = 0.5 * sp
+        let second = NSPoint(x: c.x + gap, y: c.y + rise)
+        p.append(notehead(second, sp: sp))
+        p.append(NSBezierPath(rect: NSRect(x: second.x + stemX - stemW, y: second.y + 0.2 * sp, width: stemW, height: top - 0.2 * sp)))
+        let beam = NSBezierPath()
+        let x0 = c.x + stemX - stemW, x1 = second.x + stemX
+        beam.move(to: NSPoint(x: x0, y: c.y + top - thick))
+        beam.line(to: NSPoint(x: x1, y: second.y + top - thick))
+        beam.line(to: NSPoint(x: x1, y: second.y + top))
+        beam.line(to: NSPoint(x: x0, y: c.y + top))
+        beam.close()
+        p.append(beam)
+        return p
+    }
+
+    /// His chirp over the tail tip: two beamed eighths, then a quarter, engraved in
+    /// his ink, out on the side he faces, each popping in at its size in `notes`.
     private func drawNotes(tip: NSPoint) {
         let notes = state.notes
         guard notes.alpha > 0, notes.eighths > 0 || notes.quarter > 0 else { return }
-        let g = BubbleView.pitch, way: CGFloat = tailLeft ? 1 : -1, up = notes.lift * g
+        let way: CGFloat = tailLeft ? 1 : -1, up = notes.lift, sp = BubbleView.staffSpace
         BubbleView.ink(white: white).withAlphaComponent(notes.alpha).setFill()
-        // Notes are drawn facing right; facing left they sit mirrored about the tip, the shapes kept.
-        let k = BubbleView.noteSize
-        let eighth = NSPoint(x: tip.x + way * 16 - (tailLeft ? 0 : 17 * k), y: tip.y + 8 + up)
-        let quarter = NSPoint(x: tip.x + way * (22 + 24 * k), y: tip.y + 16 + up)
-        if notes.eighths > 0 {
-            BubbleView.dots(in: BubbleView.note(beamed: true, at: eighth, size: notes.eighths * k), r: g * 0.45).fill()
+        func note(beamed: Bool, size k: CGFloat, at c: NSPoint) {
+            guard k > 0 else { return }
+            let path = BubbleView.engraved(beamed: beamed, at: .zero, sp: sp)
+            // Pops about its middle; facing left the pair sits mirrored about the tip, the shapes kept.
+            let mid = NSPoint(x: path.bounds.midX, y: path.bounds.midY)
+            var t = AffineTransform(translationByX: c.x, byY: c.y)
+            t.scale(k)
+            t.translate(x: -mid.x, y: -mid.y)
+            path.transform(using: t)
+            path.fill()
         }
-        if notes.quarter > 0 {
-            BubbleView.dots(in: BubbleView.note(beamed: false, at: quarter, size: notes.quarter * k), r: g * 0.45).fill()
-        }
+        note(beamed: true, size: notes.eighths, at: NSPoint(x: tip.x + way * 14, y: tip.y + 14 + up))
+        note(beamed: false, size: notes.quarter, at: NSPoint(x: tip.x + way * 30, y: tip.y + 19 + up))
     }
 }

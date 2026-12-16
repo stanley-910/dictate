@@ -204,6 +204,7 @@ struct WelcomeTourTests {
             (false, 1, T.Line.hello, whole), (false, -1, T.Line.rewindLesson, whole),
             (true, 1, T.Line.rewindLesson, whole), (true, -1, T.Line.yourTurn(Self.key), whole),
         ] + [0.08, 0.16, 0.3, 0.5].map { (false, 1, T.Line.hello, SpeechBubble.state(at: $0, chirp: false)) }
+          + [(false, 1, T.Line.hello, SpeechBubble.state(at: 0.9, chirp: true)), (true, -1, T.Line.hello, SpeechBubble.state(at: 0.9, chirp: true))]
         let sheet = Self.bitmap(NSSize(width: cell.width, height: cell.height * CGFloat(cases.count)), scale: scale) {
             for (row, c) in cases.enumerated() {
                 Self.drawScene(at: NSPoint(x: 0, y: CGFloat(cases.count - 1 - row) * cell.height), size: cell, dark: c.dark,
