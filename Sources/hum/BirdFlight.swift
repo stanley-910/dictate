@@ -13,7 +13,7 @@ import Foundation
 enum BirdFlight {
     /// The poses of a stroke, as phases: top (the icon pose), down, late
     /// down, bottom, up. The top and the bottom are each held a beat longer.
-    static let phases: [Double] = [0, .pi / 2, 3 * .pi / 4, .pi, 3 * .pi / 2]
+    static let phases: [Double] = [0, .pi / 2, 0.62 * .pi, .pi, 3 * .pi / 2]
     static var keys: Int { phases.count }
     /// The pose at the bottom of the stroke.
     static let bottomKey = 3
@@ -81,7 +81,7 @@ enum BirdFlight {
         }
         func unit(_ x: Double, _ y: Double) -> (Double, Double) { let l = hypot(x, y); return (x / l, y / l) }
         let nAxis = unit(8.5 - 16.4, 1.5 - 10.6), nA0 = atan2(nAxis.1, nAxis.0)
-        let nSpan = 192 * Double.pi / 180, nEnd = 1.2, nLen = 13.2
+        let nSpan = 192 * Double.pi / 180, nEnd = 1.3, nLen = 13.2
         let nearWing = Wing(grid: near, pivot: (16.4, 10.6), axis: nAxis, a0: nA0, span: nSpan, length: nLen, end: nEnd, lag: 0, bendScale: 1)
         // The far tip lands on the near tip's row, 2.5 dots back, peeking past the belly.
         let bend = shape.flex * 0.32 * 0.45 * 0.55
@@ -115,7 +115,8 @@ enum BirdFlight {
         // 0 at rest, 1 at the bottom; coming back it rises early.
         let k = kmax * (down ? u : pow(u, 3))
         var length = 1 + (w.end - 1) * k
-        length -= (down ? s.fore : s.loop) * 0.9 * sin(.pi * k)
+        // Down, it swings out wide to the side rather than in along the body; up, a little tucked.
+        length += down ? s.fore * 0.5 * sin(.pi * k) : -s.loop * 0.9 * sin(.pi * k)
         // The tip trails the motion and overshoots at each turnaround; the bow
         // eases as the wing comes forward and fades on the way back up.
         let keep = down ? 1 : 0.3 + 0.7 * u * u
@@ -123,7 +124,7 @@ enum BirdFlight {
         // Edge-on as it flips at the bottom, and a little coming back up.
         let flip = exp(-pow((p.truncatingRemainder(dividingBy: 2 * .pi) - .pi) / 0.5, 2))
         let kW = s.feather * min(1, amp * 1.6)
-        let width = max(0.28, 1 - kW * (0.35 * max(0, -sp) + 0.7 * flip))
+        let width = max(0.28, 1 - kW * (0.35 * max(0, -sp) + 0.2 * flip))
         return Stroke(turn: -w.span * k, length: max(0.22, length), width: width, bend: bend, front: down && k > 0.12)
     }
 
