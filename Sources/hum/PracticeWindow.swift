@@ -9,6 +9,8 @@ final class PracticeView: NSView {
     /// Where the lesson strip, the field and the buttons sit (y up).
     static let fieldFrame = NSRect(x: 20, y: 60, width: size.width - 40, height: 120)
     static let lessons = ["Talk", "Cancel", "Rewind"]
+    /// Every word in the window, typed ones included, is this size.
+    static let textSize: CGFloat = 13
 
     let text: NSTextView
     let skip: PracticeButton
@@ -24,12 +26,12 @@ final class PracticeView: NSView {
         text = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
         text.drawsBackground = false
         text.isRichText = false
-        text.font = PillStyle.font(size: 17, weight: .regular)
+        text.font = PillStyle.font(size: PracticeView.textSize, weight: .regular)
         text.textColor = PillStyle.primaryText
         text.insertionPointColor = .white
         text.autoresizingMask = [.width]
         text.textContainerInset = NSSize(width: 4, height: 6)
-        let italic = NSFontManager.shared.convert(PillStyle.font(size: 17, weight: .regular), toHaveTrait: .italicFontMask)
+        let italic = NSFontManager.shared.convert(PillStyle.font(size: PracticeView.textSize, weight: .regular), toHaveTrait: .italicFontMask)
         text.setValue(NSAttributedString(string: "Your words land here.", attributes: [
             .font: italic, .foregroundColor: NSColor.white.withAlphaComponent(0.32),
         ]), forKey: "placeholderAttributedString")
@@ -63,7 +65,7 @@ final class PracticeView: NSView {
     /// Talk · Cancel · Rewind, centred in the title bar: a small dot cluster
     /// each, mint once done, white for the one under way, dim for those to come.
     private func drawLessons() {
-        let font = PillStyle.font(size: 12, weight: .regular)
+        let font = PillStyle.font(size: PracticeView.textSize, weight: .regular)
         let gap: CGFloat = 22, mark: CGFloat = 9, between: CGFloat = 6
         let labels = PracticeView.lessons.map { NSAttributedString(string: $0, attributes: [.font: font]) }
         let total = labels.reduce(0) { $0 + mark + between + ceil($1.size().width) } + gap * CGFloat(labels.count - 1)
@@ -123,19 +125,19 @@ final class PracticeButton: NSButton {
         let lit = hovered || isHighlighted
         guard filled else {
             let s = NSAttributedString(string: title, attributes: [
-                .font: PillStyle.font(size: 13, weight: .regular),
+                .font: PillStyle.font(size: PracticeView.textSize, weight: .regular),
                 .foregroundColor: NSColor.white.withAlphaComponent(lit ? 0.85 : 0.5),
             ])
             // On the same line as Next: the capitals' middle on the button's.
-            let font = PillStyle.font(size: 13, weight: .regular)
+            let font = PillStyle.font(size: PracticeView.textSize, weight: .regular)
             s.draw(at: NSPoint(x: 6, y: (bounds.midY - font.capHeight / 2 + font.descender).rounded()))
             return
         }
         let ink = NSColor.white.withAlphaComponent(isHighlighted ? 0.6 : 0.92)
-        let words = NSAttributedString(string: title, attributes: [.font: PillStyle.font(size: 14, weight: .regular), .foregroundColor: ink])
+        let words = NSAttributedString(string: title, attributes: [.font: PillStyle.font(size: PracticeView.textSize, weight: .regular), .foregroundColor: ink])
         let ws = words.size(), midY = bounds.midY
         // The words beside a return keycap, both centred on the capitals' middle.
-        let font = PillStyle.font(size: 14, weight: .regular)
+        let font = PillStyle.font(size: PracticeView.textSize, weight: .regular)
         let keyW: CGFloat = 22, keyH: CGFloat = 18, gap: CGFloat = 7
         let key = NSRect(x: bounds.maxX - 4 - keyW, y: (midY - keyH / 2).rounded(), width: keyW, height: keyH)
         // draw(at:) takes the line's bottom left; the baseline sits the descender above it.
