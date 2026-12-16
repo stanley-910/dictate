@@ -12,7 +12,7 @@ final class RecordingBird {
     enum State { case recording, transcribing, done }
 
     /// Points to a `BirdDots` dot: the bird is 36 dots by 28.
-    static let unit: CGFloat = 1.35
+    static let unit: CGFloat = 1.6
     /// Screened as the menu bar bird is, one dot to a cell: big enough dots to see as
     /// blotches, so it reads as printed rather than smooth.
     static let screen = BirdFlight.Screen.coarse
