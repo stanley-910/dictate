@@ -257,24 +257,90 @@ struct RecordingBirdTests {
         #expect(dark < grey && grey < light)
     }
 
+    /// The line under the bird and its heart, per the states board: amber ⎋ and heart
+    /// for a cancel armed, a violet countdown and heart near the limit, words in the
+    /// bird's colour, nothing while it records or decodes.
     @Test(arguments: [
-        (Indicator.Mode.recording, false, false, true),
-        (.recording, true, false, true),
-        (.recording, false, true, true),
-        (.armed, false, false, true),
-        (.micIssue, false, false, true),
-        (.ending, false, false, true),
-        (.transcribing, false, false, false),
-        (.transcribing, true, false, true),
-        (.sendArmed, false, false, true),
-        (.nothing, false, false, true),
-        (.silent, false, false, true),
-        (.copied, false, false, true),
-        (.pasted, true, false, false),
-        (.sent, false, true, false),
+        (Indicator.Mode.recording, nil as String?, false, "coral"),
+        (.transcribing, nil, false, "coral"),
+        (.sendArmed, nil, false, "coral"),
+        (.pasted, nil, false, "coral"),
+        (.sent, nil, false, "coral"),
+        (.armed, "⎋", true, "amber"),
+        (.ending, "0:05", false, "violet"),
+        (.micIssue, "No input", false, "coral"),
+        (.nothing, "Too quiet", false, "coral"),
+        (.silent, "No speech", false, "coral"),
+        (.copied, "Copied", false, "coral"),
     ])
-    func pillShowsAboveTheBird(_ mode: Indicator.Mode, _ hovered: Bool, _ rewinding: Bool, _ shows: Bool) {
-        #expect(Indicator.birdShowsPill(mode, hovered: hovered, rewinding: rewinding) == shows)
+    func birdSaysTheState(_ mode: Indicator.Mode, _ text: String?, _ keycap: Bool, _ heart: String) {
+        for white in [true, false] {
+            let said = Indicator.birdSays(mode, white: white, note: nil, remaining: 4.2)
+            #expect(said.note?.text == text)
+            #expect((said.note?.keycap ?? false) == keycap)
+            let colours = ["coral": PillStyle.coral, "amber": PillStyle.BirdTint.amber.color(white: white),
+                           "violet": PillStyle.BirdTint.violet.color(white: white)]
+            #expect(said.heart == colours[heart])
+            // Words are in the bird's own colour; only amber and violet tint the line.
+            if ["amber", "violet"].contains(heart) { #expect(said.note?.color == colours[heart]) } else { #expect(said.note?.color == nil) }
+        }
+    }
+
+    @Test func noInputSaysTheNote() {
+        #expect(Indicator.birdSays(.micIssue, white: true, note: "Switching…", remaining: nil).note?.text == "Switching…")
+    }
+
+    /// A decode over the bird is a sine passing along the bars: not frozen (it moves
+    /// with time), not greyed (crests reach full alpha), and visible over a quiet end.
+    @Test func decodeIsASinePassing() {
+        let fs = stride(from: 0.0, through: 1.0, by: 0.05).map { CGFloat($0) }
+        func row(_ t: TimeInterval) -> [CGFloat] { fs.map { WaveView.bareShape(0, f: $0, mode: .transcribing, decoding: t, sinking: nil, still: false).level } }
+        let a = row(0.3), b = row(0.5)
+        #expect(a != b)
+        #expect(a.max()! > 0.12)
+        let alphas = fs.map { WaveView.bareShape(0.5, f: $0, mode: .transcribing, decoding: 0.3, sinking: nil, still: false).alpha }
+        #expect(alphas.max()! > 0.95 && alphas.min()! < 0.5)
+        // Recording is drawn as heard.
+        #expect(WaveView.bareShape(0.4, f: 0.3, mode: .recording, decoding: 0, sinking: nil, still: false) == (0.4, 1))
+        // With Reduce Motion it holds still, a little dim.
+        #expect(WaveView.bareShape(0.4, f: 0.3, mode: .transcribing, decoding: 1, sinking: nil, still: true) == (0.4, 0.7))
+    }
+
+    @Test func cancelSinksFlat() {
+        let half = WaveView.bareShape(0.8, f: 0.5, mode: .recording, decoding: 0, sinking: WaveView.sinkSeconds / 2, still: false).level
+        #expect(abs(half - 0.4) < 0.001)
+        #expect(WaveView.bareShape(0.8, f: 0.5, mode: .recording, decoding: 0, sinking: WaveView.sinkSeconds, still: false).level == 0)
+    }
+
+    /// The state colours read on both backdrops: the pill's own over dark, deeper over light.
+    @Test func tintsReadOnTheirBackdrop() {
+        for tint in [PillStyle.BirdTint.amber, .violet, .mint] {
+            #expect(PillStyle.luminance(tint.color(white: true)) > PillStyle.luminance(tint.color(white: false)))
+            // Over white, the deeper one stands out at least 2.5:1 (large, bold marks).
+            let l = PillStyle.luminance(tint.color(white: false))
+            #expect((1.05) / (l + 0.05) > 2.5)
+        }
+    }
+
+    /// Match the background looks under the waveform too, where `follow` actually draws
+    /// its bars: above the bird or, at the top of the screen, below it.
+    @Test(arguments: [400.0, 760.1, 790.0])
+    func looksUnderTheWaveformToo(_ y: Double) {
+        let room = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        for face: CGFloat in [1, -1] {
+            let home = CGPoint(x: 500, y: y)
+            let resting = NSRect(origin: RecordingBird.windowOrigin(for: home), size: BirdView.size)
+            let bars = Indicator.bareBars(birdResting: resting, visible: room, spanOffset: RecordingBird.spanOffset(face: face))
+            let looked = RecordingBird.lookedAt(home: home, room: room, face: face)
+            #expect(looked.contains(bars))
+            #expect(looked.minY <= home.y - RecordingBird.box.height * 0.4)
+        }
+    }
+
+    @Test func goingMoves() {
+        #expect(RecordingBird.Leave.nod.travel.dy > 0 && RecordingBird.Leave.nod.travel.dx > 0)
+        #expect(RecordingBird.Leave.drop.travel.dy > RecordingBird.Leave.nod.travel.dy)
+        #expect(RecordingBird.Leave.landed.travel == .zero && RecordingBird.Leave.landed.seconds < RecordingBird.Leave.fade.seconds)
     }
 
     @Test(arguments: [(0.0, "0:00"), (9.6, "0:09"), (75, "1:15")])
@@ -300,6 +366,65 @@ struct RecordingBirdTests {
         }
         NSGraphicsContext.restoreGraphicsState()
         try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HUM_HEART_BEAT"]!))
+    }
+
+    /// Renders each state as the app draws it, the bare waveform over the bird, on light
+    /// and dark and in two styles: HUM_BIRD_MODES=/tmp/modes.png swift test --filter birdModes
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_BIRD_MODES"] != nil))
+    @MainActor func birdModes() throws {
+        let bird = BirdView.size, waveH = PillStyle.size.height, waveW = Indicator.bareWidth
+        let birdY = (waveH + WaveView.bareBarHeight) / 2 + BirdView.gap - BirdView.margin
+        let cell = NSSize(width: max(bird.width, waveW) + 20, height: birdY + bird.height + 6), scale: CGFloat = 3
+        let modes: [(Indicator.Mode, TimeInterval, Bool)] = [
+            (.recording, 0, true), (.transcribing, 0.3, false), (.pasted, PillClock.fillIn / 2, false), (.sent, 0.1, false),
+            (.copied, 0.1, false), (.armed, 0.1, false), (.ending, 0.1, false), (.micIssue, 0.1, false),
+            (.nothing, 0.1, false), (.recording, -1, false),
+        ]
+        let columns: [(white: Bool, wave: PillLook.Wave)] = [(false, .halftone), (true, .halftone), (false, .bars), (true, .bars)]
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(cell.width * scale) * columns.count, pixelsHigh: Int(cell.height * scale) * modes.count,
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        let levels: [Float] = (0..<60).map { i in Float(0.35 + 0.3 * sin(Double(i) * 0.7) + 0.2 * sin(Double(i) * 2.3)) }
+        let now = Date()
+        for (c, col) in columns.enumerated() {
+            for (r, m) in modes.enumerated() {
+                let (mode, age, hovered) = m
+                let origin = NSPoint(x: CGFloat(c) * cell.width * scale, y: CGFloat(modes.count - 1 - r) * cell.height * scale)
+                (col.white ? NSColor(calibratedRed: 0.17, green: 0.18, blue: 0.19, alpha: 1) : NSColor(calibratedRed: 0.95, green: 0.95, blue: 0.96, alpha: 1)).setFill()
+                NSRect(origin: origin, size: NSSize(width: cell.width * scale, height: cell.height * scale)).fill()
+                let w = WaveView(frame: NSRect(x: 0, y: 0, width: waveW, height: waveH))
+                var look = PillLook(); look.wave = col.wave
+                w.look = look
+                w.bare = true
+                w.bareWhite = col.white
+                let b = BirdView(frame: NSRect(origin: .zero, size: bird))
+                b.white = col.white
+                w.bareInk = b.ink
+                w.preview(levels: levels, level: 0.5)
+                w.mode = mode
+                w.since = now.addingTimeInterval(-max(0, age))
+                w.decodeStart = now.addingTimeInterval(-max(0, age))
+                w.frozenNow = now
+                if age < 0 { w.sinkFrom = now.addingTimeInterval(-WaveView.sinkSeconds / 2) }
+                let said = Indicator.birdSays(mode, white: col.white, note: nil, remaining: 5)
+                b.note = said.note
+                b.heartColour = said.heart
+                b.showClock = hovered
+                for _ in 0..<10 { b.show(phi: 0, amp: 0, face: 1, heart: [.recording, .armed, .ending, .micIssue].contains(mode) ? 1.1 : nil, waves: [], clock: "1:42") }
+                let wi = NSImage(size: w.bounds.size, flipped: w.isFlipped) { r in w.draw(r); return true }
+                let bi = NSImage(size: bird, flipped: true) { r in b.draw(r); return true }
+                let x0 = (cell.width - bird.width) / 2, waveX = x0 + bird.width / 2 + (RecordingBird.spanMid - 18) * RecordingBird.unit - waveW / 2
+                // The canvas is y-up: place from the cell's top.
+                func put(_ i: NSImage, x: CGFloat, top: CGFloat, size: NSSize) {
+                    i.draw(in: NSRect(x: origin.x + x * scale, y: origin.y + (cell.height - top - size.height) * scale, width: size.width * scale, height: size.height * scale))
+                }
+                put(wi, x: waveX, top: 0, size: w.bounds.size)
+                put(bi, x: x0, top: birdY, size: bird)
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HUM_BIRD_MODES"]!))
     }
 
     /// Renders single birds for the design canvas: HUM_BIRD_STATES=/tmp/dir swift test --filter birdStates

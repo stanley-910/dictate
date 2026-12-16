@@ -20,6 +20,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private let iconOverlay = NSImageView()
     private let micMenu = NSMenu(title: "Microphone")
     private let styleMenu = NSMenu(title: "Style")
+    private let appearanceMenu = NSMenu(title: "Appearance")
+    private let accessibilityMenu = NSMenu(title: "Accessibility")
     private let mainMenu = NSMenu()
     private let statusLine = MenuStatusView()
     private let fillersItem = NSMenuItem(title: "Remove Fillers", action: nil, keyEquivalent: "")
@@ -661,6 +663,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         stopTimers()
         _ = dictation.stop()
         recording = false
+        // Only when nothing else is left: an earlier take still decoding keeps the bird.
+        if state == .idle { indicator.cancelled() }
         showState()
         playSound(config.soundPack.cancel)
         log("cancelled")
@@ -1118,6 +1122,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         menu.addItem(NSMenuItem.separator())
         _ = add("Microphone", .microphone, nil, submenu: micMenu)
         _ = add("Style", .style, nil, submenu: styleMenu)
+        _ = add("Appearance", .appearance, nil, submenu: appearanceMenu)
+        _ = add("Accessibility", .accessibility, nil, submenu: accessibilityMenu)
         fillersItem.action = #selector(toggleFillers)
         fillersItem.target = self
         fillersItem.image = LineIcon.fillers.image
@@ -1319,6 +1325,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         switch menu {
         case micMenu: updateMicrophoneMenu()
         case styleMenu: updateStyleMenu()
+        case appearanceMenu: updateAppearanceMenu()
+        case accessibilityMenu: updateAccessibilityMenu()
         case mainMenu: updateMainMenu()
         default: break
         }
@@ -1365,6 +1373,47 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         oxford.state = settings.config.oxfordComma ? .on : .off
         styleMenu.addItem(oxford)
         MenuChecks.apply(styleMenu)
+    }
+
+    /// The recording indicator, the same switch as Settings › Pill › Show the bird instead.
+    private func updateAppearanceMenu() {
+        appearanceMenu.removeAllItems()
+        let settings = settingsWindow.model
+        settings.reload()
+        appearanceMenu.addItem(NSMenuItem.sectionHeader(title: "While Recording"))
+        let bird = NSMenuItem(title: "Show the Bird", action: #selector(toggleBird), keyEquivalent: "")
+        bird.target = self
+        bird.state = settings.config.pillBird ? .on : .off
+        appearanceMenu.addItem(bird)
+        MenuChecks.apply(appearanceMenu)
+    }
+
+    /// Match the Background, as in Settings › Pill: only with the bird on.
+    private func updateAccessibilityMenu() {
+        accessibilityMenu.removeAllItems()
+        accessibilityMenu.autoenablesItems = false
+        let settings = settingsWindow.model
+        settings.reload()
+        accessibilityMenu.addItem(NSMenuItem.sectionHeader(title: "Visibility"))
+        let match = NSMenuItem(title: "Match the Background", action: #selector(toggleMatchBackground), keyEquivalent: "")
+        match.target = self
+        match.state = settings.config.birdMatchesBackground ? .on : .off
+        match.isEnabled = settings.config.pillBird
+        accessibilityMenu.addItem(match)
+        MenuChecks.apply(accessibilityMenu)
+    }
+
+    @objc private func toggleBird() {
+        let settings = settingsWindow.model
+        settings.set("pillBird", !settings.config.pillBird)
+    }
+
+    @objc private func toggleMatchBackground() {
+        let settings = settingsWindow.model
+        let on = !settings.config.birdMatchesBackground
+        settings.set("birdMatchesBackground", on)
+        // As the Settings toggle does: Screen Recording is asked for only from here.
+        if on { BirdBackdrop.ask() }
     }
 
     @objc private func pickCasing(_ sender: NSMenuItem) {

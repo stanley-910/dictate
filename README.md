@@ -343,20 +343,30 @@ recordings and history, the signing certificate and the downloaded source.
   just above it while you talk, no pill around it. Its heart bursts out
   from one dot once it is in, with a first strong beat, then beats coral
   while you talk. Bring the pointer
-  near and it leans toward it a few points. Point at it and it holds still,
-  with the take's time under it; scrolling on the bird is scrolling the
-  waveform: a rewind, as above, in the full pill. The full pill also shows above it when it has
-  something to say (a cancel armed, the limit near, no input). Tap the bird
+  near and it leans toward it a few points. Point at it and the take's time
+  fades in under it; the waveform holds still over it while the bird bobs.
+  Scrolling on the bird is scrolling the waveform: a rewind, as above, with
+  no glass: the whole take and your words, in the bird's colour. Each state
+  shows on the bird itself: a cancel armed turns its heart and waveform amber
+  with an outlined ⎋ under it, the limit near turns them violet with the
+  countdown, no input flattens the waveform to a dotted line with "No input",
+  and nothing heard greys it with "No speech" or "Too quiet". Tap the bird
   to stop; drag it to move it, and it opens at that spot on whichever screen
   it opens on, until `indicatorPosition` changes. At the stop the coral
   flushes once out from the heart through the body, the head first and the
-  wingtips last; when the text lands the bird fades out. With Reduce Motion
-  it stays still and the flush does not show.
+  wingtips last, and a wave passes along the waveform while it transcribes.
+  When the text lands the waveform fills mint and the bird fades out with it
+  (after a send it nods forward as it goes; "Copied" if the text went to the
+  clipboard); a cancel sinks the waveform flat as the bird drops away. The
+  menu bar menu's Appearance › Show the Bird turns it on and off. With
+  Reduce Motion it stays still and the flush does not show.
 - `birdMatchesBackground` (default false; Settings › General › Pill › Match
-  the background) makes the bird black or white for what is actually under
-  it, so it shows on a white page in dark mode. It needs Screen Recording,
-  which turning it on asks for. Hum then looks at the patch under the bird
-  as it appears, when you drop it, and about once a second: a still a few
+  the background, or the menu bar menu's Accessibility › Match the
+  Background) makes the bird and its waveform black or white for what is
+  actually under them, so they show on a white page in dark mode; the state
+  colours deepen over light to stay readable. It needs Screen Recording,
+  which turning it on asks for. Hum then looks at the patch under the bird and
+  its waveform as it appears, when you drop it, and about once a second: a still a few
   pixels across, of everything but Hum's own windows, never a recording.
   Without the permission it keeps to light and dark mode.
 - `pillKeyHints` (default true) shows a small capsule by the pill while

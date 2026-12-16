@@ -310,7 +310,7 @@ struct GeneralPage: View {
                 }
                 Toggle(isOn: Binding(get: { model.config.birdMatchesBackground },
                                      set: { on in model.set("birdMatchesBackground", on); if on { BirdBackdrop.ask() } })) {
-                    Described("Match the background", "Black or white for what's under the bird. Needs Screen Recording; Hum only looks at the few pixels under it.")
+                    Described("Match the background", "Black or white for what's under the bird and its waveform. Needs Screen Recording; Hum only looks at the few pixels under them.")
                 }
                 .disabled(!model.config.pillBird)
                 Toggle(isOn: model.toggle(\.pillKeyHints, "pillKeyHints")) {

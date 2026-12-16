@@ -161,6 +161,20 @@ enum PillStyle {
     static let tint = srgb(0x1A1A1E, 0.76)
     static let tintHighContrast = srgb(0x121214, 0.94)
 
+    /// The recording bird's state colours, over whatever is under it: the pill's own
+    /// over a dark backdrop (a white bird), deeper ones over a light one (a black bird),
+    /// so they read on both.
+    enum BirdTint {
+        case amber, violet, mint
+        func color(white: Bool) -> NSColor {
+            switch self {
+            case .amber: white ? PillStyle.amber : srgb(0xD98A0B)
+            case .violet: white ? PillStyle.violet : srgb(0x7B55E0)
+            case .mint: white ? PillStyle.mint : srgb(0x1FA055)
+            }
+        }
+    }
+
     /// A mode's light, bar and label colours.
     struct Tone {
         let light: NSColor

@@ -11,6 +11,22 @@ import AppKit
 final class RecordingBird {
     enum State { case recording, transcribing, done }
 
+    /// How it goes. `fade`: just fades. `landed`: the text is in, a quick fade.
+    /// `nod`: a send went too, so it dips forward as it fades. `drop`: cancelled, its
+    /// heart shrinks back to its centre dot and out as it drops away.
+    enum Leave {
+        case fade, landed, nod, drop
+        var seconds: TimeInterval { self == .landed ? 0.12 : 0.2 }
+        /// Points it moves as it goes, across (the way it faces) and down.
+        var travel: CGVector {
+            switch self {
+            case .nod: CGVector(dx: 3, dy: 3)
+            case .drop: CGVector(dx: 0, dy: 6)
+            case .fade, .landed: .zero
+            }
+        }
+    }
+
     /// Points to a `BirdDots` dot: the bird is 36 dots by 28.
     static let unit: CGFloat = 1.85
     /// Screened as the menu bar bird is, one dot to a cell: big enough dots to see as
@@ -46,6 +62,8 @@ final class RecordingBird {
     private var hoverOffAt: Date?
     private var stoppedAt: Date?
     private var screens: NSObjectProtocol?
+    /// Going, frame by frame: how, and since when.
+    private var leaving: (style: Leave, at: Date)?
 
     /// The take started here; the clock under the bird counts from it.
     var takeStart = Date()
@@ -74,6 +92,9 @@ final class RecordingBird {
     var onColour: ((NSColor) -> Void)?
     /// Another window that counts as the bird for hovering (the pill shown above it).
     var alsoHovered: (() -> NSRect?)?
+    /// What the bird says for the state shown with it, asked each frame with whether it
+    /// is white: the line under it (shown without hovering) and its heart's colour.
+    var look: ((_ white: Bool) -> (note: BirdNote?, heart: NSColor))?
     private(set) var hovered = false
     var isShown: Bool { shown }
     /// The waveform's reach over the bird at rest, in dots: from the far wingtip (1.0) to
@@ -81,9 +102,10 @@ final class RecordingBird {
     static let pastBeak: CGFloat = 3
     static let span: CGFloat = 33.6 + pastBeak, spanMid: CGFloat = 17.8 + pastBeak / 2
     /// How far the middle of that span is from its window's, across, the way it faces.
-    var spanOffset: CGFloat { (RecordingBird.spanMid - 18) * RecordingBird.unit * (hover?.face ?? 1) }
+    var spanOffset: CGFloat { RecordingBird.spanOffset(face: hover?.face ?? 1) }
     /// Its colour now: the waveform shown with it is drawn the same.
     var ink: NSColor { view.ink }
+    var white: Bool { view.white }
     /// Its window where it rests, without its bob: what is shown with it picks a side by this.
     var restingFrame: NSRect {
         guard let h = hover else { return panel.frame }
@@ -124,6 +146,9 @@ final class RecordingBird {
     /// Pops up on `screen` (the one with the pointer): where it was dragged to, as a
     /// share of the screen, else about `anchor`, where the pill would sit there.
     func show(anchor: NSRect, on screen: NSScreen?) {
+        leaving = nil
+        panel.ignoresMouseEvents = false
+        view.resetClock()
         self.screen = screen
         displayID = screen.flatMap(RecordingBird.displayID)
         lookCount += 1
@@ -186,9 +211,9 @@ final class RecordingBird {
             setWhite(dark)
             return
         }
-        // The patch under the bird's body, where it rests.
-        let b = RecordingBird.box
-        let rect = CGRect(x: h.home.x - b.width * 0.35, y: h.home.y - b.height * 0.4, width: b.width * 0.7, height: b.height * 0.8)
+        // The patch under the bird's body where it rests, and up over its waveform
+        // (down, when the waveform sits under it at the top of the screen): one look for both.
+        let rect = RecordingBird.lookedAt(home: h.home, room: room, face: h.face)
         let count = lookCount
         // Always called on main: from its timer, a show or a drag.
         MainActor.assumeIsolated {
@@ -198,6 +223,24 @@ final class RecordingBird {
                 self.setWhite(BirdBackdrop.white(luminance: l, systemDark: dark, wasWhite: self.view.white))
             }
         }
+    }
+
+    /// What is under the bird's body and its waveform, resting at `home`.
+    static func lookedAt(home: CGPoint, room: CGRect, face: CGFloat = 1) -> CGRect {
+        let b = box
+        let body = CGRect(x: home.x - b.width * 0.35, y: home.y - b.height * 0.4, width: b.width * 0.7, height: b.height * 0.8)
+        // Where `Indicator.follow` puts the bars, worked out the same way.
+        let resting = NSRect(origin: windowOrigin(for: home), size: BirdView.size)
+        return body.union(Indicator.bareBars(birdResting: resting, visible: room, spanOffset: spanOffset(face: face)))
+    }
+
+    /// How far the middle of the waveform's span is from the bird window's, facing `face`.
+    static func spanOffset(face: CGFloat) -> CGFloat { (spanMid - 18) * unit * face }
+
+    /// The bird's window origin for its body centred at `pos`.
+    static func windowOrigin(for pos: CGPoint) -> NSPoint {
+        let size = BirdView.size, m = BirdView.margin
+        return NSPoint(x: (pos.x - size.width / 2).rounded(), y: (pos.y - (size.height - m - box.height / 2)).rounded())
     }
 
     private func setWhite(_ white: Bool) {
@@ -216,26 +259,59 @@ final class RecordingBird {
         self.timer = timer
     }
 
-    /// Fades out; `quick` when the text has landed.
-    func hide(quick: Bool) {
+    /// Goes: fades out, and for a send or a cancel moves as it does (`Leave`).
+    func hide(_ style: Leave = .fade) {
         guard shown else { return }
         shown = false
         lookCount += 1
         state = .done
-        timer?.invalidate()
-        timer = nil
+        // Going, it can't be tapped, scrolled or dragged: its click exemption is gone already.
+        panel.ignoresMouseEvents = true
         if hovered { hovered = false; onHover?(false) }
         onMove?(nil)
+        // Moving as it goes is drawn frame by frame on its own clock; with Reduce Motion it just fades.
+        if reduceMotion || style.travel == .zero { return fadeOut(style.seconds) }
+        leaving = (style, Date())
+        startTimer()
+    }
+
+    private func fadeOut(_ seconds: TimeInterval) {
+        timer?.invalidate()
+        timer = nil
+        let count = lookCount
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = quick ? 0.12 : 0.2
+            ctx.duration = seconds
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
-            guard let self, !self.shown else { return }
+            // Not a later take's bird, shown or going since.
+            guard let self, !self.shown, self.lookCount == count, self.leaving == nil else { return }
             self.panel.orderOut(nil)
         })
     }
 
+    /// A frame of going: it fades, moves by `travel` and, dropping, its heart shrinks out.
+    private func stepLeaving(_ leave: (style: Leave, at: Date), now: Date) {
+        guard let h = hover else { return }
+        let p = min(1, now.timeIntervalSince(leave.at) / leave.style.seconds)
+        // Eased in, so it starts gently and is gone by the end.
+        let e = CGFloat(p * p)
+        panel.alphaValue = 1 - CGFloat(p)
+        let travel = leave.style.travel
+        let tilt = shownTilt + (leave.style == .nod ? 5 * e : 0)
+        let reveal = leave.style == .drop ? 1 - p : 1
+        view.show(phi: driver.phi, amp: driver.shownAmp, face: h.face, tilt: tilt,
+                  heart: leave.style == .drop ? 1 : nil, heartReveal: reveal, waves: [], clock: clockText)
+        place(CGPoint(x: h.pos.x + travel.dx * e * h.face, y: h.pos.y + shownBob - travel.dy * e))
+        onFrame?()
+        guard p >= 1 else { return }
+        leaving = nil
+        timer?.invalidate()
+        timer = nil
+        panel.orderOut(nil)
+    }
+
     private func step() {
+        if !shown, let leaving { return stepLeaving(leaving, now: Date()) }
         guard shown, var h = hover else { return }
         let now = Date(), dt = min(0.1, max(0.001, now.timeIntervalSince(last)))
         last = now
@@ -254,8 +330,12 @@ final class RecordingBird {
 
         // Always flying: a slow, steady flap, faster as you talk.
         driver.step(dt, level: state == .recording ? voice : 0, mode: still ? .idle : .flying)
-        // The time shows only while you point at it.
-        view.showClock = hovered
+        // The time shows only while you point at it, and only while it records; a
+        // state with something to say says it there without pointing.
+        view.showClock = hovered && state == .recording
+        let said = look?(view.white)
+        view.note = said?.note
+        view.heartColour = said?.heart ?? PillStyle.coral
         shownTilt = still ? 0 : h.tilt(t)
         // It bobs a little: a slow rise and fall as it hovers, and a lift on each downstroke.
         shownBob = still ? 0 : CGFloat(2.5 * sin(t * 2 * .pi / 1.7) + 1.5 * driver.shownAmp * sin(driver.phi))
@@ -274,10 +354,7 @@ final class RecordingBird {
         onFrame?()
     }
 
-    private func origin(for pos: CGPoint) -> NSPoint {
-        let size = BirdView.size, m = BirdView.margin
-        return NSPoint(x: (pos.x - size.width / 2).rounded(), y: (pos.y - (size.height - m - RecordingBird.box.height / 2)).rounded())
-    }
+    private func origin(for pos: CGPoint) -> NSPoint { RecordingBird.windowOrigin(for: pos) }
 
     private func place(_ pos: CGPoint) {
         let origin = origin(for: pos)
@@ -386,6 +463,17 @@ final class RecordingBird {
     }
 }
 
+/// The line under the bird for a state with something to say: a word, a countdown
+/// or a key, in `color` (nil: the bird's own).
+struct BirdNote: Equatable {
+    var text: String
+    var color: NSColor?
+    /// Drawn as a key, outlined (Escape once more cancels).
+    var keycap = false
+    /// Figures that change in place (a countdown).
+    var mono = false
+}
+
 /// Draws the bird on the fine screen, its heart and waves over it, and the clock
 /// under it. Each pose is drawn once into an image, shadow and all; a frame only
 /// redraws when what it shows has changed.
@@ -412,9 +500,18 @@ final class BirdView: NSView {
     private var waves: [BirdMotion.Wave] = []
     private var clock = "0:00"
     var frozenClock: String?
+    /// The time under it fades in while pointed at and out after.
     var showClock = false
+    /// How far the time has faded in, 0...1, a step a frame.
+    private var clockAlpha: CGFloat = 0
+    static let clockFade: TimeInterval = 0.18
+    /// Said under it without pointing, in place of the time.
+    var note: BirdNote? { didSet { if note != oldValue { noteText = nil; needsDisplay = true } } }
+    private var noteText: (NSAttributedString, NSSize)?
+    /// A new take: the time starts hidden, not half faded in from the last one.
+    func resetClock() { clockAlpha = 0; showClock = false; note = nil }
     /// The heart's colour: coral while it records.
-    var heartColour = PillStyle.coral { didSet { needsDisplay = true } }
+    var heartColour = PillStyle.coral { didSet { if heartColour != oldValue { needsDisplay = true } } }
     var state: RecordingBird.State = .recording
 
     /// Returns whether the tap did anything (it stops a recording only).
@@ -454,7 +551,9 @@ final class BirdView: NSView {
         // The tilt is drawn in half degrees: finer than that does not show.
         self.tilt = (tilt * 2).rounded() / 2
         let heartStep = heart.map { Int((($0 - 1) / BirdView.heartRange * Double(BirdView.heartSteps)).rounded()) } ?? -1
-        let key = [poseID, Int(face), Int(self.tilt * 2), heartStep, heartStage, showClock ? clock.hashValue : 0]
+        let fade = CGFloat(PillClock.frame / BirdView.clockFade)
+        clockAlpha = min(1, max(0, clockAlpha + (showClock ? fade : -fade)))
+        let key = [poseID, Int(face), Int(self.tilt * 2), heartStep, heartStage, clockAlpha > 0 ? clock.hashValue : 0, Int(clockAlpha * 20)]
         guard key != shownKey || !waves.isEmpty else { return }
         shownKey = key
         needsDisplay = true
@@ -474,7 +573,23 @@ final class BirdView: NSView {
 
     override func viewDidChangeEffectiveAppearance() { forget() }
     override func viewDidChangeBackingProperties() { forget() }
-    private func forget() { poses = [:]; clockText = nil; shownKey = []; needsDisplay = true }
+    private func forget() { poses = [:]; clockText = nil; noteText = nil; shownKey = []; needsDisplay = true }
+
+    /// Under-the-bird text: the clock's look, with a soft shadow so it reads on anything.
+    private func underText(_ text: String, color: NSColor, mono: Bool) -> NSAttributedString {
+        let shadow = NSShadow()
+        shadow.shadowColor = shade
+        shadow.shadowBlurRadius = 3
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        return NSAttributedString(string: text, attributes: [
+            .font: mono ? NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold) : NSFont.systemFont(ofSize: 9.5, weight: .medium),
+            .foregroundColor: color,
+            .shadow: shadow,
+            .paragraphStyle: style,
+        ])
+    }
 
     /// From dot units to the view, facing right.
     private func toView(_ ctx: CGContext) {
@@ -598,21 +713,37 @@ final class BirdView: NSView {
         }
         ctx.restoreGState()
 
-        guard showClock else { return }
+        let top = BirdView.margin + RecordingBird.box.height + BirdView.gap
+        if let note {
+            if noteText == nil {
+                let text = underText(note.text, color: (note.color ?? ink).withAlphaComponent(0.95), mono: note.mono)
+                noteText = (text, text.size())
+            }
+            guard let (text, full) = noteText else { return }
+            // A long note (a switched microphone's name) is cut short, not clipped at both ends.
+            let size = NSSize(width: min(full.width, bounds.width - 6), height: full.height)
+            let at = NSPoint(x: ((bounds.width - size.width) / 2).rounded(), y: top)
+            if note.keycap {
+                // Outlined, as a key: Escape again cancels.
+                let face = NSRect(x: at.x - 4, y: at.y - 0.5, width: size.width + 8, height: size.height + 1)
+                (note.color ?? ink).setStroke()
+                let key = NSBezierPath(roundedRect: face.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5)
+                key.lineWidth = 1
+                key.stroke()
+            }
+            text.draw(with: NSRect(origin: at, size: size), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            return
+        }
+        guard clockAlpha > 0 else { return }
         if clockText?.0 != clock {
-            let shadow = NSShadow()
-            shadow.shadowColor = shade
-            shadow.shadowBlurRadius = 3
-            shadow.shadowOffset = NSSize(width: 0, height: -1)
-            let text = NSAttributedString(string: clock, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium),
-                .foregroundColor: ink.withAlphaComponent(0.9),
-                .shadow: shadow,
-            ])
+            let text = underText(clock, color: ink.withAlphaComponent(0.9), mono: true)
             clockText = (clock, text, text.size())
         }
         if let (_, text, size) = clockText {
-            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: BirdView.margin + RecordingBird.box.height + BirdView.gap))
+            ctx.saveGState()
+            ctx.setAlpha(clockAlpha)
+            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: top))
+            ctx.restoreGState()
         }
     }
 

@@ -232,8 +232,9 @@ final class Indicator {
         endRewind(apply: false)
         birdOn = birdEnabled
         showCount += 1
-        if !birdOn, let bird { bird.hide(quick: true) }
+        if !birdOn, let bird { bird.hide(.landed) }
         revealed = false
+        panel.ignoresMouseEvents = false
         // Whatever the last take left, this one starts as the whole pill.
         setBare(false)
         wave.reset()
@@ -292,7 +293,7 @@ final class Indicator {
         endRewind(apply: false)
         shown = false
         // Whatever this take showed, a bird still up goes.
-        bird?.hide(quick: mode == .pasted || mode == .sent)
+        bird?.hide(mode == .pasted || mode == .sent ? .landed : .fade)
         revealed = false
         updateHints()
         stopTimer()
@@ -300,6 +301,30 @@ final class Indicator {
             ctx.duration = 0.2
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self, panel, count = showCount] in
+            guard self?.showCount == count, panel.alphaValue == 0 else { return }
+            panel.orderOut(nil)
+        })
+    }
+
+    /// The take was cancelled: over the bird, its waveform sinks flat as the bird drops
+    /// away and its heart shrinks out. The pill just goes, at the hide that follows.
+    func cancelled() {
+        guard shown, birdOn else { return }
+        leaveBird(wave.reduceMotion ? .fade : .drop)
+    }
+
+    /// The bird goes, and the waveform over it fades out with it.
+    private func leaveBird(_ style: RecordingBird.Leave) {
+        guard birdOn, let bird, bird.isShown else { return }
+        if style == .drop { wave.sinkFrom = Date() }
+        bird.hide(style)
+        // Going, it takes no clicks: its click exemption went with the bird.
+        panel.ignoresMouseEvents = true
+        let count = showCount
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = style.seconds
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self, panel] in
             guard self?.showCount == count, panel.alphaValue == 0 else { return }
             panel.orderOut(nil)
         })
@@ -333,6 +358,17 @@ final class Indicator {
         wave.since = since
         if mode == .transcribing || mode == .sendArmed { wave.startSweep() }
         changed(realign: true)
+        if birdOn && shown && (mode == .pasted || mode == .sent) {
+            // Over the bird the mint fills in, then bird and waveform go together; a send nods.
+            let count = showCount, landed = mode
+            DispatchQueue.main.asyncAfter(deadline: .now() + PillClock.fillIn + PillClock.frame) { [weak self] in
+                guard let self, self.showCount == count, self.mode == landed else { return }
+                // The fill drawn whole before it fades: the bird's frames stop as it goes.
+                self.wave.needsDisplay = true
+                self.wave.displayIfNeeded()
+                self.leaveBird(landed == .sent ? .nod : .landed)
+            }
+        }
         // Only a bird already up: a new take's bird is set up by `show`.
         if birdOn && shown && bird?.isShown == true { birdFollowsMode(); updateReveal() }
         updateHints()
@@ -464,7 +500,7 @@ final class Indicator {
         guard let edit = wave.edit else { return }
         wave.edit = nil
         wave.needsDisplay = true
-        container.grips = true
+        container.grips = !bare
         // Placed again once the pill has shrunk back: see `resize`.
         if let frame = collapsedFrame { resize(to: frame.size) } else { updateHints() }
         if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end) }
@@ -588,41 +624,66 @@ final class Indicator {
         // Hidden, the pill's waveform still keeps up, on the bird's frames.
         // Hidden or bare, the pill's waveform keeps up on the bird's frames: one clock, not two.
         b.onFrame = { [weak self] in
-            guard let self, self.onBirdsClock, self.shown else { return }
+            guard let self else { return }
+            // A cancel's sink is drawn on the bird's last frames.
+            if self.wave.sinkFrom != nil { self.wave.needsDisplay = true; return }
+            guard self.onBirdsClock, self.shown else { return }
             _ = self.wave.tick()
+            // The pill's own clock is off: its spoken countdown and time keep up here
+            // (`speak` only sets the label when the words change).
+            if self.mode == .ending || self.mode == .recording { self.speak() }
         }
-        b.onColour = { [weak self] ink in
+        b.onColour = { [weak self, weak b] ink in
             guard let self else { return }
             self.wave.bareInk = ink
+            self.wave.bareWhite = b?.white ?? true
             if self.bare { self.wave.needsDisplay = true }
+        }
+        b.look = { [weak self] white in
+            guard let self else { return (nil, PillStyle.coral) }
+            // Whole seconds, so the countdown's words are made once a second.
+            return Indicator.birdSays(self.mode, white: white, note: self.note,
+                                      remaining: self.endsAt.map { $0.timeIntervalSinceNow.rounded(.up) })
         }
         b.alsoHovered = { [weak self] in self.flatMap { $0.revealed ? $0.panel.frame : nil } }
         return b
     }
 
-    /// The bird's look for the pill's mode: the text landing sends it off.
+    /// The bird's state for the pill's mode. A landing's mint fills in before it goes (`enter`).
     private func birdFollowsMode() {
         guard let bird else { return }
         switch mode {
         case .recording, .armed, .ending, .micIssue: bird.state = .recording
         case .transcribing, .sendArmed: bird.state = .transcribing
-        case .pasted, .sent: bird.hide(quick: true)
-        case .nothing, .silent, .copied: bird.state = .done
+        case .pasted, .sent, .nothing, .silent, .copied: bird.state = .done
         }
     }
 
-    /// Whether the pill shows above the bird: its bare waveform while you record, and
-    /// the whole pill for a rewind or a mode with words or colours to show (a cancel
-    /// armed, the limit near, no input, nothing heard, a send waiting).
-    static func birdShowsPill(_ mode: Mode, hovered: Bool, rewinding: Bool) -> Bool {
-        if mode == .pasted || mode == .sent { return false }
-        return mode == .recording || hovered || rewinding || [.armed, .ending, .micIssue, .nothing, .silent, .copied, .sendArmed].contains(mode)
+    /// What the bird says in `mode`: the line under it, shown without pointing, and its
+    /// heart's colour. Amber with a cancel armed and violet near the limit, heart,
+    /// waveform and line alike; a word for no input, nothing heard or copied, in the
+    /// bird's own colour. Recording and a decode say nothing: the time is for pointing at.
+    static func birdSays(_ mode: Mode, white: Bool, note: String?, remaining: TimeInterval?) -> (note: BirdNote?, heart: NSColor) {
+        switch mode {
+        case .armed:
+            let amber = PillStyle.BirdTint.amber.color(white: white)
+            return (BirdNote(text: PillClock.escape, color: amber, keycap: true), amber)
+        case .ending:
+            let violet = PillStyle.BirdTint.violet.color(white: white)
+            return (remaining.map { BirdNote(text: PillClock.countdown(max(0, $0)), color: violet, mono: true) }, violet)
+        case .micIssue: return (BirdNote(text: note ?? PillClock.noInput), PillStyle.coral)
+        case .nothing: return (BirdNote(text: PillClock.tooQuiet), PillStyle.coral)
+        case .silent: return (BirdNote(text: PillClock.noSpeech), PillStyle.coral)
+        case .copied: return (BirdNote(text: PillClock.copied), PillStyle.coral)
+        case .recording, .transcribing, .sendArmed, .pasted, .sent: return (nil, PillStyle.coral)
+        }
     }
 
     /// Shows or hides the pill above the bird. Shown, it runs its own clock again.
     private func updateReveal() {
         guard birdOn, let bird else { return }
-        let want = shown && Indicator.birdShowsPill(mode, hovered: bird.hovered, rewinding: rewinding)
+        // Its bare waveform shows above the bird all the take, whatever the state.
+        let want = shown && bird.isShown
         guard want != revealed else { return updateBare() }
         revealed = want
         defer { publishBirdFrame() }
@@ -656,7 +717,8 @@ final class Indicator {
     private func updateBare() {
         // Going away it keeps the look it had, so its glass never shows as it fades.
         guard revealed else { return }
-        let want = birdOn && !rewinding && mode == .recording
+        // Over the bird it is always bare, a rewind too: no glass.
+        let want = birdOn
         guard want != bare else { return }
         setBare(want)
         fit()
@@ -670,7 +732,7 @@ final class Indicator {
         bare = on
         surface.bare = on
         wave.bare = on
-        if let bird { wave.bareInk = bird.ink }
+        if let bird { wave.bareInk = bird.ink; wave.bareWhite = bird.white }
         if !rewinding { container.grips = !on }
         panel.isMovableByWindowBackground = !on
         wave.needsDisplay = true
@@ -692,21 +754,40 @@ final class Indicator {
         // Right above the bird: bare, its bars' foot sits `BirdView.gap` above the bird's
         // box, as the clock sits below it. Above or below is decided by where the bird
         // rests, with room for its bob, so it does not flip as the bird bobs.
-        let foot = (Indicator.size.height - WaveView.bareBarHeight) / 2
+        // Mid-rewind the words are the bottom row: their letters sit the gap above the bird.
+        let row = Indicator.editHeight - Indicator.size.height
+        let foot = rewinding ? ((row - WaveView.captionFont.capHeight) / 2).rounded() : (Indicator.size.height - WaveView.bareBarHeight) / 2
         let lift = bare ? BirdView.gap - foot : 2
+        // Where the bird rests, not where it bobs or leans: the waveform holds still
+        // over it, and only the bird moves.
         let resting = bird?.restingFrame ?? birdFrame
-        let below = resting.maxY - BirdView.margin + lift + f.height + 4 > visible.maxY
-        let y = below ? birdFrame.minY - f.height : birdFrame.maxY - BirdView.margin + lift
-        // Over the bird from wingtip to beak tip.
-        let centre = birdFrame.midX + (bird?.spanOffset ?? 0)
-        let x = min(max(centre - f.width / 2, visible.minX), visible.maxX - f.width)
-        let origin = NSPoint(x: x.rounded(), y: y.rounded())
+        let origin = Indicator.overBird(resting: resting, visible: visible, size: f.size, lift: lift, spanOffset: bird?.spanOffset ?? 0)
         guard origin != f.origin else { return }
         placing = true
         panel.setFrameOrigin(origin)
         placing = false
         publishBirdFrame()
         if !keyHints.isEmpty { updateHints() }
+    }
+
+    /// Where a window `size` goes over a bird resting at `resting`: `lift` above its box,
+    /// or under the bird at the top of the screen, centred on the waveform's span.
+    static func overBird(resting: NSRect, visible: NSRect, size: NSSize, lift: CGFloat, spanOffset: CGFloat) -> NSPoint {
+        let below = resting.maxY - BirdView.margin + lift + size.height + 4 > visible.maxY
+        let y = below ? resting.minY - size.height : resting.maxY - BirdView.margin + lift
+        // Over the bird from wingtip to beak tip.
+        let centre = resting.midX + spanOffset
+        let x = min(max(centre - size.width / 2, visible.minX), visible.maxX - size.width)
+        return NSPoint(x: x.rounded(), y: y.rounded())
+    }
+
+    /// Where the bare waveform's bars are drawn over a bird resting at `resting`, as
+    /// `follow` places them: what Match the background looks at with the bird.
+    static func bareBars(birdResting resting: NSRect, visible: NSRect, spanOffset: CGFloat) -> NSRect {
+        let size = NSSize(width: bareWidth, height: Indicator.size.height)
+        let foot = (size.height - WaveView.bareBarHeight) / 2
+        let o = overBird(resting: resting, visible: visible, size: size, lift: BirdView.gap - foot, spanOffset: spanOffset)
+        return NSRect(x: o.x + PillStyle.rightInset, y: o.y + foot, width: size.width - 2 * PillStyle.rightInset, height: WaveView.bareBarHeight)
     }
 
     private func place() {
@@ -1053,6 +1134,7 @@ final class WaveView: NSView {
         target = 0
         phase = 0
         scrolled = 0
+        sinkFrom = nil
     }
 
     /// The highlight starts off the left end and sweeps in.
@@ -1095,6 +1177,8 @@ final class WaveView: NSView {
             history.removeFirst()
             history.append(current)
             scrolled &+= 1
+            // Over the bird no input is a still dotted line: nothing to redraw.
+            if mode == .micIssue && bare { return false }
         case .transcribing:
             guard !reduceMotion else { return false }
             phase += 0.045
@@ -1104,8 +1188,8 @@ final class WaveView: NSView {
             phase += PillClock.sendStep
             if phase > PillClock.sendEnd { phase = PillClock.sendStart }
         case .nothing, .silent:
-            // Flatten what was drawn.
-            guard !flat else { return false }
+            // Flatten what was drawn; over the bird the bars stay, greyed.
+            guard !flat, !bare else { return false }
             current = 0
             history = history.map { $0 < 0.01 ? 0 : $0 * 0.8 }
         case .copied:
@@ -1130,6 +1214,49 @@ final class WaveView: NSView {
     /// The tallest the bars stand in the pill, centred on its middle.
     static let bareBarHeight: CGFloat = 22
     var bareInk = NSColor.white
+    /// The bird is white (over something dark): its state colours are picked to read on that.
+    var bareWhite = true
+    /// A cancel: the bare waveform sinks flat from here as the bird drops away.
+    var sinkFrom: Date?
+    static let sinkSeconds: TimeInterval = 0.2
+
+    /// The bare waveform's colour in each mode: amber with a cancel armed, violet near
+    /// the limit, else the bird's own (a landing's mint is mixed in as it is drawn).
+    var bareColor: NSColor {
+        switch mode {
+        case .armed: PillStyle.BirdTint.amber.color(white: bareWhite)
+        case .ending: PillStyle.BirdTint.violet.color(white: bareWhite)
+        default: bareInk
+        }
+    }
+
+    /// The send's and landing's green: the pill's, or over the bird one that reads on what is under it.
+    private var mintColor: NSColor { bare ? PillStyle.BirdTint.mint.color(white: bareWhite) : look.colors.color(\.sendArmed) }
+
+    /// Over the bird, a decode is a sine passing along the bars, `f` of the way
+    /// across, rather than the pill's dim and sweep: the level's new height and the
+    /// alpha it is drawn at. A cancel's sink flattens it.
+    static func bareShape(_ level: CGFloat, f: CGFloat, mode: Indicator.Mode, decoding t: TimeInterval,
+                          sinking: TimeInterval?, still: Bool) -> (level: CGFloat, alpha: CGFloat) {
+        var l = level, a: CGFloat = 1
+        if mode == .transcribing || mode == .sendArmed {
+            if still {
+                a = 0.7
+            } else {
+                // Crests travel left to right; a quiet end still shows the wave passing.
+                let s = 0.5 + 0.5 * sin(2 * .pi * (f * 1.2 - CGFloat(t) * 1.1))
+                l = l * (0.7 + 0.4 * s) + 0.15 * s
+                a = 0.45 + 0.55 * s
+            }
+        }
+        if let sinking { l *= CGFloat(max(0, 1 - sinking / sinkSeconds)) }
+        return (min(1, max(0, l)), a)
+    }
+
+    private func bareShape(_ level: CGFloat, f: CGFloat, now: Date) -> (level: CGFloat, alpha: CGFloat) {
+        WaveView.bareShape(level, f: f, mode: mode, decoding: now.timeIntervalSince(decodeStart),
+                           sinking: sinkFrom.map { now.timeIntervalSince($0) }, still: reduceMotion)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         if let edit { return draw(edit) }
@@ -1140,7 +1267,13 @@ final class WaveView: NSView {
         if bare {
             // Inset the same both ends, so it sits centred.
             let start = PillStyle.rightInset
-            if look.wave == .bars { drawBars(from: start, mid: mid, color: bareInk, elapsed: elapsed) } else { drawStrip(from: start, mid: mid, color: bareInk, elapsed: elapsed) }
+            guard let cg = NSGraphicsContext.current?.cgContext else { return }
+            if mode == .micIssue { return drawFlatLine(from: start, mid: mid) }
+            cg.saveGState()
+            defer { cg.restoreGState() }
+            // Nothing heard: the bars grey out, in the bird's colour let down.
+            if mode == .nothing || mode == .silent { cg.setAlpha(0.4) }
+            if look.wave == .bars { drawBars(from: start, mid: mid, color: bareColor, elapsed: elapsed) } else { drawStrip(from: start, mid: mid, color: bareColor, elapsed: elapsed) }
             return
         }
         // A paste fills green into the decode's grey (`landed`).
@@ -1250,18 +1383,21 @@ final class WaveView: NSView {
         // On the half point, so the bars land on Retina pixels.
         let x0 = ((start + (right - start - (CGFloat(n) * step - PillStyle.barGap)) / 2) * 2).rounded() / 2
         let maxH = bounds.height - PillStyle.barPad * 2
-        let base: CGFloat
-        switch mode {
-        case .transcribing: base = reduceMotion ? 0.5 : PillClock.dim(elapsed)
-        case .copied: base = PillClock.dimAlpha
-        default: base = 1
-        }
-        let sweeping = mode == .transcribing && !reduceMotion
-        let ink = color.alphaComponent
+        let base = baseAlpha(elapsed)
+        let sweeping = mode == .transcribing && !reduceMotion && !bare
+        let ink = color.alphaComponent, now = frozenNow ?? Date(), mint = mintColor
+        // Over the bird a landing is all mint; on the pill it keeps a little of the bars' white.
+        let tint = bare ? 1 : PillClock.pastedTint
         for j in 0..<n {
-            let level = CGFloat(history[bars - n + j])
+            let f = CGFloat(j) / CGFloat(max(1, n - 1))
+            var level = CGFloat(history[bars - n + j])
             let taper = PillStyle.taper(j, of: n)
             var alpha = base
+            if bare {
+                let shaped = bareShape(level, f: f, now: now)
+                level = shaped.level
+                alpha *= shaped.alpha
+            }
             if sweeping {
                 // Dim the frozen waveform and sweep a highlight across it.
                 let d = abs(CGFloat(j) / CGFloat(n) - phase)
@@ -1270,14 +1406,15 @@ final class WaveView: NSView {
             var color = color
             if mode == .pasted || mode == .sent {
                 // A send's wave is green already: no second fill.
-                let g = mode == .sent ? 1 : PillClock.landed(CGFloat(j) / CGFloat(max(1, n - 1)), elapsed: elapsed)
-                color = PillStyle.mix(color, look.colors.color(\.sendArmed), PillClock.pastedTint * g)
+                let g = mode == .sent ? 1 : PillClock.landed(f, elapsed: elapsed)
+                color = PillStyle.mix(color, mint, tint * g)
                 alpha = PillClock.dimAlpha + (1 - PillClock.dimAlpha) * g
             }
-            if mode == .sendArmed {
+            if mode == .copied && bare { color = mint }
+            if mode == .sendArmed && !bare {
                 // Mint passing through the frozen wave, as the text goes out.
                 let wash = reduceMotion ? PillStyle.sendStill : PillStyle.sendWash(CGFloat(j) / CGFloat(n) - phase)
-                color = PillStyle.mix(color, look.colors.color(\.sendArmed), wash.mint)
+                color = PillStyle.mix(color, mint, wash.mint)
                 alpha = wash.alpha
             }
             alpha *= ink * (0.35 + 0.65 * taper)
@@ -1288,28 +1425,48 @@ final class WaveView: NSView {
         }
     }
 
+    /// The mode's alpha before any sweep: a decode dims and Copied is dim on the pill;
+    /// over the bird neither is (a decode there is the sine of `bareShape`).
+    private func baseAlpha(_ elapsed: TimeInterval) -> CGFloat {
+        switch mode {
+        case .transcribing where !bare: reduceMotion ? 0.5 : PillClock.dim(elapsed)
+        case .copied where !bare: PillClock.dimAlpha
+        default: 1
+        }
+    }
+
+    /// No input over the bird: the bars dropped to nothing, a flat dotted line.
+    private func drawFlatLine(from start: CGFloat, mid: CGFloat) {
+        let right = bounds.width - PillStyle.rightInset, d: CGFloat = 2, pitch = (PillStyle.barWidth + PillStyle.barGap) * 2
+        let n = max(0, Int((right - start - d) / pitch) + 1)
+        guard n > 0 else { return }
+        let x0 = ((start + (right - start - (CGFloat(n - 1) * pitch + d)) / 2) * 2).rounded() / 2
+        let dots = NSBezierPath()
+        for i in 0..<n { dots.appendOval(in: NSRect(x: x0 + CGFloat(i) * pitch, y: mid - d / 2, width: d, height: d)) }
+        bareInk.withAlphaComponent(0.55).setFill()
+        dots.fill()
+    }
+
     // MARK: Strip styles
 
     /// How bright a column is and how far toward the send colour, `f` of the
     /// way across the run with envelope `taper`: the same dimming, sweep and
     /// send wash as the bars.
     private func inker(elapsed: TimeInterval) -> (_ f: CGFloat, _ taper: CGFloat) -> (mint: CGFloat, alpha: CGFloat) {
-        let base: CGFloat
-        switch mode {
-        case .transcribing: base = reduceMotion ? 0.5 : PillClock.dim(elapsed)
-        case .copied: base = PillClock.dimAlpha
-        default: base = 1
-        }
-        let sweeping = mode == .transcribing && !reduceMotion
-        let sending = mode == .sendArmed, still = reduceMotion, phase = phase
-        let pasted = mode == .pasted || mode == .sent, sent = mode == .sent
-        return { f, taper in
+        let base = baseAlpha(elapsed), bare = bare
+        let sweeping = mode == .transcribing && !reduceMotion && !bare
+        let sending = mode == .sendArmed && !bare, still = reduceMotion, phase = phase
+        let pasted = mode == .pasted || mode == .sent, sent = mode == .sent, copied = mode == .copied && bare
+        let tint = bare ? 1 : PillClock.pastedTint, now = frozenNow ?? Date()
+        return { [self] f, taper in
             var alpha = base, mint: CGFloat = 0
+            if bare { alpha *= bareShape(0, f: f, now: now).alpha }
             if pasted {
                 let g = sent ? 1 : PillClock.landed(f, elapsed: elapsed)
-                mint = PillClock.pastedTint * g
+                mint = tint * g
                 alpha = PillClock.dimAlpha + (1 - PillClock.dimAlpha) * g
             }
+            if copied { mint = 1 }
             if sweeping { alpha = base + (1 - base) * max(0, 1 - abs(f - phase) * 6) }
             if sending {
                 let wash = still ? PillStyle.sendStill : PillStyle.sendWash(f - phase)
@@ -1453,14 +1610,17 @@ final class WaveView: NSView {
         let half = (bounds.height - PillStyle.barPad * 2) / 2
         let shift = CGFloat(scrolled) * step
         let ink = inker(elapsed: elapsed)
-        let send = look.colors.color(\.sendArmed)
-        let count = span / step, history = history, bars = bars
-        func level(_ x: CGFloat) -> CGFloat {
+        let send = mintColor
+        let count = span / step, history = history, bars = bars, bare = bare, now = frozenNow ?? Date()
+        func raw(_ x: CGFloat) -> CGFloat {
             let p = CGFloat(bars - 1) - (right - x) / step
             guard p >= 0 else { return 0 }
             let i = min(bars - 1, Int(p)), t = Float(p - CGFloat(i))
             let a = history[i], b = history[min(bars - 1, i + 1)]
             return CGFloat(a + (b - a) * t)
+        }
+        func level(_ x: CGFloat) -> CGFloat {
+            bare ? bareShape(raw(x), f: (x - start) / span, now: now).level : raw(x)
         }
         func taper(_ x: CGFloat) -> CGFloat { PillStyle.taper(at: (x - start) / span, count: count) }
         strip(cg, start: start, right: right, mid: mid, half: half, shift: shift, color: color, send: send,
@@ -1705,7 +1865,7 @@ final class WaveView: NSView {
                 let a = levels[i], b = levels[min(levels.count - 1, i + 1)]
                 return CGFloat(a + (b - a) * t)
             }
-            let color = look.colors.color(\.waveform), send = look.colors.color(\.sendArmed)
+            let color = editInk, send = look.colors.color(\.sendArmed)
             for (rect, alpha) in [(NSRect(x: 0, y: 0, width: cutX, height: h), 0.92),
                                   (NSRect(x: cutX, y: 0, width: bounds.width - cutX, height: h), 0.22)] {
                 cg.saveGState()
@@ -1736,7 +1896,7 @@ final class WaveView: NSView {
                               (NSRect(x: cutX, y: 0, width: bounds.width - cutX, height: h), 0.22)] {
             NSGraphicsContext.saveGraphicsState()
             rect.clip()
-            look.colors.color(\.waveform).withAlphaComponent(alpha).setFill()
+            editInk.withAlphaComponent(alpha).setFill()
             bars.fill()
             NSGraphicsContext.restoreGraphicsState()
         }
@@ -1754,9 +1914,8 @@ final class WaveView: NSView {
 
         if edit.line < edit.end {
             let seconds = Double(edit.end - edit.line) / Recorder.targetRate
-            let label = NSAttributedString(string: String(format: "−%.1fs", seconds), attributes: [
-                .font: PillStyle.labelFont, .foregroundColor: PillStyle.secondaryText,
-            ])
+            let label = NSAttributedString(string: String(format: "−%.1fs", seconds), attributes: textAttributes(
+                PillStyle.labelFont, bare ? bareInk.withAlphaComponent(0.7) : PillStyle.secondaryText))
             let size = label.size()
             label.draw(at: NSPoint(x: bounds.width - WaveView.editInset - size.width, y: mid - size.height / 2))
         }
@@ -1765,6 +1924,25 @@ final class WaveView: NSView {
 
     /// Words to be cut: present but plainly set aside.
     static let cutText = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.4)
+
+    /// The take's colour mid-rewind: the pill's waveform colour, or the bird's over it.
+    private var editInk: NSColor { bare ? bareInk : look.colors.color(\.waveform) }
+    private var keptText: NSColor { bare ? bareInk : PillStyle.primaryText }
+    private var setAsideText: NSColor { bare ? bareInk.withAlphaComponent(0.35) : WaveView.cutText }
+
+    /// Text over the glass as it is; with no glass behind it (over the bird), a soft
+    /// shadow as the bird's clock has, so it reads on what is under it.
+    private func textAttributes(_ font: NSFont, _ color: NSColor) -> [NSAttributedString.Key: Any] {
+        var a: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+        if bare {
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(bareWhite ? 0.45 : 0.2)
+            shadow.shadowBlurRadius = 3
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            a[.shadow] = shadow
+        }
+        return a
+    }
 
     static let captionFont = NSFont.systemFont(ofSize: 11.5)
     static let captionSpace: CGFloat = 3.5
@@ -1780,7 +1958,7 @@ final class WaveView: NSView {
         let y = ((height - font.capHeight) / 2 + font.descender).rounded()
         let left = WaveView.editInset, right = left + WaveView.editTrack(bounds.width)
         guard let words = edit.words, let caption = edit.caption else {
-            let dots = NSAttributedString(string: "…", attributes: [.font: font, .foregroundColor: WaveView.cutText])
+            let dots = NSAttributedString(string: "…", attributes: textAttributes(font, setAsideText))
             dots.draw(at: NSPoint(x: right - dots.size().width, y: y))
             return
         }
@@ -1791,13 +1969,14 @@ final class WaveView: NSView {
         NSRect(x: left, y: 0, width: right - left, height: height).clip()
         defer { NSGraphicsContext.restoreGraphicsState() }
         cg.beginTransparencyLayer(auxiliaryInfo: nil)
+        // Made once a draw, not once a word.
+        let keptStyle = textAttributes(font, keptText), asideStyle = textAttributes(font, setAsideText)
         for (i, word) in words.enumerated() {
             let x = origin + caption.starts[i]
             guard x + caption.widths[i] > left else { continue }
             guard x < right else { break }
-            NSAttributedString(string: word.text, attributes: [
-                .font: font, .foregroundColor: i < kept ? PillStyle.primaryText : WaveView.cutText,
-            ]).draw(at: NSPoint(x: x, y: y))
+            NSAttributedString(string: word.text, attributes: i < kept ? keptStyle : asideStyle)
+                .draw(at: NSPoint(x: x, y: y))
         }
         // Words running off either end fade out rather than being clipped.
         let fade: CGFloat = 28
