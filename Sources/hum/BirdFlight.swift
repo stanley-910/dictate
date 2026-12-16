@@ -68,15 +68,10 @@ enum BirdFlight {
     private static let parts: (body: Grid, far: Wing, near: Wing, beak: [(CGFloat, CGFloat, CGFloat)]) = {
         let empty = Grid(repeating: [Double](repeating: 0, count: gw), count: gh)
         var body = empty, far = empty, near = empty
-        var beak: [(CGFloat, CGFloat, CGFloat)] = []
         // The gap of faint dots from (10, 6.5) to (16, 11.5) splits the wings.
         func side(_ x: Double, _ y: Double) -> Double { (x - 10) * 5 - (y - 6.5) * 6 }
-        for (cx, cy, cr) in BirdDots.dots {
+        for (cx, cy, cr) in BirdDots.coarse {
             let x = Double(cx), y = Double(cy)
-            guard abs(x - x.rounded(.down) - 0.5) < 0.01, abs(y - y.rounded(.down) - 0.5) < 0.01 else {
-                beak.append((cx, cy, cr))
-                continue
-            }
             let d = min(1, pow(Double(cr) / 0.58, 2)), gx = Int(x), gy = Int(y)
             if y < 13.6 && x < 14.6 && side(x, y) < 0 {
                 far[gy][gx] = d
@@ -86,6 +81,8 @@ enum BirdFlight {
                 body[gy][gx] = d
             }
         }
+        // The fine head and beak ride with the body as they are.
+        let beak = BirdDots.fine
         func unit(_ x: Double, _ y: Double) -> (Double, Double) { let l = hypot(x, y); return (x / l, y / l) }
         let nAxis = unit(8.5 - 16.4, 1.5 - 10.6), nA0 = atan2(nAxis.1, nAxis.0)
         let nSpan = 186 * Double.pi / 180, nEnd = 1.35, nLen = 13.2
