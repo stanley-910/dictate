@@ -222,6 +222,8 @@ struct MenuBarIconTests {
         let beak = BirdDots.fine
         #expect(beak.count > 8)
         #expect(beak.last!.0 > 34, "the beak reaches its tip")
+        let first = beak[0], gap = BirdDots.coarse.map { hypot($0.0 - first.0, $0.1 - first.1) - $0.2 - first.2 }.min()!
+        #expect(gap < 0.1, "the beak starts against the face, not out from it")
         let gaps = zip(beak, beak.dropFirst()).map { hypot($1.0 - $0.0, $1.1 - $0.1) }
         #expect(zip(beak, beak.dropFirst()).allSatisfy { $1.2 < $0.2 }, "each dot smaller")
         #expect(zip(gaps, gaps.dropFirst()).allSatisfy { $1 < $0 }, "and closer")

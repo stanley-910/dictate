@@ -1,7 +1,7 @@
 import Foundation
 
 /// The hummingbird from the app icon in fine dots, for the menu bar: made by
-/// `glyph.py` from the same picture (35 dots across, cropped tight, beak laid
+/// `docs/assets/icon/menubar.py` from the same picture (35 dots across, cropped tight, beak laid
 /// straight), with the beak in dots running coarse to fine. Units are dots;
 /// y runs down.
 enum BirdDots {
@@ -58,9 +58,9 @@ enum BirdDots {
     /// the first dot the size and spacing of the face's, each next one a little
     /// smaller and closer, so it runs coarse to fine to the tip.
     static let fine: [(CGFloat, CGFloat, CGFloat)] = [
-        (27.85, 8.87, 0.376), (28.63, 9.04, 0.332), (29.32, 9.19, 0.297), (29.94, 9.32, 0.269), (30.50, 9.44, 0.246), (31.01, 9.55, 0.227),
-        (31.48, 9.65, 0.210), (31.92, 9.74, 0.196), (32.33, 9.83, 0.183), (32.71, 9.91, 0.173), (33.07, 9.98, 0.163), (33.41, 10.06, 0.154),
-        (33.73, 10.13, 0.147), (34.03, 10.19, 0.140), (34.32, 10.25, 0.133),
+        (27.25, 8.74, 0.376), (28.03, 8.91, 0.335), (28.73, 9.06, 0.303), (29.36, 9.19, 0.276), (29.93, 9.31, 0.254), (30.46, 9.43, 0.235),
+        (30.95, 9.53, 0.218), (31.40, 9.63, 0.204), (31.83, 9.72, 0.192), (32.23, 9.81, 0.181), (32.60, 9.89, 0.171), (32.96, 9.96, 0.163),
+        (33.30, 10.03, 0.155), (33.62, 10.10, 0.148), (33.93, 10.17, 0.141), (34.22, 10.23, 0.135),
     ]
     /// Every dot of the icon.
     static let dots = coarse + fine
