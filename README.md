@@ -339,8 +339,7 @@ recordings and history, the signing certificate and the downloaded source.
   you record. It pops up where the pill would sit and hovers in a small zone
   there, bobbing and leaning into its flight, its heart beating coral with
   the take's time under it, facing the side of the screen with more room.
-  Its dots are printed on a pale paper backing, so it reads on light and
-  dark windows alike. Bring the pointer into or near its zone and it swoops
+  It is drawn in white dots with a soft shadow. Bring the pointer into or near its zone and it swoops
   round to touch it with its beak, following it a couple of seconds, then
   goes back to hovering and leaves the pointer be for a few seconds. With the pointer on it, it holds still
   and the pill shows above it, and scrolling on the bird is scrolling the

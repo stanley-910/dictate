@@ -324,12 +324,9 @@ final class BirdView: NSView {
         return key * 16 + step
     }
 
-    /// Dark dots printed on a pale paper backing in the bird's shape, so it reads on a
-    /// light window and a dark one alike: Hum cannot see what is under it.
-    private let ink = NSColor(calibratedRed: 0.114, green: 0.114, blue: 0.122, alpha: 1)
-    private let paper = NSColor(calibratedRed: 0.98, green: 0.976, blue: 0.96, alpha: 0.92)
-    /// How far the paper reaches past the dots, in dots.
-    private static let paperReach: CGFloat = 1.5
+    /// White dots, with a soft shadow under them.
+    private let ink = NSColor(white: 0.97, alpha: 1)
+    private let shade = NSColor.black.withAlphaComponent(0.45)
 
     override func viewDidChangeEffectiveAppearance() { forget() }
     override func viewDidChangeBackingProperties() { forget() }
@@ -373,18 +370,7 @@ final class BirdView: NSView {
             ctx.translateBy(x: 0, y: size.height)
             ctx.scaleBy(x: 1, y: -1)
             toView(ctx)
-            // The paper, with a soft shadow under it: the dots' shape grown so the gaps between them fill.
-            ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 6, color: NSColor.black.withAlphaComponent(0.3).cgColor)
-            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-            paper.setFill()
-            paper.setStroke()
-            let backing = path.copy() as! NSBezierPath
-            backing.lineWidth = BirdView.paperReach
-            backing.lineJoinStyle = .round
-            backing.fill()
-            backing.stroke()
-            ctx.endTransparencyLayer()
-            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            ctx.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 4, color: shade.cgColor)
             ink.setFill()
             path.fill()
         }
@@ -456,19 +442,19 @@ final class BirdView: NSView {
         ctx.restoreGState()
 
         if clockText?.0 != clock {
+            let shadow = NSShadow()
+            shadow.shadowColor = shade
+            shadow.shadowBlurRadius = 3
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
             let text = NSAttributedString(string: clock, attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium),
-                .foregroundColor: ink.withAlphaComponent(0.8),
+                .foregroundColor: ink.withAlphaComponent(0.9),
+                .shadow: shadow,
             ])
             clockText = (clock, text, text.size())
         }
         if let (_, text, size) = clockText {
-            // On a little paper tab of its own, so it reads anywhere too.
-            let at = NSPoint(x: (bounds.width - size.width) / 2, y: BirdView.margin + RecordingBird.box.height + 1)
-            paper.setFill()
-            NSBezierPath(roundedRect: NSRect(x: at.x - 5, y: at.y - 0.5, width: size.width + 10, height: size.height + 1),
-                         xRadius: (size.height + 1) / 2, yRadius: (size.height + 1) / 2).fill()
-            text.draw(at: at)
+            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: BirdView.margin + RecordingBird.box.height + 1))
         }
     }
 
