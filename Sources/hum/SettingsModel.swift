@@ -178,6 +178,20 @@ final class SettingsModel: ObservableObject {
         SettingsModel.modifierNames.first { config.modifiers[$0] == delivery }
     }
 
+    /// A cancel key being added: its empty field shows, waiting for keys.
+    @Published var addingCancelKey = false
+
+    /// Replaces the cancel key at `index` (nil: adds one); a nil spec removes it.
+    func setCancelKey(_ spec: String?, at index: Int?) {
+        var keys = config.cancelKeys
+        if let index, keys.indices.contains(index) {
+            if let spec { keys[index] = spec } else { keys.remove(at: index) }
+        } else if let spec, !keys.contains(spec) {
+            keys.append(spec)
+        }
+        set("cancelKeys", strings: keys)
+    }
+
     /// Whether the modifier that gives `delivery` is also part of Record's
     /// or Push to talk's key, so its hold only counts once the stop is past
     /// (`ownModifierGraceSeconds`). Nil when it isn't, or there is none.

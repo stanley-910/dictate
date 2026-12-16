@@ -153,6 +153,27 @@ struct SettingsModelTests {
         #expect(model.overlapping(.send) == nil)
     }
 
+    /// Cancel keys: Escape by default, added, changed and removed from Settings,
+    /// and the first one is the cancel hint by the pill.
+    @Test func cancelKeysEdit() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("hum-cancel-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = SettingsModel(file: file)
+        #expect(model.config.cancelKeys == ["escape"])
+        model.setCancelKey("control+shift+v", at: nil)
+        model.setCancelKey("control+shift+v", at: nil)
+        #expect(model.config.cancelKeys == ["escape", "control+shift+v"])
+        model.setCancelKey(nil, at: 0)
+        #expect(model.config.cancelKeys == ["control+shift+v"])
+        #expect(KeyHints.hints(model.config).last?.spec == "control+shift+v")
+        model.setCancelKey("f13", at: 0)
+        #expect(model.config.cancelKeys == ["f13"])
+        model.setCancelKey(nil, at: 0)
+        #expect(KeyHints.hints(model.config).count == 1)
+        let decoded = try JSONDecoder().decode(Config.self, from: Data(#"{"cancelKeys": ["option+x"]}"#.utf8))
+        #expect(decoded.cancelKeys == ["option+x"])
+    }
+
     /// The app file's icon follows App icon, and for System the look Settings would have.
     @Test func appIconFollowsTheTheme() {
         #expect(!SettingsWindow.wantsNight(icon: .paper, appearance: .dark, systemDark: true))

@@ -562,21 +562,49 @@ struct ShortcutsPage: View {
                 held("Copy only", "Hold as you stop: copy, no paste.", .copy)
                 holdTime(for: .copy)
                 LabeledContent {
-                    KeycapMenu(items: [("⌃ Control twice", { model.set("doubleTapControlCancels", true) }),
-                                       ("Off", { model.set("doubleTapControlCancels", false) })]) {
-                        if c.doubleTapControlCancels { Keycaps(keys: ["⌃"], how: "twice", dim: controlIsStart) }
-                        else { Text("Off").foregroundStyle(.secondary) }
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(Array(c.cancelKeys.enumerated()), id: \.offset) { i, spec in
+                            ShortcutField(spec: spec, forCancel: true, onChange: { model.setCancelKey($0, at: i) },
+                                          onRecording: model.actions.suspendHotkeys)
+                                .titleAligned().help("Click to change; Delete removes it")
+                        }
+                        if model.addingCancelKey {
+                            ShortcutField(spec: nil, placeholder: "", forCancel: true, autoStart: true,
+                                          onChange: { model.setCancelKey($0, at: nil) },
+                                          onRecording: { on in
+                                              model.actions.suspendHotkeys(on)
+                                              if !on { model.addingCancelKey = false }
+                                          })
+                                .titleAligned()
+                        }
+                        if c.doubleTapControlCancels {
+                            KeycapMenu(items: [("Remove", { model.set("doubleTapControlCancels", false) })]) {
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Keycaps(keys: ["⌃"], how: "twice", dim: controlIsStart)
+                                    Text("no confirm").font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            .disabled(controlIsStart)
+                        }
+                        KeycapMenu(items: [("Shortcut…", { model.addingCancelKey = true })]
+                                   + (c.doubleTapControlCancels ? [] : [("⌃ Control twice", { model.set("doubleTapControlCancels", true) })])) {
+                            Image(systemName: "plus").frame(width: 20, height: 20).foregroundStyle(.secondary)
+                        }
+                        .help("Add a cancel key")
                     }
-                    .disabled(controlIsStart)
                 } label: {
-                    Described("Cancel", controlIsStart ? "Off while Start Hum is Control on its own." : "Throws the recording away.")
+                    Described("Cancel", controlIsStart ? "Throws the take away. ⌃ twice is off while Record is ⌃ alone."
+                              : "Throws the take away.")
                 }
                 LabeledContent {
-                    Keycaps(keys: ["esc"], how: c.cancelConfirmAfterSeconds > 0 ? "twice" : nil)
+                    Stepper(value: Binding(get: { c.cancelConfirmAfterSeconds },
+                                           set: { model.set("cancelConfirmAfterSeconds", $0.rounded()) }),
+                            in: 0...60, step: 1) {
+                        Text(c.cancelConfirmAfterSeconds > 0 ? String(format: "%g s", c.cancelConfirmAfterSeconds) : "Never")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                    }
                 } label: {
-                    Described("Escape also cancels", c.cancelConfirmAfterSeconds > 0
-                              ? "Once in the first \(String(format: "%g", c.cancelConfirmAfterSeconds)) s; after that twice, so a stray Escape never costs you a long recording."
-                              : "One press throws the recording away.")
+                    Described("Confirm after", "Past this, press a cancel key twice.")
                 }
                 LabeledContent {
                     HStack(spacing: 4) {

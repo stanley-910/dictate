@@ -415,7 +415,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         settingsWindow.configChanged()
         if config.menuBarIcon != old.menuBarIcon { setIcon(iconState) }
         if config.hotkey != old.hotkey || config.holdHotkey != old.holdHotkey || config.mode != old.mode
-            || config.pasteLastHotkey != old.pasteLastHotkey {
+            || config.pasteLastHotkey != old.pasteLastHotkey || config.cancelKeys != old.cancelKeys {
             listener?.stop()
             listener = nil
             startListening()
@@ -445,6 +445,14 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             } else {
                 log("bad pasteLastHotkey: \(spec) (needs a key, not a lone modifier, and not the dictation hotkey)")
             }
+        }
+        l.cancelKeys = config.cancelKeys.compactMap { spec in
+            guard let key = Hotkey.parse(spec), key.keyCode != nil,
+                  !hotkeys.contains(where: { $0.keyCode == key.keyCode && $0.modifiers == key.modifiers }) else {
+                log("bad cancel key: \(spec) (needs a key, not a lone modifier, and not the dictation hotkey)")
+                return nil
+            }
+            return key
         }
         l.onPasteKey = { [weak self] flags in
             DispatchQueue.main.async {

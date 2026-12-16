@@ -91,9 +91,13 @@ final class HotkeyListener {
 
     private let hotkeys: [Hotkey]
     private let handler: (Event) -> Void
-    /// Asked on every Escape press; when true the key is consumed and reported
-    /// as `.escape` instead of reaching the frontmost app.
+    /// Asked on every press of a cancel key; when true the key is consumed and
+    /// reported as `.escape` instead of reaching the frontmost app.
     var capturesEscape: () -> Bool = { false }
+    /// The keys that cancel (`cancelKeys`), each with a key code; Escape by default.
+    var cancelKeys: [Hotkey] = Hotkey.parse("escape").map { [$0] } ?? []
+    /// Cancel keys swallowed on the way down, so their release is swallowed too.
+    private var cancelDown: Set<CGKeyCode> = []
     /// Extra modifier flags to ignore when matching a hotkey, asked per event.
     /// Lets a delivery modifier be held while the stop key is pressed.
     var toleratedModifiers: () -> CGEventFlags = { [] }
@@ -260,15 +264,15 @@ final class HotkeyListener {
             }
         }
 
-        if code == CGKeyCode(kVK_Escape), type == .keyDown || type == .keyUp {
+        if type == .keyUp, cancelDown.remove(code) != nil { return nil }
+        if type == .keyDown, cancelKeys.contains(where: { $0.keyCode == code && $0.modifiersMatch(event.flags) }) {
             guard capturesEscape() else {
                 inputCount += 1
                 return Unmanaged.passUnretained(event)
             }
-            if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
-                handler(.escape)
-            }
-            return nil  // swallow both down and up so the app underneath never sees it
+            if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { handler(.escape) }
+            cancelDown.insert(code)
+            return nil  // swallow down and up so the app underneath never sees it
         }
 
         for (i, hotkey) in hotkeys.enumerated() {

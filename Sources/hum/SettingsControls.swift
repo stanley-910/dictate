@@ -220,6 +220,10 @@ struct ShortcutField: NSViewRepresentable {
     var spec: String?
     var placeholder = "Set shortcut"
     var dim = false
+    /// A cancel key: Escape on its own records, a lone modifier doesn't.
+    var forCancel = false
+    /// Waits for keys as soon as it shows.
+    var autoStart = false
     var onChange: (String?) -> Void = { _ in }
     var onRecording: (Bool) -> Void = { _ in }
 
@@ -227,6 +231,8 @@ struct ShortcutField: NSViewRepresentable {
         let v = ShortcutRecorder()
         v.onChange = onChange
         v.onRecording = onRecording
+        v.forCancel = forCancel
+        if autoStart { DispatchQueue.main.async { v.beginRecording() } }
         return v
     }
 
@@ -234,6 +240,7 @@ struct ShortcutField: NSViewRepresentable {
         v.onChange = onChange
         v.onRecording = onRecording
         v.placeholder = placeholder
+        v.forCancel = forCancel
         v.dim = dim
         v.spec = spec
     }
@@ -243,7 +250,7 @@ extension ShortcutField {
     /// Lines the field up with its row's title, as a text field would; an
     /// AppKit view otherwise sits on its bottom edge, a line below.
     func titleAligned() -> some View {
-        alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+        frame(height: 24).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
     }
 }
 
@@ -259,6 +266,13 @@ final class ShortcutRecorder: NSView {
     private var loneCandidate: UInt16?
 
     override var acceptsFirstResponder: Bool { true }
+    var forCancel = false
+
+    func beginRecording() {
+        guard !dim, window != nil else { return }
+        recording = true
+        window?.makeFirstResponder(self)
+    }
     /// Drawn dimmed: a row that only shows another row's key.
     var dim = false { didSet { needsDisplay = true } }
 
@@ -364,7 +378,7 @@ final class ShortcutRecorder: NSView {
         loneCandidate = nil
         let code = Int(event.keyCode)
         let flags = event.modifierFlags.intersection([.control, .option, .command, .shift])
-        if flags.isEmpty && code == kVK_Escape { recording = false; return }
+        if flags.isEmpty && code == kVK_Escape { return forCancel ? finish("escape") : (recording = false) }
         if flags.isEmpty && (code == kVK_Delete || code == kVK_ForwardDelete) {
             recording = false
             onChange(nil)
@@ -387,7 +401,7 @@ final class ShortcutRecorder: NSView {
         guard recording else { return super.flagsChanged(with: event) }
         let code = event.keyCode
         let names = Hotkey.modifierKeyCodes
-        guard let name = names.first(where: { $0.value == code })?.key else { return }
+        guard !forCancel, let name = names.first(where: { $0.value == code })?.key else { return }
         let down = event.modifierFlags.intersection([.control, .option, .command, .shift, .function]).isEmpty == false
         if down {
             loneCandidate = loneCandidate == nil ? code : UInt16.max

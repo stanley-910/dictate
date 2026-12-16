@@ -158,7 +158,10 @@ struct Config: Codable {
     /// Quiet stretches longer than this (seconds) are shortened to it before
     /// decoding; the model spends as long on silence as on speech. 0 = keep all.
     var maxPauseSeconds: Double = 0.6
-    /// Recordings at least this long need Escape twice to cancel. 0 = always once.
+    /// Keys that throw a recording away (any key or combo, not a lone modifier).
+    var cancelKeys: [String] = ["escape"]
+    /// Recordings at least this long need a cancel key twice. 0 = always once.
+    /// Control twice (`doubleTapControlCancels`) never asks.
     var cancelConfirmAfterSeconds: Double = 10
     /// Correct spellings of names and jargon. Matched fuzzily against the
     /// transcript after recognition; "neo vim" -> "Neovim" needs no rule.
@@ -389,6 +392,7 @@ struct Config: Codable {
         eagerCutSeconds = try c.decodeIfPresent(Double.self, forKey: .eagerCutSeconds) ?? d.eagerCutSeconds
         maxPauseSeconds = try c.decodeIfPresent(Double.self, forKey: .maxPauseSeconds) ?? d.maxPauseSeconds
         cancelConfirmAfterSeconds = try c.decodeIfPresent(Double.self, forKey: .cancelConfirmAfterSeconds) ?? d.cancelConfirmAfterSeconds
+        cancelKeys = try c.decodeIfPresent([String].self, forKey: .cancelKeys) ?? d.cancelKeys
         dictionary = try c.decodeIfPresent([String].self, forKey: .dictionary) ?? d.dictionary
         dictionaryThreshold = try c.decodeIfPresent(Double.self, forKey: .dictionaryThreshold) ?? d.dictionaryThreshold
         replacements = try c.decodeIfPresent([Replacement].self, forKey: .replacements) ?? d.replacements

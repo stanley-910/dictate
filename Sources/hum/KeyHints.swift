@@ -18,12 +18,12 @@ final class KeyHints {
     /// are the ones people know, where another family draws its own or none.
     static var keyFont: NSFont { .systemFont(ofSize: PillStyle.typeface.size * 10.5 / 11.5, weight: .semibold) }
 
-    /// The key that stops and transcribes, and Escape. Held to record: letting go stops.
+    /// The key that stops and transcribes, and the first cancel key. Held to record: letting go stops.
     /// `pushToTalk`: the take began on `holdHotkey`, so letting go of that is what stops it.
     static func hints(_ config: Config, pushToTalk: Bool = false) -> [Hint] {
         let stop = pushToTalk ? config.holdHotkey.map { Hint(key: keys($0), action: "let go", spec: $0) } : nil
-        return [stop ?? Hint(key: keys(config.hotkey), action: config.mode == .hold ? "let go" : "transcribe", spec: config.hotkey),
-                Hint(key: "⎋", action: "cancel", spec: "escape")]
+        return [stop ?? Hint(key: keys(config.hotkey), action: config.mode == .hold ? "let go" : "transcribe", spec: config.hotkey)]
+            + config.cancelKeys.prefix(1).map { Hint(key: keys($0), action: "cancel", spec: $0) }
     }
 
     /// "control+space" as "⌃␣", as macOS writes shortcuts.
