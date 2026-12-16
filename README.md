@@ -48,6 +48,13 @@ pixels under the bird, about once a second, and never saves a picture or
 sends anything. Skip it and the bird follows light and dark mode; Settings ›
 Appearance › Match the background turns it off.
 
+A new install then opens a short tour: Gaz, the recording bird, talks in
+a speech bubble beside a small Try Hum window and has you dictate into it,
+cancel one take and learn the rewind, with Next and Skip the rest as you go.
+Menu bar › Welcome Tour, or `hum tour`, shows it again. During the tour
+the recording bird is shown whatever Settings › General › While recording
+says, standing where Gaz was.
+
 A new install starts with no recordings or transcript history kept (turn
 them on in Settings › Recordings), fillers removed, and a few examples to learn
 from: "Kubernetes" in the dictionary, and two replacements, a plain one

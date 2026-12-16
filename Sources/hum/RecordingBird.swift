@@ -59,6 +59,8 @@ final class RecordingBird {
     var matchesBackground = false
     /// The time shows under it all take, not only while pointed at.
     var clockAlways = false
+    /// Off for the welcome tour's Gaz, who is not timing anything.
+    var showsClock = true
     private var lastLook = Date.distantPast
     private var shown = false
     private var hoverOffAt: Date?
@@ -145,9 +147,13 @@ final class RecordingBird {
         if let screens { NotificationCenter.default.removeObserver(screens) }
     }
 
-    /// Pops up on `screen` (the one with the pointer): where it was dragged to, as a
-    /// share of the screen, else about `anchor`, where the pill would sit there.
-    func show(anchor: NSRect, on screen: NSScreen?) {
+    /// The way it faces: 1 right, -1 left.
+    var facing: CGFloat { hover?.face ?? 1 }
+
+    /// Pops up on `screen` (the one with the pointer): at `home` if given (the
+    /// welcome tour's spot), else where it was dragged to, as a share of the
+    /// screen, else about `anchor`, where the pill would sit there.
+    func show(anchor: NSRect, on screen: NSScreen?, home given: CGPoint? = nil) {
         leaving = nil
         panel.ignoresMouseEvents = false
         view.resetClock()
@@ -156,7 +162,9 @@ final class RecordingBird {
         lookCount += 1
         room = screen?.visibleFrame ?? CGRect(origin: .zero, size: CGSize(width: 1440, height: 900))
         let home: CGPoint
-        if let f = RecordingBird.savedSpot {
+        if let given {
+            home = given
+        } else if let f = RecordingBird.savedSpot {
             home = CGPoint(x: room.minX + f.x * room.width, y: room.minY + f.y * room.height)
         } else {
             home = CGPoint(x: anchor.midX, y: anchor.minY + RecordingBird.footprint.height / 2)
@@ -334,7 +342,7 @@ final class RecordingBird {
         driver.step(dt, level: state == .recording ? voice : 0, mode: still ? .idle : .flying)
         // The time shows while you point at it (or all take, `clockAlways`), only while it records; a
         // state with something to say says it there without pointing.
-        view.showClock = (hovered || clockAlways) && state == .recording
+        view.showClock = (hovered || clockAlways) && state == .recording && showsClock
         let said = look?(view.white)
         view.note = said?.note
         view.heartColour = said?.heart ?? PillStyle.coral

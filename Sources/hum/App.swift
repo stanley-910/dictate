@@ -186,6 +186,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             // Global display coordinates have their origin at the top left of the main screen.
             let top = NSScreen.screens.first?.frame.maxY ?? 0
             self?.listener?.clickExempt = frames.map { CGRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) }
+            self?.tour?.realBirdMoved(frames.first)
         }
         dictation.recorder.onInputIssue = { [weak self] reason in self?.inputIssue(reason) }
     }
@@ -215,8 +216,14 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         Notification.Name("cc.stanleywang.hum.showSettings" + (page.map { "." + $0 } ?? ""))
     }
 
+    /// `hum tour`: the running app starts the welcome tour.
+    static let startTourNote = Notification.Name("cc.stanleywang.hum.welcomeTour")
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         settingsWindow.watchIcon()
+        DistributedNotificationCenter.default().addObserver(forName: Self.startTourNote, object: nil, queue: .main) { [weak self] _ in
+            self?.startTour()
+        }
         // Reduce Motion turned on or off mid-take: the menu bar icon starts or stops moving.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in
@@ -472,6 +479,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         listener = l
         setIdleIcon()
         askScreenRecordingOnce()
+        startTourIfDue()
         let hold = config.holdHotkey.map { ", hold \($0)" } ?? ""
         log("ready: \(config.hotkey) (\(config.mode.rawValue))\(hold), model \(config.modelURL.lastPathComponent)")
     }
@@ -614,6 +622,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             indicator.recorded = { [recorder = dictation.recorder] in recorder.recorded(from: 0) }
         }
         playSound(config.soundPack.start)
+        tour?.recordingStarted()
         dictation.muteSpeakersIfConfigured()
         stopTimers()
         maxTimer = Self.commonTimer(config.maximumSeconds) { [weak self] in
@@ -703,6 +712,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         recording = false
         // Only when nothing else is left: an earlier take still decoding keeps the bird.
         if state == .idle { indicator.cancelled() }
+        tour?.cancelled()
         showState()
         playSound(config.soundPack.cancel)
         log("cancelled")
@@ -977,8 +987,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 playSound(config.soundPack.nothing)
                 lastOutcome = recording ? nil : decoded.silent ? .silent : .nothing
                 log(timing.line("no speech", pasted: Date(), returned: nil, released: nil))
+                tour?.nothingHeard()
                 return
             }
+            tour?.delivered()
             // While the next recording runs, the modifiers held are its own
             // (a hold key, a delivery pick for it): only the stop's count.
             let held = HeldModifiers.forDelivery(stop: stopFlags, now: currentFlags, own: ownFlags, nextRecording: recording)
@@ -1176,6 +1188,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         _ = add("Recordings…", .recordings, #selector(showRecordingsWindow), key: "r")
         _ = add("Dictionary…", .dictionary, #selector(showDictionary), key: "d")
         _ = add("Cheat Sheet…", .cheatSheet, #selector(showCheatSheet))
+        _ = add("Welcome Tour…", .welcome, #selector(startTour))
         _ = add("Copy Last Transcript", .copy, #selector(copyLastTranscript))
         menu.addItem(NSMenuItem.separator())
         _ = add("Settings…", .settings, #selector(showSettings), key: ",")
@@ -1586,6 +1599,29 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     @objc private func toggleFillers() {
         let settings = settingsWindow.model
         settings.set("transcriptStyle", settings.config.transcriptStyle == .clean ? "verbatim" : "clean")
+    }
+
+    /// Gaz's tour: once on a new install, and from the menu.
+    private var tour: WelcomeTour?
+
+    @objc private func startTour() {
+        guard tour == nil, !recording else { return }
+        let t = WelcomeTour(key: ShortcutRecorder.display(config.hotkey))
+        t.onEnd = { [weak self] in
+            self?.indicator.tourHome = nil
+            self?.tour = nil
+        }
+        tour = t
+        t.start()
+        indicator.tourHome = t.home
+    }
+
+    /// A new install's first ready: the tour, once, after the permission asks.
+    private func startTourIfDue() {
+        let due = Config.welcomeTourDue
+        guard FileManager.default.fileExists(atPath: due.path) else { return }
+        try? FileManager.default.removeItem(at: due)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.startTour() }
     }
 
     @objc private func showCheatSheet() {

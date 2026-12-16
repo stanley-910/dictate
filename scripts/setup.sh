@@ -458,7 +458,11 @@ if new_log | grep -q "microphone access denied"; then
 fi
 
 step "Try it"
-if [ "$INTERACTIVE" = 1 ] && new_log | grep -q " ready: "; then
+if [ "$INTERACTIVE" = 1 ] && wait_log "welcome tour started" 5; then
+  # A new install: Gaz, the bird, runs the first try in a small window of his own.
+  note "A short tour has opened: ${B}Gaz${N}, the bird, walks you through a first dictation."
+  note "Run ${B}hum tour${N} to see it again."
+elif [ "$INTERACTIVE" = 1 ] && new_log | grep -q " ready: "; then
   note "Press ${B}$hk${N}, say a sentence, then press ${B}$hk${N} again."
   note "The menu bar dot turns red while it listens. The text is typed here, at the prompt below."
   dim "(press Enter to skip)"

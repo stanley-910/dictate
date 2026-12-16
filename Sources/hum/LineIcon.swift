@@ -5,7 +5,7 @@ import CoreAudio
 /// images so they follow the menu's light, dark and highlighted text.
 enum LineIcon: String, CaseIterable {
     case update, microphone, style, fillers, mute, recordings, dictionary, cheatSheet, copy, settings, shortcuts, quit
-    case appearance, accessibility
+    case appearance, accessibility, welcome
     case laptop, headphones, phone, externalMic
 
     enum Part {
@@ -34,6 +34,8 @@ enum LineIcon: String, CaseIterable {
         case .appearance: [.circle(8, 8, 6), .path("M8 2a6 6 0 0 1 0 12z"), .path("M8 4.6h3.6M8 8h5.4M8 11.4h3.6")]
         // The figure in a circle macOS uses for Accessibility.
         case .accessibility: [.circle(8, 8, 6.2), .circle(8, 4.9, 0.9, filled: true), .path("M4.9 6.7l3.1.7 3.1-.7M8 7.4v2.4l-1.7 2.9M8 9.8l1.7 2.9")]
+        // A speech bubble, its corner down at the left.
+        case .welcome: [.path("M3.5 2.5h9a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5H6.5L3 13.5V11a1.5 1.5 0 0 1-1-1.4V4a1.5 1.5 0 0 1 1.5-1.5z"), .path("M5 6.2h6M5 8.4h4")]
         case .laptop: [.rect(3, 3.5, 10, 7, r: 1), .path("M1.5 12.5h13")]
         case .headphones: [.path("M2.8 10V8a5.2 5.2 0 0 1 10.4 0v2"), .rect(2, 9.5, 2.8, 4.2, r: 1), .rect(11.2, 9.5, 2.8, 4.2, r: 1)]
         case .phone: [.rect(4.5, 1.8, 7, 12.4, r: 1.6), .path("M7 3.6h2")]

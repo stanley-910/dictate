@@ -434,9 +434,14 @@ struct Config: Codable {
         if let askMarker {
             try? FileManager.default.createDirectory(at: askMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: askMarker.path, contents: nil)
+            // And shown the welcome tour once.
+            FileManager.default.createFile(atPath: askMarker.deletingLastPathComponent().appendingPathComponent("welcome-tour").path, contents: nil)
         }
         return true
     }
+
+    /// Left by `writeStarterIfNew`: the app runs the welcome tour once, then removes it.
+    static var welcomeTourDue: URL { Setup.logURL.deletingLastPathComponent().appendingPathComponent("welcome-tour") }
 
     /// Left by `writeStarterIfNew`: the app asks for Screen Recording once, for
     /// Match the background, then removes it. Existing setups are never asked unprompted.
