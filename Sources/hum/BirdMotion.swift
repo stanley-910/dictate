@@ -91,9 +91,9 @@ enum BirdMotion {
     // MARK: flight
 
     /// Where the bird flies, in screen points (y up), its centre `pos`. It wanders
-    /// its zone; when the pointer comes near it flies over and holds its beak by it
-    /// for a moment, then goes back to wandering and keeps clear of the pointer for a
-    /// while. When the pointer comes onto it (not when it drifts under a pointer that
+    /// its zone; when the pointer comes into or near the zone it swoops round to it and
+    /// holds its beak by it for a couple of seconds, following as it moves, then goes
+    /// back to wandering and keeps clear of the pointer for a few seconds. When the pointer comes onto it (not when it drifts under a pointer that
     /// is sitting still) it holds still, so it can be tapped or scrolled.
     struct Hover {
         var pos: CGPoint
@@ -109,12 +109,18 @@ enum BirdMotion {
         private(set) var holding = false
         private var lastPointer: CGPoint?
 
-        /// The pointer counts as near within this of the bird's centre.
-        static let notice: CGFloat = 110
+        /// The pointer counts as near anywhere in the zone, or this far out from it.
+        static let notice: CGFloat = 90
         /// A visit lasts this long once the beak is there, and no longer than `visitMost` all told.
-        static let fill = 1.4, visitMost = 3.0
+        static let fill = 2.5, visitMost = 5.0
         /// After a visit the pointer is left alone this long.
-        static let calm = 7.0
+        static let calm = 3.0
+        /// Which way it swoops in to the pointer: it comes round on a curve, not straight.
+        private var swoop: CGFloat = 1
+
+        /// Its tilt in degrees, nose down positive: it leans into its flight and lifts
+        /// its nose to climb.
+        var tilt: CGFloat { min(14, max(-14, vel.dx * face * 0.06 - vel.dy * 0.03)) }
 
         /// `pointer`: where it is as the bird appears; a pointer that is already there
         /// and stays still does not hold it.
@@ -146,13 +152,19 @@ enum BirdMotion {
 
             var target = CGPoint(x: zone.midX + 0.3 * inner.width * CGFloat(sin(t * 2 * .pi / 9.5)),
                                  y: zone.midY + 0.35 * inner.height * CGFloat(sin(t * 2 * .pi / 6.1)))
-            var pull = 3.2
-            // Face the side of the screen with more room, so it never faces the wall.
-            if pos.x > room.midX + 40 { face = -1 } else if pos.x < room.midX - 40 { face = 1 }
+            var pull = 3.2, damping = 0.8
+            // Wandering, it faces the side of the screen with more room, so it never faces
+            // the wall; held under the pointer it keeps the way it faces.
+            if !holding && visitStart == nil {
+                if pos.x > room.midX + 40 { face = -1 } else if pos.x < room.midX - 40 { face = 1 }
+            }
 
             if let p = pointer, !holding {
-                let near = hypot(p.x - pos.x, p.y - pos.y) < Hover.notice
-                if visitStart == nil, near, t >= calmUntil { visitStart = t; arrivedAt = nil }
+                let near = zone.insetBy(dx: -Hover.notice, dy: -Hover.notice).contains(p)
+                if visitStart == nil, near, t >= calmUntil {
+                    visitStart = t; arrivedAt = nil
+                    swoop = p.y >= pos.y ? 1 : -1
+                }
                 if let start = visitStart {
                     let done = (arrivedAt.map { t - $0 > Hover.fill } ?? false) || t - start > Hover.visitMost || !near
                     if done {
@@ -160,13 +172,20 @@ enum BirdMotion {
                     } else {
                         if p.x > pos.x + 12 { face = 1 } else if p.x < pos.x - 12 { face = -1 }
                         target = CGPoint(x: p.x - beak.dx * face - 3 * face, y: p.y - beak.dy)
-                        pull = 7
-                        if arrivedAt == nil, hypot(target.x - pos.x, target.y - pos.y) < 6 { arrivedAt = t }
+                        pull = 6
+                        let dx = target.x - pos.x, dy = target.y - pos.y, d = hypot(dx, dy)
+                        if arrivedAt == nil, d < 6 { arrivedAt = t }
+                        if d > 1 {
+                            // Swoops round to it: aims off to one side, less as it closes in.
+                            let off = min(d, 140) * 0.45 * swoop
+                            target.x += -dy / d * off
+                            target.y += dx / d * off
+                        }
                     }
                 }
                 // Had its fill: wanders on, but not under the pointer.
-                if visitStart == nil, t < calmUntil, hypot(target.x - p.x, target.y - p.y) < Hover.notice {
-                    target.x = p.x + (target.x >= p.x ? 1 : -1) * Hover.notice
+                if visitStart == nil, t < calmUntil, hypot(target.x - p.x, target.y - p.y) < 110 {
+                    target.x = p.x + (target.x >= p.x ? 1 : -1) * 110
                     if clamp(target).x == clamp(p).x { target.x = p.x - (target.x - p.x) }
                 }
             } else if visitStart != nil {
@@ -175,11 +194,13 @@ enum BirdMotion {
             if holding {
                 target = pos
                 pull = 12
+                damping = 1
             }
             target = clamp(target)
             let k = pull, h = CGFloat(min(dt, 0.1))
-            vel.dx += CGFloat(k * k) * (target.x - pos.x) * h - CGFloat(2 * k) * vel.dx * h
-            vel.dy += CGFloat(k * k) * (target.y - pos.y) * h - CGFloat(2 * k) * vel.dy * h
+            // A little under-damped: it overshoots and comes round, as a bird does.
+            vel.dx += CGFloat(k * k) * (target.x - pos.x) * h - CGFloat(2 * k * damping) * vel.dx * h
+            vel.dy += CGFloat(k * k) * (target.y - pos.y) * h - CGFloat(2 * k * damping) * vel.dy * h
             pos.x += vel.dx * h
             pos.y += vel.dy * h
             pos = clamp(pos)

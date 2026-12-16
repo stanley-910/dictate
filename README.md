@@ -337,10 +337,12 @@ recordings and history, the signing certificate and the downloaded source.
   width is kept too, and a double-click on a side puts it back.
 - `pillBird` (default true) shows the hummingbird instead of the pill while
   you record. It pops up where the pill would sit and hovers in a small zone
-  there, its heart beating coral with the take's time under it, facing the
-  side of the screen with more room. Bring the pointer near and it flies over
-  to touch it with its beak for a moment, then goes back to hovering and
-  leaves the pointer be for a while. With the pointer on it, it holds still
+  there, bobbing and leaning into its flight, its heart beating coral with
+  the take's time under it, facing the side of the screen with more room.
+  Its dots are printed on a pale paper backing, so it reads on light and
+  dark windows alike. Bring the pointer into or near its zone and it swoops
+  round to touch it with its beak, following it a couple of seconds, then
+  goes back to hovering and leaves the pointer be for a few seconds. With the pointer on it, it holds still
   and the pill shows above it, and scrolling on the bird is scrolling the
   pill: a rewind, as above. The pill also shows above it when it has
   something to say (a cancel armed, the limit near, no input). Tap the bird

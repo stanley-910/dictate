@@ -189,11 +189,13 @@ final class RecordingBird {
 
         let mode: BirdFlight.Driver.Mode = still ? .idle : state == .recording ? .listening : state == .transcribing ? .transcribing : .idle
         driver.step(dt, level: voice, mode: mode)
-        view.show(phi: driver.phi, amp: driver.shownAmp, face: h.face,
+        view.show(phi: driver.phi, amp: driver.shownAmp, face: h.face, tilt: still ? 0 : h.tilt,
                   heart: state == .recording ? (still ? 1 : BirdMotion.heartGrow(t, level: voice)) : nil,
                   waves: still ? [] : stoppedAt.map { BirdMotion.waves(sinceStop: now.timeIntervalSince($0), decoding: state == .transcribing) } ?? [],
                   clock: view.frozenClock ?? BirdMotion.clock(now.timeIntervalSince(takeStart)))
-        place(h.pos)
+        // It bobs: a slow rise and fall as it hovers, and a lift on each downstroke.
+        let bob = still ? 0 : 3.5 * sin(t * 2 * .pi / 1.7) + 2.5 * driver.shownAmp * sin(driver.phi)
+        place(CGPoint(x: h.pos.x, y: h.pos.y + CGFloat(bob)))
         onFrame?()
     }
 
@@ -258,7 +260,8 @@ final class RecordingBird {
 /// under it. Each pose is drawn once into an image, shadow and all; a frame only
 /// redraws when what it shows has changed.
 final class BirdView: NSView {
-    static let margin: CGFloat = 8, clockHeight: CGFloat = 14
+    /// Room round the bird for its tilt and shadow.
+    static let margin: CGFloat = 14, clockHeight: CGFloat = 14
     static var size: NSSize {
         let b = RecordingBird.box
         return NSSize(width: (b.width + margin * 2).rounded(.up), height: (b.height + clockHeight + margin * 2).rounded(.up))
@@ -268,6 +271,7 @@ final class BirdView: NSView {
 
     private var phi = 0.0, amp = 0.0
     private var face: CGFloat = 1
+    private var tilt: CGFloat = 0
     private var heart: Double?
     private var waves: [BirdMotion.Wave] = []
     private var clock = "0:00"
@@ -303,10 +307,12 @@ final class BirdView: NSView {
     private var shownKey: [Int] = []
 
     /// What to show; it redraws only if that changed (or waves are running).
-    func show(phi: Double, amp: Double, face: CGFloat, heart: Double?, waves: [BirdMotion.Wave], clock: String) {
+    func show(phi: Double, amp: Double, face: CGFloat, tilt: CGFloat = 0, heart: Double?, waves: [BirdMotion.Wave], clock: String) {
         self.phi = phi; self.amp = amp; self.face = face; self.heart = heart; self.waves = waves; self.clock = clock
+        // The tilt is drawn in half degrees: finer than that does not show.
+        self.tilt = (tilt * 2).rounded() / 2
         let heartStep = heart.map { Int((($0 - 1) / 0.3 * Double(BirdView.heartSteps)).rounded()) } ?? -1
-        let key = [poseID, Int(face), heartStep, clock.hashValue]
+        let key = [poseID, Int(face), Int(self.tilt * 2), heartStep, clock.hashValue]
         guard key != shownKey || !waves.isEmpty else { return }
         shownKey = key
         needsDisplay = true
@@ -318,10 +324,12 @@ final class BirdView: NSView {
         return key * 16 + step
     }
 
-    private var ink: NSColor {
-        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(white: 0.95, alpha: 1) : NSColor(calibratedRed: 0.114, green: 0.114, blue: 0.122, alpha: 1)
-    }
+    /// Dark dots printed on a pale paper backing in the bird's shape, so it reads on a
+    /// light window and a dark one alike: Hum cannot see what is under it.
+    private let ink = NSColor(calibratedRed: 0.114, green: 0.114, blue: 0.122, alpha: 1)
+    private let paper = NSColor(calibratedRed: 0.98, green: 0.976, blue: 0.96, alpha: 0.92)
+    /// How far the paper reaches past the dots, in dots.
+    private static let paperReach: CGFloat = 1.5
 
     override func viewDidChangeEffectiveAppearance() { forget() }
     override func viewDidChangeBackingProperties() { forget() }
@@ -358,16 +366,25 @@ final class BirdView: NSView {
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return NSImage(size: size) }
         rep.size = size
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         NSGraphicsContext.saveGraphicsState()
         if let g = NSGraphicsContext(bitmapImageRep: rep) {
             NSGraphicsContext.current = g
             let ctx = g.cgContext
             ctx.translateBy(x: 0, y: size.height)
             ctx.scaleBy(x: 1, y: -1)
-            // A soft shadow so it reads on any desktop.
-            ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 6, color: NSColor.black.withAlphaComponent(dark ? 0.45 : 0.18).cgColor)
             toView(ctx)
+            // The paper, with a soft shadow under it: the dots' shape grown so the gaps between them fill.
+            ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 6, color: NSColor.black.withAlphaComponent(0.3).cgColor)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            paper.setFill()
+            paper.setStroke()
+            let backing = path.copy() as! NSBezierPath
+            backing.lineWidth = BirdView.paperReach
+            backing.lineJoinStyle = .round
+            backing.fill()
+            backing.stroke()
+            ctx.endTransparencyLayer()
+            ctx.setShadow(offset: .zero, blur: 0, color: nil)
             ink.setFill()
             path.fill()
         }
@@ -386,6 +403,13 @@ final class BirdView: NSView {
             ctx.translateBy(x: bounds.midX, y: 0)
             ctx.scaleBy(x: -1, y: 1)
             ctx.translateBy(x: -bounds.midX, y: 0)
+        }
+        if tilt != 0 {
+            // Leaning about its body, nose down into its flight.
+            let pivot = CGPoint(x: bounds.midX, y: BirdView.margin + RecordingBird.box.height * 0.6)
+            ctx.translateBy(x: pivot.x, y: pivot.y)
+            ctx.rotate(by: tilt * .pi / 180)
+            ctx.translateBy(x: -pivot.x, y: -pivot.y)
         }
         p.behind.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         if let grow = heart {
@@ -434,12 +458,17 @@ final class BirdView: NSView {
         if clockText?.0 != clock {
             let text = NSAttributedString(string: clock, attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium),
-                .foregroundColor: ink.withAlphaComponent(0.72),
+                .foregroundColor: ink.withAlphaComponent(0.8),
             ])
             clockText = (clock, text, text.size())
         }
         if let (_, text, size) = clockText {
-            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: BirdView.margin + RecordingBird.box.height + 1))
+            // On a little paper tab of its own, so it reads anywhere too.
+            let at = NSPoint(x: (bounds.width - size.width) / 2, y: BirdView.margin + RecordingBird.box.height + 1)
+            paper.setFill()
+            NSBezierPath(roundedRect: NSRect(x: at.x - 5, y: at.y - 0.5, width: size.width + 10, height: size.height + 1),
+                         xRadius: (size.height + 1) / 2, yRadius: (size.height + 1) / 2).fill()
+            text.draw(at: at)
         }
     }
 
