@@ -1975,7 +1975,7 @@ final class WaveView: NSView {
         var a: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
         if bare {
             let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(bareWhite ? 0.45 : 0.2)
+            shadow.shadowColor = NSColor.black.withAlphaComponent(bareWhite ? 0.18 : 0.08)
             shadow.shadowBlurRadius = 3
             shadow.shadowOffset = NSSize(width: 0, height: -1)
             a[.shadow] = shadow
