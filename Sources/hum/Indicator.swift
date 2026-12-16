@@ -632,6 +632,9 @@ final class Indicator {
         b.onHover = { [weak self] _ in self?.updateReveal() }
         b.onMove = { [weak self] frame in
             if let frame { self?.follow(frame) }
+            // Dragged, the bird moves on every mouse event: its time goes with it, not on
+            // the next of its 12 fps frames.
+            self?.updateBirdLine()
             self?.publishBirdFrame()
         }
         // Hidden, the pill's waveform still keeps up, on the bird's frames.
