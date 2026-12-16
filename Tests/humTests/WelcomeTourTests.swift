@@ -261,4 +261,12 @@ struct WelcomeTourTests {
         }
         try strip.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("\(stem)-practice.png"))
     }
+
+    /// His chirp stays small: shorter than a line of his words, never louder than them.
+    @Test func chirpNotesAreSmall() {
+        let quarter = BubbleView.engraved(beamed: false, at: .zero, sp: BubbleView.staffSpace).bounds
+        let pair = BubbleView.engraved(beamed: true, at: .zero, sp: BubbleView.staffSpace).bounds
+        #expect(quarter.height <= 12)
+        #expect(pair.width <= 11)
+    }
 }

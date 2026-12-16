@@ -668,8 +668,8 @@ final class BubbleView: NSView {
                options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 
-    /// A staff space for his notes, in points: the notes stand about as tall as the words.
-    static let staffSpace: CGFloat = 4.2
+    /// A staff space for his notes, in points: the notes stand a little shorter than the words.
+    static let staffSpace: CGFloat = 3
 
     /// An engraved notehead: an oval tilted up to the right, as in printed music, centred on `c`.
     private static func notehead(_ c: NSPoint, sp: CGFloat) -> NSBezierPath {
@@ -722,7 +722,7 @@ final class BubbleView: NSView {
             path.transform(using: t)
             path.fill()
         }
-        note(beamed: true, size: notes.eighths, at: NSPoint(x: tip.x + way * 14, y: tip.y + 14 + up))
-        note(beamed: false, size: notes.quarter, at: NSPoint(x: tip.x + way * 30, y: tip.y + 19 + up))
+        note(beamed: true, size: notes.eighths, at: NSPoint(x: tip.x + way * 11, y: tip.y + 12 + up))
+        note(beamed: false, size: notes.quarter, at: NSPoint(x: tip.x + way * 23, y: tip.y + 16 + up))
     }
 }
