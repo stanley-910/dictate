@@ -146,7 +146,7 @@ struct MenuBarIconTests {
     @Test func downstrokeEndsInFrontOfTheBelly() {
         let ahead = { (dots: [(CGFloat, CGFloat, CGFloat)]) in dots.filter { $0.0 > 22.5 && $0.1 > 14 && $0.1 < 22 }.count }
         #expect(ahead(BirdDots.dots) == 0)
-        #expect(ahead(BirdFlight.pose(key: BirdFlight.keys / 2, amp: 1)) >= 3)
+        #expect(ahead(BirdFlight.pose(key: BirdFlight.bottomKey, amp: 1)) >= 3)
     }
 
     /// One image per frame is kept, and the heart rides with the body.
@@ -199,16 +199,17 @@ struct MenuBarIconTests {
         #expect(bottom == MenuBarIcon.frame(phi: .pi, amp: loud.shownAmp))
     }
 
-    /// The bottom of the stroke is held: talking steadily, it is on screen longer than any other pose.
-    @Test func bottomOfTheStrokeIsHeld() {
+    /// The top and the bottom of the stroke are held: talking steadily, each is on screen longer than any pose between.
+    @Test func topAndBottomAreHeld() {
         var d = BirdFlight.Driver()
         var shown = [Int](repeating: 0, count: BirdFlight.keys)
         for _ in 0..<Int(20 * BirdFlight.fps) {
             d.step(1 / BirdFlight.fps, level: 0.6, mode: .listening)
             shown[BirdFlight.key(d.phi)] += 1
         }
-        let bottom = shown[BirdFlight.keys / 2]
-        #expect(shown.enumerated().allSatisfy { $0.offset == BirdFlight.keys / 2 || Double(bottom) > Double($0.element) * 1.25 }, "\(shown)")
+        let held = [0, BirdFlight.bottomKey]
+        let between = shown.indices.filter { !held.contains($0) }.map { shown[$0] }.max() ?? 0
+        #expect(held.allSatisfy { Double(shown[$0]) > Double(between) * 1.2 }, "\(shown)")
     }
 
     /// Each pose at each stroke size, 6x, to the PNG at `HUM_FLIGHT_SHEET`.

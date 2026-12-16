@@ -7,30 +7,37 @@ import Foundation
 /// turns toward the camera. The downstroke hooks both wings down past the
 /// back and forward: the near one ends in front of the belly, drawn in
 /// lighter dots over it, the far one behind it on the same row. The
-/// upstroke lifts them back edge-on. A stroke is shown as `keys` poses, held
+/// upstroke lifts them back edge-on. A stroke is shown as a few `phases`, held
 /// on twos, as hand-drawn animation is. Prototyped on the design canvas
 /// ("Menu bar bird · flight").
 enum BirdFlight {
-    /// Poses per stroke.
-    static let keys = 4
+    /// The poses of a stroke, as phases: top (the icon pose), down, late
+    /// down, bottom, up. The top and the bottom are each held a beat longer.
+    static let phases: [Double] = [0, .pi / 2, 3 * .pi / 4, .pi, 3 * .pi / 2]
+    static var keys: Int { phases.count }
+    /// The pose at the bottom of the stroke.
+    static let bottomKey = 3
     /// Frames a second: each pose is held on twos.
     static let fps: Double = 12
 
     /// The pose for key `key` (0 = the icon pose) at stroke size `amp` (0...1),
     /// as dots in `BirdDots` units.
     static func pose(key: Int, amp: Double) -> [(CGFloat, CGFloat, CGFloat)] {
-        pose(phi: Double(key) / Double(keys) * 2 * .pi, amp: amp)
+        pose(phi: phases[key], amp: amp)
     }
 
     /// How far the body rises at a pose, in dots: it lifts on the downstroke.
     static func bob(key: Int, amp: Double) -> Double {
-        shape.bob * amp * -sin(Double(key) / Double(keys) * 2 * .pi)
+        shape.bob * amp * -sin(phases[key])
     }
 
     /// The key a stroke phase (radians) shows.
     static func key(_ phi: Double) -> Int {
-        let step = 2 * Double.pi / Double(keys)
-        return Int((phi / step).rounded()) % keys
+        func gap(_ q: Double) -> Double {
+            let d = (phi - q).truncatingRemainder(dividingBy: 2 * .pi)
+            return abs(d > .pi ? d - 2 * .pi : d < -.pi ? d + 2 * .pi : d)
+        }
+        return phases.indices.min { gap(phases[$0]) < gap(phases[$1]) } ?? 0
     }
 
     // MARK: shape
@@ -47,7 +54,7 @@ enum BirdFlight {
         let grid: Grid
         /// Shoulder, and the unit axis from it to the tip at rest.
         let pivot: (Double, Double), axis: (Double, Double)
-        let a0: Double, span: Double, length: Double, end: Double, lag: Double
+        let a0: Double, span: Double, length: Double, end: Double, lag: Double, bendScale: Double
     }
 
     /// The rest bird cut in three: body, far wing (tip at the left), near wing (tip at the top).
@@ -75,7 +82,7 @@ enum BirdFlight {
         func unit(_ x: Double, _ y: Double) -> (Double, Double) { let l = hypot(x, y); return (x / l, y / l) }
         let nAxis = unit(8.5 - 16.4, 1.5 - 10.6), nA0 = atan2(nAxis.1, nAxis.0)
         let nSpan = 192 * Double.pi / 180, nEnd = 1.2, nLen = 13.2
-        let nearWing = Wing(grid: near, pivot: (16.4, 10.6), axis: nAxis, a0: nA0, span: nSpan, length: nLen, end: nEnd, lag: 0)
+        let nearWing = Wing(grid: near, pivot: (16.4, 10.6), axis: nAxis, a0: nA0, span: nSpan, length: nLen, end: nEnd, lag: 0, bendScale: 1)
         // The far tip lands on the near tip's row, 2.5 dots back, peeking past the belly.
         let bend = shape.flex * 0.32 * 0.45 * 0.55
         let thN = nA0 - nSpan * (1 + bend)
@@ -84,8 +91,9 @@ enum BirdFlight {
         let dx = tx - 15.2, dy = ty - 12.4
         var fSpan = fA0 - atan2(dy, dx)
         while fSpan <= 0 { fSpan += 2 * .pi }
-        let farWing = Wing(grid: far, pivot: (15.2, 12.4), axis: fAxis, a0: fA0, span: fSpan / (1 + bend),
-                           length: 14, end: max(0.4, hypot(dx, dy) / 14), lag: 0.38)
+        // The far wing bows less than the near one, so the two track each other.
+        let farWing = Wing(grid: far, pivot: (15.2, 12.4), axis: fAxis, a0: fA0, span: fSpan / (1 + bend * 0.4),
+                           length: 14, end: max(0.4, hypot(dx, dy) / 14), lag: 0.15, bendScale: 0.4)
         return (body, farWing, nearWing, beak)
     }()
 
@@ -111,7 +119,7 @@ enum BirdFlight {
         // The tip trails the motion and overshoots at each turnaround; the bow
         // eases as the wing comes forward and fades on the way back up.
         let keep = down ? 1 : 0.3 + 0.7 * u * u
-        let bend = s.flex * kmax * w.span * 0.32 * (sp + 0.45 * cos(p)) * (1 - 0.45 * k) * keep
+        let bend = s.flex * kmax * w.span * 0.32 * (sp + 0.45 * cos(p)) * (1 - 0.45 * k) * keep * w.bendScale
         // Edge-on as it flips at the bottom, and a little coming back up.
         let flip = exp(-pow((p.truncatingRemainder(dividingBy: 2 * .pi) - .pi) / 0.5, 2))
         let kW = s.feather * min(1, amp * 1.6)
@@ -196,8 +204,9 @@ enum BirdFlight {
                 if next >= 2 * .pi { phi = 0; amp = 0; resting = true } else { phi = next }
             } else {
                 resting = false
-                // A beat held at the bottom of the stroke, about a frame longer.
-                let dwell = 1 - 0.55 * exp(-pow((phi - .pi) / 0.6, 2))
+                // A beat held at the bottom and the top of the stroke, about a frame longer.
+                func near(_ c: Double) -> Double { exp(-pow((phi - c) / 0.6, 2)) }
+                let dwell = 1 - 0.55 * near(.pi) - 0.5 * (near(0) + near(2 * .pi))
                 phi += 2 * .pi * hz * dwell * dt
                 if phi >= 2 * .pi { phi -= 2 * .pi; kick = 0 }
             }
