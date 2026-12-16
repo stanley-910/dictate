@@ -456,6 +456,12 @@ final class Indicator {
         framesRunning = false
     }
 
+    /// VoiceOver says `text` now, over what it was reading.
+    private func announce(_ text: String) {
+        NSAccessibility.post(element: panel, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
     /// VoiceOver reads the pill's state.
     private func speak() {
         let text = PillClock.spoken(mode, elapsed: Date().timeIntervalSince(since),
@@ -481,6 +487,7 @@ final class Indicator {
             guard pcm.count >= rate else { return }
             // Opening, the trackpad knocks.
             Rewind.Feel.open.play()
+            announce(Rewind.announcement(opened: true))
             let from = collapsedFrame ?? panel.frame
             wave.edit = WaveView.Edit(pcm, stops: Rewind.stops(pcm, rate: rate), bars: WaveView.editBars(Indicator.editingWidth(resting: restingWidth)))
             resize(to: NSSize(width: Indicator.editingWidth(resting: restingWidth), height: Indicator.editHeight))
@@ -559,6 +566,7 @@ final class Indicator {
             knock()
         }
         if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end, edit.keptText) }
+        announce(Rewind.announcement(cut: apply ? edit.cut : edit.end, end: edit.end, rate: Int(Recorder.targetRate)))
         updateReveal()
     }
 

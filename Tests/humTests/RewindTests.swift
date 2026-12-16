@@ -422,6 +422,13 @@ extension RewindTests {
         #expect(p.text == "The report needs more revising of it.")
     }
 
+    /// VoiceOver hears a rewind open, and what it cut as it closes.
+    @Test func voiceOverHearsTheRewind() {
+        #expect(Rewind.announcement(opened: true) == "Rewind")
+        #expect(Rewind.announcement(cut: 16_000, end: 49_600, rate: 16_000) == "Cut 2.1 seconds")
+        #expect(Rewind.announcement(cut: 49_600, end: 49_600, rate: 16_000) == "Rewind closed")
+    }
+
     /// A first cut before a kept word's estimated middle: stored squeezed before
     /// that cut, the word is still kept by a second rewind that takes only quiet.
     @Test func aWordKeptStaysKeptByALaterCut() {
