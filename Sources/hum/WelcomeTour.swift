@@ -33,6 +33,17 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         }
     }
 
+    /// The practice window's lesson strip: the lesson under way and how many are done.
+    struct Progress: Equatable { var current: Int; var done: Int }
+    static func progress(_ step: Step) -> Progress {
+        switch step {
+        case .hello, .yourTurn, .listening: Progress(current: 0, done: 0)
+        case .landed, .cancelLesson: Progress(current: 1, done: 1)
+        case .rewindLesson: Progress(current: 2, done: 2)
+        case .goodbye, .done: Progress(current: 3, done: 3)
+        }
+    }
+
     enum Line {
         static let hello = "Hi! I’m Gaz. Welcome to Hum."
         static func yourTurn(_ key: String) -> String { "Press \(key) and say anything." }
@@ -53,8 +64,7 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
     private let gaz = RecordingBird()
     private let bubble = SpeechBubble()
     private var window: NSWindow?
-    private var field: NSTextView?
-    private var nextButton: NSButton?
+    private var practice: PracticeView?
     /// Where the take's bird last stood, for Gaz to come back to.
     private var realBirdAt: CGPoint?
     private var timers: [Timer] = []
@@ -136,8 +146,9 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         let (next, line) = WelcomeTour.after(step, event, key: key)
         step = next
         if let line { say(line) }
-        nextButton?.isHidden = ![.landed, .cancelLesson, .rewindLesson].contains(step)
-        nextButton?.title = step == .rewindLesson ? "Finish" : "Next"
+        practice?.next.isHidden = ![.landed, .cancelLesson, .rewindLesson].contains(step)
+        practice?.next.title = step == .rewindLesson ? "Finish" : "Next"
+        practice?.progress = WelcomeTour.progress(step)
         switch step {
         case .yourTurn:
             cancelTimers()
@@ -191,46 +202,33 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
     private func openWindow() {
         let screen = NSScreen.main ?? NSScreen.screens.first
         let room = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let size = NSSize(width: 380, height: 168)
+        let size = PracticeView.size
         let w = NSWindow(contentRect: NSRect(x: (room.midX - size.width / 2).rounded(), y: (room.minY + room.height * 0.3).rounded(),
                                              width: size.width, height: size.height),
-                         styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                         styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "Try Hum"
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        w.isMovableByWindowBackground = true
+        w.backgroundColor = PracticeView.graphite
+        w.appearance = NSAppearance(named: .darkAqua)
         w.isReleasedWhenClosed = false
         w.level = .floating
         w.delegate = self
-        let content = NSView(frame: NSRect(origin: .zero, size: size))
-        let scroll = NSScrollView(frame: NSRect(x: 14, y: 46, width: size.width - 28, height: size.height - 60))
-        scroll.borderType = .bezelBorder
-        scroll.hasVerticalScroller = true
-        let text = NSTextView(frame: scroll.contentView.bounds)
-        text.font = .systemFont(ofSize: 14)
-        text.isRichText = false
-        text.autoresizingMask = [.width]
-        text.textContainerInset = NSSize(width: 4, height: 6)
-        scroll.documentView = text
-        content.addSubview(scroll)
-        let skip = NSButton(title: "Skip the rest", target: self, action: #selector(skipPressed))
-        skip.bezelStyle = .inline
-        skip.isBordered = false
-        skip.contentTintColor = .secondaryLabelColor
-        skip.frame = NSRect(x: 10, y: 12, width: 110, height: 24)
-        content.addSubview(skip)
-        let next = NSButton(title: "Next", target: self, action: #selector(nextPressed))
-        next.bezelStyle = .rounded
-        next.keyEquivalent = "\r"
-        next.frame = NSRect(x: size.width - 104, y: 8, width: 90, height: 32)
-        next.isHidden = true
-        content.addSubview(next)
-        w.contentView = content
+        let view = PracticeView(frame: NSRect(origin: .zero, size: size))
+        view.skip.target = self
+        view.skip.action = #selector(skipPressed)
+        view.next.target = self
+        view.next.action = #selector(nextPressed)
+        view.next.isHidden = true
+        w.contentView = view
         window = w
-        field = text
-        nextButton = next
+        practice = view
         // Gaz stands over the window's top right corner.
         home = (CGPoint(x: w.frame.maxX - 46, y: w.frame.maxY + RecordingBird.footprint.height / 2 - 6), screen)
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
-        w.makeFirstResponder(text)
+        w.makeFirstResponder(view.text)
     }
 
     private func after(_ seconds: TimeInterval, _ work: @escaping () -> Void) {

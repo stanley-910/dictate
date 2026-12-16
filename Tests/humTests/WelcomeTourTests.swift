@@ -58,6 +58,16 @@ struct WelcomeTourTests {
         }
     }
 
+    /// The practice window's lesson strip follows the steps.
+    @Test func lessonStrip() {
+        #expect(T.progress(.yourTurn) == .init(current: 0, done: 0))
+        #expect(T.progress(.listening) == .init(current: 0, done: 0))
+        #expect(T.progress(.landed) == .init(current: 1, done: 1))
+        #expect(T.progress(.cancelLesson) == .init(current: 1, done: 1))
+        #expect(T.progress(.rewindLesson) == .init(current: 2, done: 2))
+        #expect(T.progress(.goodbye) == .init(current: 3, done: 3))
+    }
+
     /// The tail tip hangs `gap` above the top of his head, on whichever side he
     /// faces, with the bubble out on that side.
     @Test @MainActor func bubbleSitsAboveHisHead() {
@@ -163,5 +173,30 @@ struct WelcomeTourTests {
             }
             #expect(CGImageDestinationFinalize(dest))
         }
+
+        // The practice window waiting, after the first dictation, and at the last lesson, at 2x.
+        let ps = PracticeView.size
+        let states: [(T.Step, String, Bool)] = [(.yourTurn, "", false), (.landed, "Testing one two, this is my first dictation.", true),
+                                                (.rewindLesson, "Testing one two, this is my first dictation.", true)]
+        let strip = Self.bitmap(NSSize(width: ps.width + 40, height: (ps.height + 40) * CGFloat(states.count)), scale: scale) {
+            for (i, (step, words, next)) in states.enumerated() {
+                let y = CGFloat(states.count - 1 - i) * (ps.height + 40)
+                PillStyle.srgb(0xD9D6CF).setFill()
+                NSRect(x: 0, y: y, width: ps.width + 40, height: ps.height + 40).fill()
+                let v = PracticeView(frame: NSRect(origin: .zero, size: ps))
+                v.text.string = words
+                v.next.isHidden = !next
+                v.next.title = step == .rewindLesson ? "Finish" : "Next"
+                v.progress = T.progress(step)
+                let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                v.cacheDisplay(in: v.bounds, to: rep)
+                let img = NSImage(size: ps); img.addRepresentation(rep)
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(roundedRect: NSRect(x: 20, y: y + 20, width: ps.width, height: ps.height), xRadius: 16, yRadius: 16).addClip()
+                img.draw(in: NSRect(x: 20, y: y + 20, width: ps.width, height: ps.height))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+        try strip.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("\(stem)-practice.png"))
     }
 }
