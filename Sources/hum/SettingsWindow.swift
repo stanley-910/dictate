@@ -492,17 +492,12 @@ struct ShortcutsPage: View {
     private func held(_ title: String, _ detail: String, _ delivery: Config.Delivery) -> some View {
         let current = model.modifier(for: delivery)
         return LabeledContent {
-            Menu {
-                ForEach(SettingsModel.modifierNames, id: \.self) { name in
-                    Button("\(ShortcutsPage.symbols[name] ?? "") \(name.capitalized)") { model.setModifier(name, for: delivery) }
-                }
-                Divider()
-                Button("None") { model.setModifier(nil, for: delivery) }
-            } label: {
+            KeycapMenu(items: SettingsModel.modifierNames.map { name in
+                ("\(ShortcutsPage.symbols[name] ?? "") \(name.capitalized)", { model.setModifier(name, for: delivery) })
+            } + [nil, ("None", { model.setModifier(nil, for: delivery) })]) {
                 if let current { Keycaps(keys: [ShortcutsPage.symbols[current] ?? current], how: "hold") }
                 else { Text("None").foregroundStyle(.secondary) }
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         } label: {
             Described(title, detail)
         }
@@ -565,14 +560,11 @@ struct ShortcutsPage: View {
                     Described("Hold for", "How long a key that is also in Start Hum must stay down after the stop to count. Shorter sends sooner; a slow release may send.")
                 }
                 LabeledContent {
-                    Menu {
-                        Button("⌃ Control twice") { model.set("doubleTapControlCancels", true) }
-                        Button("Off") { model.set("doubleTapControlCancels", false) }
-                    } label: {
+                    KeycapMenu(items: [("⌃ Control twice", { model.set("doubleTapControlCancels", true) }),
+                                       ("Off", { model.set("doubleTapControlCancels", false) })]) {
                         if c.doubleTapControlCancels { Keycaps(keys: ["⌃"], how: "twice", dim: controlIsStart) }
                         else { Text("Off").foregroundStyle(.secondary) }
                     }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .disabled(controlIsStart)
                 } label: {
                     Described("Cancel", controlIsStart ? "Off while Start Hum is Control on its own." : "Throws the recording away.")

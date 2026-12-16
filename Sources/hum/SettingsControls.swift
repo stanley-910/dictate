@@ -160,6 +160,58 @@ final class PillPreviewView: NSView {
     deinit { timer?.invalidate() }
 }
 
+// MARK: Keycap menu
+
+/// A label (a keycap, "None", "Off") that opens an AppKit menu below itself
+/// when clicked anywhere on it. SwiftUI's `Menu` with a plain button style
+/// drew its label greyed and could stop opening after the first pick.
+struct KeycapMenu<Label: View>: View {
+    /// Titles and what each does; a nil entry is a separator.
+    let items: [(title: String, action: () -> Void)?]
+    @ViewBuilder var label: () -> Label
+    // Rebuilt with the view; `updateNSView` hands the newest one its NSView.
+    private let anchor = MenuAnchor.Box()
+
+    var body: some View {
+        Button { anchor.pop(items) } label: { label().contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .background(MenuAnchor(box: anchor))
+            .fixedSize()
+    }
+}
+
+/// The AppKit view a `KeycapMenu` pops its menu from.
+struct MenuAnchor: NSViewRepresentable {
+    final class Box {
+        weak var view: NSView?
+        private var actions: [() -> Void] = []
+
+        func pop(_ items: [(title: String, action: () -> Void)?]) {
+            guard let view else { return }
+            let menu = NSMenu()
+            actions = []
+            for item in items {
+                guard let item else { menu.addItem(.separator()); continue }
+                let m = NSMenuItem(title: item.title, action: #selector(picked(_:)), keyEquivalent: "")
+                m.target = self
+                m.tag = actions.count
+                actions.append(item.action)
+                menu.addItem(m)
+            }
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY + 4 : -4), in: view)
+        }
+
+        @objc func picked(_ item: NSMenuItem) {
+            guard actions.indices.contains(item.tag) else { return }
+            actions[item.tag]()
+        }
+    }
+
+    let box: Box
+    func makeNSView(context: Context) -> NSView { let v = NSView(); box.view = v; return v }
+    func updateNSView(_ v: NSView, context: Context) { box.view = v }
+}
+
 // MARK: Shortcut recorder
 
 /// A field that records a shortcut as hum writes it ("control+space",
