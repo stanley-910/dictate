@@ -497,7 +497,10 @@ final class Indicator {
         // Against the rewind's own track, not the pill's width as it is now: the first
         // swipe arrives before it has widened (from the bird's short waveform, much
         // narrower), and would throw the line far back.
-        wave.edit?.scrub(dx, width: Indicator.scrubTrack(resting: restingWidth))
+        // Catching on a sentence end, the trackpad taps.
+        if wave.edit?.scrub(dx, width: Indicator.scrubTrack(resting: restingWidth)) == true {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
         wave.needsDisplay = true
     }
 
@@ -1230,9 +1233,42 @@ final class WaveView: NSView {
             }
         }
 
-        /// Moves the line by `dx` points on a track `width` points wide.
-        mutating func scrub(_ dx: CGFloat, width: CGFloat) {
-            position = min(1, max(0, position + dx / max(1, width)))
+        /// Where sentences end in the take, as fractions of it: after each word
+        /// ending in . ? or !, once the words are in. The line catches on these.
+        var sentenceEnds: [CGFloat] {
+            guard let words, end > 0 else { return [] }
+            return words.filter { w in w.text.last.map { ".?!".contains($0) } ?? false }
+                .map { CGFloat($0.end) / CGFloat(end) }
+                .filter { $0 > 0.005 && $0 < 0.995 }
+        }
+        /// The sentence end the line is caught on, and how far past it the fingers have gone.
+        private(set) var caught: CGFloat?
+        private var pull: CGFloat = 0
+        /// How far past a sentence end the fingers go before the line lets go of it.
+        static let breakaway: CGFloat = 18
+
+        /// Moves the line by `dx` points on a track `width` points wide, catching on
+        /// the first sentence end it reaches and holding there until the fingers
+        /// have gone a further `breakaway`. True when it has just caught on one.
+        @discardableResult
+        mutating func scrub(_ dx: CGFloat, width: CGFloat) -> Bool {
+            let w = max(1, width)
+            if let at = caught {
+                pull += dx
+                guard abs(pull) >= Edit.breakaway else { return false }
+                position = min(1, max(0, at + pull / w))
+                caught = nil
+                pull = 0
+                return false
+            }
+            let from = position, to = min(1, max(0, position + dx / w))
+            let passed = sentenceEnds.filter { dx < 0 ? $0 < from && $0 >= to : $0 > from && $0 <= to }
+            guard let stop = dx < 0 ? passed.max() : passed.min() else { position = to; return false }
+            // The rest of this move is taken up by the catch: a quick swipe stops here too.
+            position = stop
+            caught = stop
+            pull = 0
+            return true
         }
     }
 

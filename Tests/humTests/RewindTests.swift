@@ -170,4 +170,30 @@ extension RewindTests {
         #expect(LiveTranscript.reusable(earlier, from: 150, upTo: 1000).isEmpty)
         #expect(LiveTranscript.reusable(earlier, from: 100, upTo: 250).map(\.range) == [100..<200])
     }
+
+    /// Scrubbing back, the line catches on a sentence end, holds while the fingers go a
+    /// little further, then lets go; with no words yet it runs free.
+    @Test func lineCatchesOnSentenceEnds() {
+        let n = 16_000 * 10
+        var e = WaveView.Edit([Float](repeating: 0.1, count: n), stops: [0], bars: 80)
+        e.scrub(-50, width: 1000)
+        #expect(abs(e.position - 0.95) < 0.0001)
+        e.words = [Rewind.Word(text: "Hello", start: 0, end: n / 4), Rewind.Word(text: "there.", start: n / 4, end: n / 2),
+                   Rewind.Word(text: "Again", start: n / 2, end: n * 3 / 4)]
+        // Going back past the sentence end at half way: it stops there.
+        let caught = e.scrub(-500, width: 1000)
+        #expect(caught)
+        #expect(e.position == 0.5)
+        // Held until the fingers have gone a further `breakaway`.
+        let again = e.scrub(-10, width: 1000)
+        #expect(!again)
+        #expect(e.position == 0.5)
+        e = WaveView.Edit([Float](repeating: 0.1, count: n), stops: [0], bars: 80)
+        e.words = [Rewind.Word(text: "there.", start: 0, end: n / 2)]
+        e.scrub(-600, width: 1000)
+        e.scrub(-10, width: 1000)
+        #expect(e.position == 0.5)
+        e.scrub(-10, width: 1000)
+        #expect(e.position < 0.5 && e.caught == nil)
+    }
 }
