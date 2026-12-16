@@ -97,12 +97,7 @@ struct Chunker {
 
     /// The piece as the model gets it.
     func squeeze(_ piece: [Float]) -> [Float] {
-        Silence.squeeze(piece, gaps: squeezeGaps(piece), rate: rate)
-    }
-
-    /// What `squeeze` takes out of the piece.
-    func squeezeGaps(_ piece: [Float]) -> [Range<Int>] {
-        Silence.squeezeGaps(piece, maxPause: maxPause, rate: rate, threshold: threshold(piece[...]))
+        Silence.squeeze(piece, maxPause: maxPause, rate: rate, threshold: threshold(piece[...]))
     }
 
     /// Where the first piece of `pcm` ends (an index into its base array), or

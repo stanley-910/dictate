@@ -24,8 +24,6 @@ final class Transcriber {
     private var loadedFor: String?
     /// Whether the loaded model takes `transcriptStyle`. On `queue` only.
     private var takesStyle = false
-    /// Whether the loaded model times each word. On `queue` only.
-    private var timesWords = false
     fileprivate let queue = DispatchQueue(label: "hum.transcriber")
     private var pressure: DispatchSourceMemoryPressure?
 
@@ -81,10 +79,6 @@ final class Transcriber {
             log("model: \(config.model) is not downloaded, so the previous default is used; run hum setup to get it")
         }
         takesStyle = m.supports(.transcriptStyle)
-        switch try? m.capabilities.maxTimestampKind {
-        case .word?, .token?: timesWords = true
-        default: timesWords = false
-        }
         if config.transcriptStyle != .default, !takesStyle {
             log("transcriptStyle \(config.transcriptStyle.rawValue) is ignored: \(m.arch) has no transcript styles")
         }
@@ -109,7 +103,6 @@ final class Transcriber {
         loadedPath = nil
         loadedFor = nil
         takesStyle = false
-        timesWords = false
         lock.lock(); loadedFlag = false; lock.unlock()
         log("model unloaded")
     }
@@ -204,33 +197,6 @@ final class Transcriber {
         options.timestamps = .none
         if takesStyle { options.transcriptStyle = config.transcriptStyle.option }
         return try run(audio, session: session, options: options, halvings: halvings)
-    }
-
-    /// `decode`, with where each word was heard in `audio`, in samples, when
-    /// the model can say: a rewind's caption greys words, and its cut falls
-    /// between them, by these. Timing costs about 5% more decode time. A piece
-    /// that loops is decoded again as `decode` does, without timings.
-    fileprivate func decodeTimed(_ audio: [Float]) throws -> (text: String, words: [(text: String, range: Range<Int>)]?) {
-        try load()
-        guard let session else { throw HumError.notLoaded }
-        guard timesWords else { return (try decode(audio), nil) }
-        var options = RunOptions()
-        options.language = config.language
-        options.timestamps = .word
-        if takesStyle { options.transcriptStyle = config.transcriptStyle.option }
-        let result: TranscribeCpp.Transcript
-        do { result = try session.run(audio, options: options) } catch {
-            guard Loop.partial(error) != nil else { throw error }
-            return (try decode(audio), nil)
-        }
-        let perMs = Recorder.targetRate / 1000
-        let words = result.words.compactMap { w -> (text: String, range: Range<Int>)? in
-            let text = w.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return nil }
-            let a = min(audio.count, max(0, Int(Double(w.t0Ms) * perMs))), b = min(audio.count, max(a, Int(Double(w.t1Ms) * perMs)))
-            return (text, a..<b)
-        }
-        return (result.text.trimmingCharacters(in: .whitespacesAndNewlines), words.isEmpty ? nil : words)
     }
 
     /// Now and then the model gets stuck repeating a phrase until it hits its
@@ -372,8 +338,6 @@ private struct Pieces {
         var probed = false
         /// What a decode across the cut heard.
         var probe: String?
-        /// Each word and where it was heard in the recording, when the model times words.
-        var words: [Rewind.Word]?
 
         var spoken: Bool { !text.isEmpty && text != Pieces.gap }
     }
@@ -394,11 +358,8 @@ private struct Pieces {
             return
         }
         do {
-            let gaps = Silence.squeezeGaps(chunk, maxPause: chunker.maxPause, rate: chunker.rate, threshold: threshold)
-            let audio = Silence.squeeze(chunk, gaps: gaps, rate: chunker.rate)
-            let heard = try transcriber.decodeTimed(audio)
-            part.text = heard.text
-            part.words = heard.words.map { Rewind.timed($0, gaps: gaps, at: start) }
+            let audio = Silence.squeeze(chunk, maxPause: chunker.maxPause, rate: chunker.rate, threshold: threshold)
+            part.text = try transcriber.decode(audio)
             part.fed = audio.count
         } catch {
             log("piece \(count + 1) of \(seconds(chunk.count)) s failed: \(error)")
@@ -468,12 +429,12 @@ private struct Pieces {
     }
 
     /// Each piece with speech: where it sits in the recording and what the
-    /// model heard, its seams not yet mended, with its words' places when timed.
-    var spans: [Rewind.Span] {
+    /// model heard, its seams not yet mended.
+    var spans: [(range: Range<Int>, text: String)] {
         var start = 0
         return parts.compactMap { part in
             defer { start = part.end }
-            return part.spoken ? Rewind.Span(range: start..<part.end, text: part.text, words: part.words) : nil
+            return part.spoken ? (start..<part.end, part.text) : nil
         }
     }
 
@@ -655,8 +616,6 @@ final class LiveTranscript {
     /// What earlier captions decoded past the live pieces, in order and without
     /// gaps (nil text: no speech there), so the next caption decodes only what is new.
     private var previewed: [(range: Range<Int>, text: String?)] = []
-    /// The timed words of each `previewed` piece, by where it starts.
-    private var previewedWords: [Int: [Rewind.Word]] = [:]
 
     /// The caption pieces that can be used again from `start` up to `end`: those
     /// running on from `start` without a gap. The last of the latest caption is
@@ -677,7 +636,7 @@ final class LiveTranscript {
     /// caption: the pieces decoded so far, what earlier captions decoded, then
     /// the rest decoded now (kept for the next caption, not as live pieces:
     /// those are cut where they always are). Completion runs on the transcriber's queue.
-    func preview(upTo end: Int, completion: @escaping ([Rewind.Span]) -> Void) {
+    func preview(upTo end: Int, completion: @escaping ([(range: Range<Int>, text: String)]) -> Void) {
         transcriber.queue.async {
             var spans = self.pieces.spans
             let reused = LiveTranscript.reusable(self.previewed, from: self.decoded, upTo: end)
@@ -687,21 +646,14 @@ final class LiveTranscript {
             for chunk in self.chunker.split(rest) where !chunk.isEmpty {
                 defer { at += chunk.count }
                 let range = at..<(at + chunk.count)
-                let gaps = self.chunker.squeezeGaps(chunk)
                 guard Silence.speechSeconds(chunk, rate: self.chunker.rate) >= Silence.minSpeechSeconds,
-                      let heard = try? self.transcriber.decodeTimed(Silence.squeeze(chunk, gaps: gaps, rate: self.chunker.rate)),
-                      !heard.text.isEmpty else {
+                      let text = try? self.transcriber.decode(self.chunker.squeeze(chunk)), !text.isEmpty else {
                     fresh.append((range, nil)); continue
                 }
-                fresh.append((range, heard.text))
-                self.previewedWords[range.lowerBound] = heard.words.map { Rewind.timed($0, gaps: gaps, at: range.lowerBound) }
+                fresh.append((range, text))
             }
             self.previewed = reused + fresh
-            let starts = Set(self.previewed.map(\.range.lowerBound))
-            self.previewedWords = self.previewedWords.filter { starts.contains($0.key) }
-            spans += self.previewed.compactMap { p in
-                p.text.map { Rewind.Span(range: p.range, text: $0, words: self.previewedWords[p.range.lowerBound]) }
-            }
+            spans += self.previewed.compactMap { p in p.text.map { (p.range, $0) } }
             if self.details { log("rewind caption: \(reused.count) piece\(reused.count == 1 ? "" : "s") reused, \(seconds(rest.count)) s decoded") }
             completion(spans)
         }
