@@ -811,7 +811,9 @@ final class LiveTranscript {
     /// last live piece that failed (`Pieces.trustFrom`); nil when a piece of
     /// it failed to decode.
     func preview(upTo end: Int, completion: @escaping (_ spans: [(range: Range<Int>, text: String)], _ trustFrom: Int?) -> Void) {
+        let asked = Date()
         transcriber.queue.async {
+            let began = Date()
             var spans = self.pieces.spans
             let reused = LiveTranscript.reusable(self.previewed, from: self.decoded, upTo: end)
             var at = reused.last?.range.upperBound ?? self.decoded
@@ -839,10 +841,17 @@ final class LiveTranscript {
             self.previewed = reused + fresh.prefix(failed ?? fresh.count)
             self.caption = (self.decoded, failed == nil ? self.pieces.trustFrom : nil)
             spans += (reused + fresh).compactMap { p in p.text.map { (p.range, $0) } }
-            if self.details { log("rewind caption: \(reused.count) piece\(reused.count == 1 ? "" : "s") reused, \(seconds(rest.count)) s decoded") }
+            // How long the words took to come in: waiting behind a piece decoding, then decoding.
+            if self.details {
+                log("rewind caption: \(reused.count) piece\(reused.count == 1 ? "" : "s") reused, \(seconds(rest.count)) s decoded"
+                    + " in \(Self.ms(Date().timeIntervalSince(asked))) ms (\(Self.ms(began.timeIntervalSince(asked))) ms waiting)"
+                    + (failed != nil ? ", a piece failed" : self.caption?.trustFrom.map { $0 > 0 ? ", trusted past \(seconds($0)) s" : "" } ?? ""))
+            }
             completion(spans, self.caption?.trustFrom)
         }
     }
+
+    private static func ms(_ t: TimeInterval) -> Int { Int((t * 1000).rounded()) }
 
     private func advance() {
         let cut = cutter.next(audio)
