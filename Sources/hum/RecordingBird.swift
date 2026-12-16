@@ -568,11 +568,11 @@ final class BirdView: NSView {
     }
 
     /// White dots over something dark, black over something light (`BirdBackdrop`),
-    /// with no shadow: printed on the screen, not floating over it.
+    /// with a light shadow under them.
     var white = true { didSet { if white != oldValue { forget() } } }
     var ink: NSColor { white ? NSColor(white: 0.97, alpha: 1) : NSColor(calibratedRed: 0.114, green: 0.114, blue: 0.122, alpha: 1) }
-    /// A faint shadow under the words below it only, so thin text reads on a busy
-    /// backdrop; the bird itself has none, so it looks printed, not floating.
+    /// A light shadow, 40% of the first one, under the bird and the words below it:
+    /// enough to lift them off a busy backdrop without a dark halo.
     private var shade: NSColor { NSColor.black.withAlphaComponent(white ? 0.18 : 0.08) }
 
     override func viewDidChangeEffectiveAppearance() { forget() }
@@ -626,7 +626,7 @@ final class BirdView: NSView {
         return p
     }
 
-    /// `path` (in dot units) filled in ink, as an image the size of the view.
+    /// `path` (in dot units) filled in ink with its light shadow, as an image the size of the view.
     private func render(_ path: NSBezierPath) -> NSImage {
         let size = bounds.size, scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
@@ -640,6 +640,7 @@ final class BirdView: NSView {
             ctx.translateBy(x: 0, y: size.height)
             ctx.scaleBy(x: 1, y: -1)
             toView(ctx)
+            ctx.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 4, color: shade.cgColor)
             ink.setFill()
             path.fill()
         }
