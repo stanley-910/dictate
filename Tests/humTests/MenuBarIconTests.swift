@@ -231,6 +231,24 @@ struct MenuBarIconTests {
         for (x, y, _) in beak { #expect(abs((y - y0) - (x - x0) * (y1 - y0) / (x1 - x0)) < 0.02) }
     }
 
+    /// The beak bobs with the head: where the body rises on the downstroke, the beak rises with it.
+    @Test func beakBobsWithTheHead() {
+        func centre(_ dots: [(CGFloat, CGFloat, CGFloat)]) -> CGFloat {
+            let w = dots.map { $0.2 * $0.2 }
+            return zip(dots, w).map { $0.1 * $1 }.reduce(0, +) / w.reduce(0, +)
+        }
+        let beak = Set(BirdDots.fine.map { "\($0.0)" })
+        func parts(_ key: Int) -> (head: CGFloat, beak: CGFloat) {
+            let d = BirdFlight.pose(key: key, amp: 0.8)
+            let head = d.filter { $0.0 > 22 && $0.0 < 27 && $0.1 < 11 && !beak.contains("\($0.0)") }
+            return (centre(head), centre(d.filter { beak.contains("\($0.0)") }))
+        }
+        let down = parts(1), up = parts(5)
+        let head = up.head - down.head, bill = up.beak - down.beak
+        #expect(abs(head) > 0.05, "the head bobs at all")
+        #expect(head * bill > 0, "the beak moves the same way as the head")
+    }
+
     /// The top and the bottom of the stroke are held: talking steadily, the wings spend
     /// longer near each than near the middle of the downstroke or the upstroke.
     @Test func topAndBottomAreHeld() {

@@ -222,7 +222,8 @@ enum BirdFlight {
                 if d > 0.05 { out.append((CGFloat(cx), CGFloat(cy + bob), CGFloat(min(0.58, 0.58 * d.squareRoot())))) }
             }
         }
-        for (x, y, r) in beak { out.append((x, y - CGFloat(bob), r)) }
+        // The body above is drawn `bob` lower (it is sampled at y - bob), so the beak moves with it.
+        for (x, y, r) in beak { out.append((x, y + CGFloat(bob), r)) }
         return out
     }
 
