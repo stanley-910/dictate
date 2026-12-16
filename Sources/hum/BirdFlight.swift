@@ -81,7 +81,7 @@ enum BirdFlight {
                 body[gy][gx] = d
             }
         }
-        // The fine head and beak ride with the body as they are.
+        // The fine beak rides with the body as it is.
         let beak = BirdDots.fine
         func unit(_ x: Double, _ y: Double) -> (Double, Double) { let l = hypot(x, y); return (x / l, y / l) }
         let nAxis = unit(8.5 - 16.4, 1.5 - 10.6), nA0 = atan2(nAxis.1, nAxis.0)
