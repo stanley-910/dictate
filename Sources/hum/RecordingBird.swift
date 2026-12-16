@@ -204,9 +204,9 @@ final class RecordingBird {
         onColour?(view.ink)
     }
 
-    /// 30 frames a second while it flies; with Reduce Motion it stays put and only its clock moves.
+    /// 30 frames a second, Reduce Motion or not: the waveform above it is drawn on them.
     private func startTimer() {
-        let every = reduceMotion ? 0.25 : PillClock.frame
+        let every = PillClock.frame
         if let timer, abs(timer.timeInterval - every) < 0.001 { return }
         timer?.invalidate()
         let timer = Timer(timeInterval: every, repeats: true) { [weak self] _ in self?.step() }
@@ -346,6 +346,8 @@ final class RecordingBird {
     static func focusedScreen() -> NSScreen? {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
         let app = AXUIElementCreateApplication(pid)
+        // An app that does not answer must not hold up the bird: give it a moment at most.
+        AXUIElementSetMessagingTimeout(app, 0.1)
         var window: CFTypeRef?, pos: CFTypeRef?, size: CFTypeRef?
         if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success, let w = window,
            AXUIElementCopyAttributeValue(w as! AXUIElement, kAXPositionAttribute as CFString, &pos) == .success,
