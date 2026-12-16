@@ -7,27 +7,30 @@ struct WelcomeTourTests {
     typealias T = WelcomeTour
     static let key = "control+space"
 
-    /// Walking the happy path: hello, a dictation, a cancel, the rewind, goodbye.
+    /// Walking the happy path: hello, a dictation, a rewind, the look, goodbye.
     @Test func happyPath() {
         var step = T.Step.hello
         var said: [String] = []
-        for e in [T.Event.helloSaid, .started, .delivered, .next, .started, .cancelled, .next] {
+        for e in [T.Event.helloSaid, .started, .delivered, .next, .started, .rewound, .rewound, .delivered, .next, .started, .delivered, .next] {
             let (s, line) = T.after(step, e, key: Self.key)
             step = s
             if let line { said.append(line) }
         }
         #expect(step == .goodbye)
-        #expect(said == [T.Line.yourTurn(Self.key), T.Line.listening(Self.key), T.Line.landed, T.Line.cancelLesson,
-                         T.Line.cancelDone, T.Line.goodbye])
+        #expect(said == [T.Line.yourTurn(Self.key), T.Line.listening(Self.key), T.Line.landed, T.Line.rewindLesson,
+                         T.Line.rewound(Self.key), T.Line.rewindDone, T.Line.look, T.Line.goodbye])
     }
 
     @Test func offThePath() {
         // Nothing heard goes back to trying, and says so.
         #expect(T.after(.listening, .nothingHeard, key: Self.key) == (.yourTurn, T.Line.nothingHeard))
-        // A paste in the cancel lesson is fine; it asks again.
-        #expect(T.after(.cancelLesson, .delivered, key: Self.key) == (.cancelLesson, T.Line.thatWorksToo))
+        // A take in the rewind lesson that never rewound asks again; so does a cancel.
+        #expect(T.after(.rewindLesson, .delivered, key: Self.key) == (.rewindLesson, T.Line.noRewind))
+        #expect(T.after(.rewound, .cancelled, key: Self.key) == (.rewindLesson, T.Line.rewindAgain))
+        // The lesson can be passed over.
+        #expect(T.after(.rewindLesson, .next, key: Self.key) == (.look, T.Line.look))
         // Skip from anywhere ends it; nothing after goodbye.
-        for s in [T.Step.hello, .yourTurn, .listening, .landed, .cancelLesson, .rewindLesson] {
+        for s in [T.Step.hello, .yourTurn, .listening, .landed, .rewindLesson, .rewound, .rewindLanded, .look] {
             #expect(T.after(s, .skip, key: Self.key) == (.goodbye, T.Line.goodbye))
         }
         #expect(T.after(.goodbye, .started, key: Self.key) == (.goodbye, nil))
@@ -39,8 +42,8 @@ struct WelcomeTourTests {
 
     /// The bubble never resizes as words appear, and wraps long lines.
     @MainActor @Test func bubbleSizes() {
-        let short = SpeechBubble.size(for: T.Line.hello), long = SpeechBubble.size(for: T.Line.cancelDone)
-        #expect(short.width <= SpeechBubble.maxTextWidth + 2 * SpeechBubble.padding.width)
+        let short = SpeechBubble.size(for: T.Line.hello), long = SpeechBubble.size(for: T.Line.rewindLesson)
+        #expect(short.width <= SpeechBubble.maxTextWidth + 2 * SpeechBubble.padding.width + SpeechBubble.tail + 2 * BubbleView.margin)
         #expect(long.height > short.height)
         // On the beak's side either way.
         let bird = NSRect(x: 500, y: 300, width: 120, height: 100)
@@ -58,13 +61,21 @@ struct WelcomeTourTests {
         }
     }
 
+    /// Gaz stands far enough off the window that the waveform under him stays off it,
+    /// leaning his most toward it.
+    @Test func gazStandsClearOfTheWindow() {
+        let edge = T.besideWindow - Indicator.bareWidth / 2 - abs(RecordingBird.spanOffset(face: -1)) - BirdMotion.Hover.most
+        #expect(edge > 0)
+    }
+
     /// The practice window's lesson strip follows the steps.
     @Test func lessonStrip() {
         #expect(T.progress(.yourTurn) == .init(current: 0, done: 0))
         #expect(T.progress(.listening) == .init(current: 0, done: 0))
         #expect(T.progress(.landed) == .init(current: 1, done: 1))
-        #expect(T.progress(.cancelLesson) == .init(current: 1, done: 1))
-        #expect(T.progress(.rewindLesson) == .init(current: 2, done: 2))
+        #expect(T.progress(.rewindLesson) == .init(current: 1, done: 1))
+        #expect(T.progress(.rewindLanded) == .init(current: 2, done: 2))
+        #expect(T.progress(.look) == .init(current: 2, done: 2))
         #expect(T.progress(.goodbye) == .init(current: 3, done: 3))
     }
 
@@ -86,7 +97,7 @@ struct WelcomeTourTests {
 
     /// A line that wraps is narrowed to even lines without gaining one.
     @Test @MainActor func bubbleLinesComeOutEven() {
-        let text = T.Line.cancelDone
+        let text = T.Line.noRewind
         let s = BubbleView.attributed(text, shown: text.count)
         let full = s.boundingRect(with: NSSize(width: SpeechBubble.maxTextWidth, height: 400), options: [.usesLineFragmentOrigin, .usesFontLeading])
         let even = SpeechBubble.textSize(for: text)
@@ -188,8 +199,8 @@ struct WelcomeTourTests {
         PillStyle.typeface = .init(family: "Charter")
         let cell = NSSize(width: 420, height: 190), scale: CGFloat = 2
         let cases: [(dark: Bool, facing: CGFloat, text: String, screen: CGFloat)] = [
-            (false, 1, T.Line.hello, 1), (false, -1, T.Line.cancelDone, 1),
-            (true, 1, T.Line.cancelDone, 1), (true, -1, T.Line.yourTurn(Self.key), 1),
+            (false, 1, T.Line.hello, 1), (false, -1, T.Line.rewindLesson, 1),
+            (true, 1, T.Line.rewindLesson, 1), (true, -1, T.Line.yourTurn(Self.key), 1),
         ] + SpeechBubble.screenIn.dropLast().map { (false, 1, T.Line.hello, $0) }
           + SpeechBubble.screenIn.dropLast().map { (true, 1, T.Line.hello, $0) }
         let sheet = Self.bitmap(NSSize(width: cell.width, height: cell.height * CGFloat(cases.count)), scale: scale) {
@@ -200,7 +211,7 @@ struct WelcomeTourTests {
         }
         try sheet.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("\(stem)-sheet.png"))
 
-        for (dark, facing, text) in [(false, CGFloat(1), T.Line.hello), (true, -1, T.Line.cancelDone)] {
+        for (dark, facing, text) in [(false, CGFloat(1), T.Line.hello), (true, -1, T.Line.rewindLesson)] {
             // (screen, shown, seconds held)
             let tick = 1 / BirdFlight.fps
             var frames: [(CGFloat?, Int, Double)] = [(nil, 0, 0.6)]
@@ -226,7 +237,7 @@ struct WelcomeTourTests {
         // The practice window waiting, after the first dictation, and at the last lesson, at 2x.
         let ps = PracticeView.size
         let states: [(T.Step, String, Bool)] = [(.yourTurn, "", false), (.landed, "Testing one two, this is my first dictation.", true),
-                                                (.rewindLesson, "Testing one two, this is my first dictation.", true)]
+                                                (.look, "Testing one two, this is my first dictation.", true)]
         let strip = Self.bitmap(NSSize(width: ps.width + 40, height: (ps.height + 40) * CGFloat(states.count)), scale: scale) {
             for (i, (step, words, next)) in states.enumerated() {
                 let y = CGFloat(states.count - 1 - i) * (ps.height + 40)
@@ -235,7 +246,8 @@ struct WelcomeTourTests {
                 let v = PracticeView(frame: NSRect(origin: .zero, size: ps))
                 v.text.string = words
                 v.next.isHidden = !next
-                v.next.title = step == .rewindLesson ? "Finish" : "Next"
+                v.next.title = step == .look ? "Finish" : "Next"
+                v.picking = step == .look
                 v.progress = T.progress(step)
                 let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
                 v.cacheDisplay(in: v.bounds, to: rep)

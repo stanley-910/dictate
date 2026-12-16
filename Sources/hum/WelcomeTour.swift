@@ -6,9 +6,9 @@ import AppKit
 /// Tour. While a take runs the real recording bird stands where Gaz was
 /// (`Indicator.tourHome`), so it reads as one bird.
 final class WelcomeTour: NSObject, NSWindowDelegate {
-    enum Step: Equatable { case hello, yourTurn, listening, landed, cancelLesson, rewindLesson, goodbye, done }
+    enum Step: Equatable { case hello, yourTurn, listening, landed, rewindLesson, rewound, rewindLanded, look, goodbye, done }
     /// What happens: the tour's own timing and buttons, and the takes it watches.
-    enum Event: Equatable { case helloSaid, started, delivered, cancelled, nothingHeard, next, skip, idle }
+    enum Event: Equatable { case helloSaid, started, rewound, delivered, cancelled, nothingHeard, next, skip, idle }
 
     /// The step after `step` on `event`, and Gaz's line for it (nil: say nothing new).
     /// `key` is the start key as Config writes it ("control+space"), shown as keycaps.
@@ -22,42 +22,54 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         case (.listening, .delivered), (.yourTurn, .delivered): return (.landed, Line.landed)
         case (.listening, .nothingHeard), (.yourTurn, .nothingHeard): return (.yourTurn, Line.nothingHeard)
         case (.listening, .cancelled): return (.yourTurn, Line.yourTurn(key))
-        case (.landed, .next): return (.cancelLesson, Line.cancelLesson)
-        case (.cancelLesson, .cancelled): return (.rewindLesson, Line.cancelDone)
-        case (.cancelLesson, .delivered): return (.cancelLesson, Line.thatWorksToo)
-        case (.cancelLesson, .next): return (.rewindLesson, Line.rewindLesson)
-        case (.rewindLesson, .delivered): return (.rewindLesson, Line.rewindDone)
-        case (.rewindLesson, .next): return (.goodbye, Line.goodbye)
+        case (.landed, .next): return (.rewindLesson, Line.rewindLesson)
+        // Mid-take, the scroll took words back: now the right one.
+        case (.rewindLesson, .rewound): return (.rewound, Line.rewound(key))
+        case (.rewound, .rewound): return (.rewound, nil)
+        case (.rewound, .delivered): return (.rewindLanded, Line.rewindDone)
+        case (.rewindLesson, .delivered): return (.rewindLesson, Line.noRewind)
+        case (.rewindLesson, .cancelled), (.rewound, .cancelled), (.rewound, .nothingHeard): return (.rewindLesson, Line.rewindAgain)
+        case (.rewindLesson, .next): return (.look, Line.look)
+        case (.rewindLanded, .next): return (.look, Line.look)
+        case (.look, .next): return (.goodbye, Line.goodbye)
+        // Trying a pattern out: no comment.
+        case (.look, _): return (.look, nil)
         case (_, .nothingHeard): return (step, Line.nothingHeard)
         default: return (step, nil)
         }
     }
 
-    /// The practice window's lesson strip: the lesson under way and how many are done.
+    /// Talk · Rewind · Look in the practice window: the lesson under way and how many are done.
     struct Progress: Equatable { var current: Int; var done: Int }
     static func progress(_ step: Step) -> Progress {
         switch step {
         case .hello, .yourTurn, .listening: Progress(current: 0, done: 0)
-        case .landed, .cancelLesson: Progress(current: 1, done: 1)
-        case .rewindLesson: Progress(current: 2, done: 2)
+        case .landed, .rewindLesson, .rewound: Progress(current: 1, done: 1)
+        case .rewindLanded, .look: Progress(current: 2, done: 2)
         case .goodbye, .done: Progress(current: 3, done: 3)
         }
     }
 
+    /// Gaz is a cheeky Brit.
     enum Line {
-        static let hello = "Hi! I’m Gaz. Welcome to Hum."
-        static func yourTurn(_ key: String) -> String { "Press ⟦\(key)⟧ and say anything." }
-        static let whenReady = "Whenever you’re ready."
-        static func listening(_ key: String) -> String { "I’m listening. Press ⟦\(key)⟧ again when you’re done." }
-        static let landed = "That’s it. It goes wherever your cursor is."
-        static let nothingHeard = "I didn’t catch that. Try again, a little closer."
-        static let cancelLesson = "Changed your mind? Start again, then press ⟦esc⟧ or tap ⟦control⟧ twice."
-        static let cancelDone = "Gone. Nothing was typed. Last one: while you talk, scroll on me to take words back."
-        static let thatWorksToo = "That works too. Try once more and cancel it this time."
-        static let rewindLesson = "Said it wrong? While you talk, scroll on me to take words back."
-        static let rewindDone = "Only what’s left gets typed."
-        static let goodbye = "I’ll show up whenever you talk. Everything else is in the menu bar."
+        static let hello = "Alright? I’m Gaz. Welcome to Hum."
+        static func yourTurn(_ key: String) -> String { "Go on then. Press ⟦\(key)⟧ and say anything." }
+        static let whenReady = "No rush. Whenever you fancy."
+        static func listening(_ key: String) -> String { "I’m all ears. Press ⟦\(key)⟧ again when you’re done." }
+        static let landed = "Lovely. It goes wherever your cursor is."
+        static let nothingHeard = "Didn’t catch that, mate. Bit closer to the mic?"
+        static let rewindLesson = "Say you muck it up. Start a take, say “lunch on Tuesday”, then scroll left on me to take back “Tuesday”."
+        static func rewound(_ key: String) -> String { "Spot on. Now say “Wednesday” and press ⟦\(key)⟧." }
+        static let noRewind = "That went in whole. Have another go, and scroll left on me before you stop."
+        static let rewindAgain = "No worries. Again: “lunch on Tuesday”, then scroll left on me."
+        static let rewindDone = "Sorted. Only what’s left gets typed."
+        static let look = "Now make me look the part. Pick my waves, and have a natter to try them on."
+        static let goodbye = "Right, I’ll pop up whenever you talk. ⟦esc⟧ bins a take. The rest is in the menu bar. Cheerio!"
     }
+
+    /// How far right of the practice window Gaz stands, his centre from its edge:
+    /// far enough that the waveform under him, wingtip to beak, stays off it.
+    static var besideWindow: CGFloat { Indicator.bareWidth / 2 + 16 }
 
     private(set) var step: Step = .done
     private let key: String
@@ -73,6 +85,8 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
     private(set) var home: (point: CGPoint, screen: NSScreen?)?
     /// The tour is over (finished, skipped or closed).
     var onEnd: (() -> Void)?
+    /// A waveform pattern picked in the last lesson.
+    var onPickWave: ((PillLook.Wave) -> Void)?
 
     init(key: String) {
         self.key = key
@@ -117,6 +131,11 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
     }
 
     func delivered() { finishedTake(.delivered, gazBackAfter: 1.4) }
+    /// Mid-take, a scroll on the bird took words back.
+    func rewound() {
+        guard recording, step != .done else { return }
+        handle(.rewound)
+    }
     func cancelled() { finishedTake(.cancelled, gazBackAfter: 0.5) }
     func nothingHeard() { finishedTake(.nothingHeard, gazBackAfter: 0.9) }
 
@@ -146,8 +165,9 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         let (next, line) = WelcomeTour.after(step, event, key: key)
         step = next
         if let line { say(line) }
-        practice?.next.isHidden = ![.landed, .cancelLesson, .rewindLesson].contains(step)
-        practice?.next.title = step == .rewindLesson ? "Finish" : "Next"
+        practice?.next.isHidden = ![.landed, .rewindLesson, .rewindLanded, .look].contains(step)
+        practice?.next.title = step == .look ? "Finish" : "Next"
+        practice?.picking = step == .look
         practice?.progress = WelcomeTour.progress(step)
         switch step {
         case .yourTurn:
@@ -203,7 +223,8 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         let screen = NSScreen.main ?? NSScreen.screens.first
         let room = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let size = PracticeView.size
-        let w = NSWindow(contentRect: NSRect(x: (room.midX - size.width / 2).rounded(), y: (room.minY + room.height * 0.3).rounded(),
+        // With Gaz off its right side, the two of them sit about the middle.
+        let w = NSWindow(contentRect: NSRect(x: (room.midX - size.width / 2 - WelcomeTour.besideWindow / 2).rounded(), y: (room.minY + room.height * 0.3).rounded(),
                                              width: size.width, height: size.height),
                          styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "Try Hum"
@@ -221,11 +242,13 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
         view.next.target = self
         view.next.action = #selector(nextPressed)
         view.next.isHidden = true
+        view.picker.onPick = { [weak self] wave in self?.onPickWave?(wave) }
         w.contentView = view
         window = w
         practice = view
-        // Gaz stands over the window's top right corner.
-        home = (CGPoint(x: w.frame.maxX - 46, y: w.frame.maxY + RecordingBird.footprint.height / 2 - 6), screen)
+        // Gaz stands off the window's right side, near its top: his waveform hangs under him
+        // clear of the window, and his line has room over it.
+        home = (CGPoint(x: w.frame.maxX + WelcomeTour.besideWindow, y: w.frame.maxY - 10), screen)
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
         w.makeFirstResponder(view.text)

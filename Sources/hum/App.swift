@@ -167,7 +167,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         super.init()
         dictation.recorder.onLevel = levelHandler()
         PillStyle.typeface = .init(config)
-        indicator.look = PillLook(config)
+        indicator.look = shownLook
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
         indicator.birdEnabled = config.pillBird
         indicator.birdMatchesBackground = config.birdMatchesBackground
@@ -406,7 +406,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         controlTapsOn = Self.controlTapsAllowed(config, hotkeys: hotkeys)
         dictation.recorder.onLevel = levelHandler()
         PillStyle.typeface = .init(config)
-        indicator.look = PillLook(config)
+        indicator.look = shownLook
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
         indicator.birdEnabled = config.pillBird
         indicator.birdMatchesBackground = config.birdMatchesBackground
@@ -703,6 +703,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private func rewind(from cut: Int, to end: Int) {
         guard recording else { return }
         dictation.rewind(from: cut, to: end)
+        tour?.rewound()
         log(String(format: "rewound %.1f s, to %.1f s", Double(end - cut) / Recorder.targetRate, Double(cut) / Recorder.targetRate))
     }
 
@@ -1605,16 +1606,29 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
 
     /// Gaz's tour: once on a new install, and from the menu.
     private var tour: WelcomeTour?
+    /// The tour shows plain bars until a pattern is picked in its last lesson.
+    private var tourBars = false { didSet { indicator.look = shownLook } }
+    private var shownLook: PillLook {
+        var look = PillLook(config)
+        if tourBars { look.wave = .bars }
+        return look
+    }
 
     @objc private func startTour() {
         guard tour == nil, !recording else { return }
         let t = WelcomeTour(key: config.hotkey)
+        t.onPickWave = { [weak self] wave in
+            self?.tourBars = false
+            self?.settingsWindow.model.set("pillWave", wave.rawValue)
+        }
         t.onEnd = { [weak self] in
+            self?.tourBars = false
             self?.indicator.tourHome = nil
             self?.indicator.tourBirdAt = nil
             self?.tour = nil
         }
         tour = t
+        tourBars = true
         t.start()
         indicator.tourHome = t.home
         indicator.tourBirdAt = { [weak t] in t?.gazPosition }
