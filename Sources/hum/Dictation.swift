@@ -56,7 +56,10 @@ final class Dictation {
         live = transcriber.begin(audio) { [transcriber] text in
             guard let take else { return }
             take.checkpoint(audio)
-            take.saveText(transcriber.config.postProcess(text))
+            // Never an empty text (all of it taken back, or taken out by the rules):
+            // it would take the last transcript's place.
+            let processed = transcriber.config.postProcess(text)
+            if !processed.isEmpty { take.saveText(processed) }
         }
         checkpoints?.cancel()
         checkpoints = nil
@@ -78,21 +81,27 @@ final class Dictation {
     /// Takes back samples `cut..<end` of the recording in progress, audio
     /// and decoded pieces both. `end` is where the take stood when the
     /// rewind began: anything said since is kept and follows on from `cut`.
-    func rewind(from cut: Int, to end: Int) {
+    /// `kept`: the caption's words left dark (`WaveView.Edit.keptText`), the
+    /// text kept before the cut; nil if there was no caption yet.
+    func rewind(from cut: Int, to end: Int, keeping kept: [Rewind.Word]? = nil) {
         guard recorder.isRecording, cut < end else { return }
         recorder.remove(cut..<end)
-        live?.rewind(to: cut)
-        take?.rewind(to: cut)
+        if let live {
+            live.rewind(to: cut, keeping: kept) { take?.rewind(to: cut) }
+        } else {
+            take?.rewind(to: cut)
+        }
     }
 
     /// What was said in the recording in progress up to sample `end`, with
     /// each word's estimated place (`Rewind.place`). Completion on main.
-    func preview(upTo end: Int, completion: @escaping ([Rewind.Word]) -> Void) {
-        guard let live else { return completion([]) }
+    /// `trustFrom`: where its words stand for all that was said (`LiveTranscript.preview`).
+    func preview(upTo end: Int, completion: @escaping (_ words: [Rewind.Word], _ trustFrom: Int?) -> Void) {
+        guard let live else { return completion([], nil) }
         let recorded = recorder.recorded(from: 0)
-        live.preview(upTo: end) { spans in
+        live.preview(upTo: end) { spans, trustFrom in
             let words = Rewind.place(spans, in: recorded, rate: Int(Recorder.targetRate))
-            DispatchQueue.main.async { completion(words) }
+            DispatchQueue.main.async { completion(words, trustFrom) }
         }
     }
 

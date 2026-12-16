@@ -211,6 +211,28 @@ import Testing
         #expect(try Self.bytes(t.audioURL) == Self.written16k(rec.pcm))
     }
 
+    /// A rewind lets the saved text go (it may hold words taken back), and
+    /// last.txt goes back to the newest text left until it is saved again.
+    @Test func aRewindLetsTheSavedTextGo() throws {
+        let a = Self.take(30), b = Self.take(31)
+        a.saveAudio([Float](repeating: 0.1, count: 16_000), done: true)
+        a.saveText("first")
+        let rec = Growing()
+        b.begin()
+        rec.pcm = Self.speech(1, seed: 4)
+        b.checkpoint(rec.audio)
+        b.saveText("we could keep both")
+        Recovery.flush()
+        #expect(Recovery.lastText == "we could keep both")
+        b.rewind(to: 8_000)
+        Recovery.flush()
+        #expect(b.text == nil)
+        #expect(Recovery.lastText == "first")
+        b.saveText("we could keep one")
+        Recovery.flush()
+        #expect(Recovery.lastText == "we could keep one")
+    }
+
     @Test func aCrashLeavesARecoverableRecording() throws {
         let t = Self.take(22), rec = Growing()
         t.begin()

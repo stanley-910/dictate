@@ -175,10 +175,24 @@ enum Recovery {
 
         /// The recording was cut back to sample `cut` (`Recorder.remove`):
         /// the checkpoint drops what is past it, and the samples that moved
-        /// up are appended by the next checkpoint.
+        /// up are appended by the next checkpoint. The text saved so far may
+        /// hold words taken back, so it goes until the text is saved again.
         func rewind(to cut: Int) {
             write {
                 if finished.contains(id) { return }
+                let fm = FileManager.default
+                if fm.fileExists(atPath: textURL.path) {
+                    try? fm.removeItem(at: textURL)
+                    // `last.txt` goes back to the newest text left, until this one is saved again.
+                    if (try? fm.destinationOfSymbolicLink(atPath: Recovery.textURL.path)) == "recordings/" + textURL.lastPathComponent {
+                        let names = (try? fm.contentsOfDirectory(atPath: recordings.path)) ?? []
+                        if let newest = names.filter({ $0.hasSuffix(".txt") }).sorted(by: >).first {
+                            try? link(recordings.appendingPathComponent(newest), as: Recovery.textURL)
+                        } else {
+                            try? fm.removeItem(at: Recovery.textURL)
+                        }
+                    }
+                }
                 let have = written()
                 guard cut < have else { return }
                 let file = try FileHandle(forUpdating: partialURL)

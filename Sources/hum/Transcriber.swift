@@ -24,6 +24,9 @@ final class Transcriber {
     private var loadedFor: String?
     /// Whether the loaded model takes `transcriptStyle`. On `queue` only.
     private var takesStyle = false
+    /// Whether the latest `decode` kept only the text before a loop, so
+    /// missed some of what was said. On `queue` only.
+    fileprivate private(set) var lastDecodeShort = false
     fileprivate let queue = DispatchQueue(label: "hum.transcriber")
     private var pressure: DispatchSourceMemoryPressure?
 
@@ -189,6 +192,7 @@ final class Transcriber {
 
     /// Audio as the model gets it, pauses already shortened. On `queue` only.
     fileprivate func decode(_ audio: [Float], halvings: Int = 2) throws -> String {
+        lastDecodeShort = false
         try load()
         guard let session else { throw HumError.notLoaded }
         var options = RunOptions()
@@ -212,6 +216,7 @@ final class Transcriber {
             let rate = Int(Recorder.targetRate)
             guard halvings > 0, audio.count >= 2 * rate else {
                 log("piece of \(seconds(audio.count)) s looped; keeping its text up to the loop")
+                lastDecodeShort = true
                 return Loop.cut(partial).trimmingCharacters(in: .whitespacesAndNewlines)
             }
             log("piece of \(seconds(audio.count)) s looped; decoding it in two halves")
@@ -219,6 +224,8 @@ final class Transcriber {
             let halves = try [Array(audio[..<mid]), Array(audio[mid...])].map {
                 try run($0, session: session, options: options, halvings: halvings - 1)
             }
+            // A half with speech that decodes to nothing: some of what was said is missing.
+            if halves.contains(where: \.isEmpty) { lastDecodeShort = true }
             return halves.filter { !$0.isEmpty }.joined(separator: " ")
         }
     }
@@ -274,13 +281,21 @@ extension Chunker {
     /// enough of it has arrived (`probeReach`). Reads at most `probeLimit`
     /// each side, and the side before only once the side after is in.
     func probeClip(at end: Int, threshold: Float, _ audio: (Range<Int>) -> [Float], done: Bool) -> [Float]? {
+        probeClipReach(at: end, threshold: threshold, audio, done: done)?.clip
+    }
+
+    /// `probeClip`, and how far past `end` it reads. It reads nothing before
+    /// `floor` (a rewind's cut: the audio before it may hold the start of a
+    /// word taken back).
+    func probeClipReach(at end: Int, threshold: Float, _ audio: (Range<Int>) -> [Float], done: Bool,
+                        floor: Int = 0) -> (clip: [Float], ahead: Int)? {
         let limit = Int(Self.probeLimit * Double(rate))
         let after = audio(end..<(end + limit))
         guard let ahead = probeReach(after, threshold: threshold, complete: done) else { return nil }
-        let before = audio(max(0, end - limit)..<end)
+        let before = audio(min(end, max(floor, end - limit))..<end)
         // Never nil: the side before is complete.
         let back = probeReach(before.reversed(), threshold: threshold, complete: true) ?? before.count
-        return Array(before.suffix(back) + after.prefix(ahead))
+        return (Array(before.suffix(back) + after.prefix(ahead)), min(ahead, after.count))
     }
 }
 
@@ -309,7 +324,7 @@ struct LiveAudio {
 /// The decoded pieces of one recording. A piece that fails is logged and
 /// marked "[…]" in the text instead of failing the whole recording, so one
 /// bad stretch never costs everything around it. On the transcriber's queue.
-private struct Pieces {
+struct Pieces {
     static let gap = "[…]"
     let chunker: Chunker
     private var parts: [Part] = []
@@ -325,12 +340,13 @@ private struct Pieces {
     private struct Part {
         /// Empty when it had no speech, `gap` when it failed.
         var text: String
-        /// Where it ends in the recording.
-        let end: Int
+        /// Where it ends in the recording. A rewind that cuts in the quiet
+        /// after it moves it on to the cut.
+        var end: Int
         /// Its room level, which the probe of the cut at its end uses too.
         let threshold: Float
         /// Whether another piece follows, and so a seam to probe.
-        let cut: Bool
+        var cut: Bool
         /// Whether a pause ended it early (`Chunker.eagerSeconds`).
         var early = false
         /// Samples the model was fed for it.
@@ -338,6 +354,21 @@ private struct Pieces {
         var probed = false
         /// What a decode across the cut heard.
         var probe: String?
+        /// How far into the recording the audio for `probe` went.
+        var probeEnd: Int?
+        /// Whether its text stops at a loop, short of what was said, or is
+        /// nothing though it had speech.
+        var short = false
+        /// Whether it ends at a rewind's cut.
+        var atCut = false
+        /// The words it was made of, with their places, when a rewind made it
+        /// of a caption's words rather than a decode.
+        var words: [Rewind.Word]?
+        /// Whether a rewind's cut is at its end or within a probe's reach of it:
+        /// its text may be words the user saw kept, and the audio after it may
+        /// have lost a kept word or still hold the start of one taken back, so a
+        /// decode across its end never puts a word back at the seam.
+        var rewound = false
 
         var spoken: Bool { !text.isEmpty && text != Pieces.gap }
     }
@@ -360,6 +391,7 @@ private struct Pieces {
         do {
             let audio = Silence.squeeze(chunk, maxPause: chunker.maxPause, rate: chunker.rate, threshold: threshold)
             part.text = try transcriber.decode(audio)
+            part.short = transcriber.lastDecodeShort || part.text.isEmpty
             part.fed = audio.count
         } catch {
             log("piece \(count + 1) of \(seconds(chunk.count)) s failed: \(error)")
@@ -376,12 +408,15 @@ private struct Pieces {
     /// lined up, as `take`, the combined decode serving as the seam's probe.
     /// `audio(range)` is the recording in that range.
     mutating func takeLast(_ chunk: [Float], at start: Int, audio: (Range<Int>) -> [Float], with transcriber: Transcriber) {
-        guard let i = parts.indices.last, parts[i].cut, parts[i].spoken, !parts[i].probed, chunker.maxSeconds > 0,
+        guard let i = parts.indices.last, parts[i].cut, parts[i].spoken, !parts[i].probed, !parts[i].rewound, chunker.maxSeconds > 0,
               Silence.speechSeconds(chunk, rate: chunker.rate) >= Silence.minSpeechSeconds else {
             return take(chunk, at: start, cut: false, with: transcriber)
         }
         let end = parts[i].end, threshold = parts[i].threshold
-        let before = audio(max(0, end - Int(Chunker.probeLimit * Double(chunker.rate)))..<end)
+        // Its reach back stops at a rewind's cut, whose audio may hold the
+        // start of a word taken back for the decode to line up against.
+        let reach = Int(Chunker.probeLimit * Double(chunker.rate))
+        let before = audio(min(end, max(cutBefore(i), end - reach))..<end)
         let back = chunker.probeReach(before.reversed(), threshold: threshold, complete: true) ?? before.count
         let window = Silence.squeeze(Array(before.suffix(back)) + chunk, maxPause: chunker.maxPause, rate: chunker.rate, threshold: threshold)
         guard window.count <= Int(chunker.maxSeconds * Double(chunker.rate)) else {
@@ -413,8 +448,10 @@ private struct Pieces {
         for i in parts.indices where parts[i].cut && !parts[i].probed {
             let part = parts[i]
             guard part.spoken else { parts[i].probed = true; continue }
-            guard let clip = chunker.probeClip(at: part.end, threshold: part.threshold, audio, done: done) else { continue }
+            guard let (clip, ahead) = chunker.probeClipReach(at: part.end, threshold: part.threshold, audio, done: done,
+                                                             floor: cutBefore(i)) else { continue }
             parts[i].probed = true
+            parts[i].probeEnd = part.end + ahead
             guard Silence.speechSeconds(clip, rate: chunker.rate) >= Silence.minSpeechSeconds else { continue }
             let t0 = Date()
             do {
@@ -428,6 +465,12 @@ private struct Pieces {
         }
     }
 
+    /// Where the latest rewind's cut before piece `i`'s end is: a probe of a
+    /// later seam reads no further back.
+    private func cutBefore(_ i: Int) -> Int {
+        parts[..<i].last(where: \.atCut)?.end ?? 0
+    }
+
     /// Each piece with speech: where it sits in the recording and what the
     /// model heard, its seams not yet mended.
     var spans: [(range: Range<Int>, text: String)] {
@@ -438,18 +481,107 @@ private struct Pieces {
         }
     }
 
-    /// Forgets the pieces a cut at `cut` takes back (`Rewind.kept`) and
+    /// Forgets the pieces a cut at `cut` takes back (`Rewind.keep`) and
     /// returns where decoding picks up. The last kept piece's seam is probed
     /// again: its probe heard audio that is gone.
-    mutating func rewind(to cut: Int) -> Int {
-        parts.removeSubrange(Rewind.kept(parts.map(\.end), cut: cut)...)
+    ///
+    /// With `shown`, the words the user saw left dark, of a sure caption that took
+    /// the pieces up to `captionFrom` and decoded on in pieces ending at
+    /// `captionEnds`: what is left before the cut becomes those pieces with
+    /// those words, not decoded again, and decoding picks up at the cut. Its
+    /// audio may still hold the start of a word taken back (word places are
+    /// estimates); decoded again with what is said next, the model would hear
+    /// that word and keep it. Quiet with no words at the end goes to the
+    /// piece before, so its seam still meets what is said next.
+    /// `threshold(start)` is the room level of the recording from `start` to the cut.
+    mutating func rewind(to cut: Int, keeping shown: [Rewind.Word]?, trusted: Bool = true, captionFrom: Int?, captionEnds: [Int],
+                         threshold: (Int) -> Float) -> Int {
+        // Only a caption trusted up to the cut stands for all that was said.
+        var kept = trusted && captionFrom != nil ? shown : nil, captionFrom = captionFrom, captionEnds = captionEnds
+        // A piece an earlier rewind made of a caption's words is never decoded
+        // again (its audio may hold the start of a word that rewind took).
+        // Without a sure caption now, a cut in it keeps the words shown dark
+        // in it (`shown`), or with none shown, its own words by the same rule.
+        if kept == nil, let i = parts.firstIndex(where: { $0.end > cut }), let words = parts[i].words {
+            let from = i > 0 ? parts[i - 1].end : 0
+            kept = shown.map { $0.filter { $0.start >= from } } ?? Rewind.kept(words, line: cut)
+            captionFrom = from
+            captionEnds = []
+        }
+        let plan = Rewind.keep(parts.map(\.end), cut: cut, captionFrom: captionFrom, captionEnds: captionEnds, kept: kept)
+        parts.removeSubrange(plan.pieces...)
+        let protect = plan.left != nil
+        // A probe that read past the cut heard audio that is gone: probed again.
+        for i in Rewind.reprobed(parts.map { $0.probed ? $0.probeEnd ?? 0 : nil }, cut: cut) {
+            parts[i].probed = false
+            parts[i].probe = nil
+            parts[i].probeEnd = nil
+        }
+        if let left = plan.left {
+            for (i, piece) in left.enumerated() {
+                let start = parts.last?.end ?? 0
+                if piece.words.isEmpty, i == left.count - 1, let last = parts.indices.last {
+                    // Its words go with it: its audio now runs on to the cut, so a
+                    // later rewind in it must cut by them, never decode it again.
+                    let from = last > 0 ? parts[last - 1].end : 0
+                    // With none of them in it, a spoken piece is decoded again instead.
+                    if parts[last].words == nil, let kept {
+                        let words = kept.filter { $0.start >= from }
+                        // Nor one that failed or stopped at a loop: it is decoded again too.
+                        if !parts[last].short, parts[last].text != Self.gap, !words.isEmpty || !parts[last].spoken {
+                            parts[last].words = Rewind.within(words, from..<piece.end)
+                        }
+                    }
+                    parts[last].end = piece.end
+                } else {
+                    var part = Part(text: piece.words.map(\.text).joined(separator: " "), end: piece.end,
+                                    threshold: threshold(start), cut: true, rewound: true)
+                    part.words = Rewind.within(piece.words, start..<piece.end)
+                    parts.append(part)
+                }
+            }
+        }
+        // A piece made of words may have lost the audio of one of them (the
+        // cut errs toward taking more): a probe of the seam before it could
+        // line what is said next up against it and put a word back, so that
+        // seam never puts one back.
+        // A probe that heard only audio before the cut stands: what it restores was said.
+        for j in parts.indices.dropFirst() where parts[j].words != nil && !parts[j - 1].probed { parts[j - 1].rewound = true }
+        // The last piece kept meets what is said next.
         if let last = parts.indices.last {
             parts[last].probed = false
             parts[last].probe = nil
+            parts[last].probeEnd = nil
+            if protect {
+                parts[last].rewound = true
+                parts[last].atCut = true
+                parts[last].cut = true
+            }
         }
         skipped = parts.filter { $0.text == Self.gap }.count
         return parts.last?.end ?? 0
     }
+
+    /// The last piece's seam as a probe heard it, for tests.
+    mutating func setProbe(_ probe: String) {
+        guard let last = parts.indices.last else { return }
+        (parts[last].probed, parts[last].probe, parts[last].probeEnd) = (true, probe, parts[last].end)
+    }
+
+    /// A piece as a decode would add it, for tests: `text` heard up to `end`,
+    /// and what a probe of its seam heard up to `probeEnd`.
+    mutating func add(_ text: String, end: Int, probe: String? = nil, probeEnd: Int? = nil) {
+        var part = Part(text: text, end: end, threshold: Silence.minimumRMS, cut: true)
+        if let probe { (part.probed, part.probe, part.probeEnd) = (true, probe, probeEnd ?? end) }
+        parts.append(part)
+    }
+
+    /// Whether a piece failed to decode or stopped at a loop, so some of its
+    /// words are missing from `spans`.
+    /// Where its pieces can be trusted from: past the end of the last that
+    /// failed, stopped at a loop or gave nothing for speech. A caption's
+    /// words stand for what was said only after it.
+    var trustFrom: Int { parts.last(where: { $0.short || $0.text == Self.gap })?.end ?? 0 }
 
     /// The text; a failure only when no piece decoded (a missing model, say).
     var result: Result<String, Error> {
@@ -465,9 +597,13 @@ private struct Pieces {
         var joined = 0
         for i in parts.indices.dropLast() where parts[i].spoken && parts[i + 1].spoken {
             guard let probe = parts[i].probe else { continue }
-            let (left, right) = Seam.mend(texts[i], texts[i + 1], probe: probe)
+            let (left, right) = Seam.mend(texts[i], texts[i + 1], probe: probe, rewound: parts[i].rewound)
             if left != texts[i] || right != texts[i + 1] { joined += 1 }
             (texts[i], texts[i + 1]) = (left, right)
+        }
+        // Nothing said after a rewind's words: the sentence ends as the probe heard it.
+        if let last = parts.lastIndex(where: \.spoken), parts[last].atCut, let probe = parts[last].probe {
+            texts[last] = Seam.close(texts[last], probe: probe)
         }
         return (texts.filter { !$0.isEmpty }.joined(separator: " "), joined)
     }
@@ -603,12 +739,38 @@ final class LiveTranscript {
     }
 
     /// After the recording was cut back to sample `cut` (`Recorder.remove`):
-    /// drops the pieces past it, so decoding resumes from the last one kept,
-    /// and the caption pieces past it.
-    func rewind(to cut: Int) {
+    /// drops the pieces past it and the caption pieces past it. With `kept`,
+    /// the caption's words left dark, what the cut leaves of the piece it
+    /// fell in becomes a piece of those words and decoding resumes at the
+    /// cut; without, decoding resumes from the last piece kept.
+    /// The text so far goes to `progress` again, so what was saved no longer
+    /// holds the words taken back. `before` runs at once, once no text from
+    /// before this rewind can reach `progress` any more: where the saved
+    /// text is let go (`Recovery.Take.rewind`), so it is never saved again
+    /// stale, and the text after the rewind always comes after it.
+    func rewind(to cut: Int, keeping kept: [Rewind.Word]? = nil, before: () -> Void = {}) {
+        // Read now: by the time the queue gets to it, the recording may have
+        // stopped and let its samples go.
+        let window = Int(2 * max(chunker.maxSeconds, 30) * Double(chunker.rate))
+        let from = max(0, cut - window)
+        let samples = audio.read(from..<cut)
+        pending.lock(); rewinds += 1; pending.unlock()
+        before()
         transcriber.queue.async {
-            self.cutter.rewind(to: self.pieces.rewind(to: cut))
+            // A caption with a piece that failed to decode showed less than was said: decode it all again.
+            // Pieces decoded since the caption go either way: one may hold a word it showed grey.
+            let caption = self.caption
+            let threshold = { (start: Int) in self.chunker.threshold(samples.suffix(max(0, cut - max(start, from)))) }
+            self.cutter.rewind(to: self.pieces.rewind(to: cut, keeping: kept, trusted: caption?.trustFrom.map { cut >= $0 } ?? false, captionFrom: caption?.from,
+                                                      captionEnds: self.previewed.map(\.range.upperBound), threshold: threshold))
+            self.caption = nil
             self.previewed.removeAll { $0.range.upperBound > cut }
+            // Only once the last rewind asked for is in: an earlier one's text may hold what a later one took back.
+            self.pending.lock()
+            self.rewinds -= 1
+            // Nothing decoded yet: the earlier take's saved text stays the last one.
+            if self.rewinds == 0, !self.pieces.text.isEmpty { self.progress(self.pieces.text) }
+            self.pending.unlock()
             log("rewound to \(seconds(cut)) s; \(self.pieces.count) piece\(self.pieces.count == 1 ? "" : "s") kept")
         }
     }
@@ -616,6 +778,15 @@ final class LiveTranscript {
     /// What earlier captions decoded past the live pieces, in order and without
     /// gaps (nil text: no speech there), so the next caption decodes only what is new.
     private var previewed: [(range: Range<Int>, text: String?)] = []
+    /// Rewinds asked for and not yet applied to the pieces: until they are,
+    /// the text is not given to `progress`, which saves it, as it may hold
+    /// words taken back. Guarded by `pending`.
+    private var rewinds = 0
+    private let pending = NSLock()
+
+    /// The latest caption: where its live pieces ended, and where its words
+    /// can be trusted from (`preview`). Cleared by a rewind, which changes the pieces.
+    private var caption: (from: Int, trustFrom: Int?)?
 
     /// The caption pieces that can be used again from `start` up to `end`: those
     /// running on from `start` without a gap. The last of the latest caption is
@@ -636,26 +807,40 @@ final class LiveTranscript {
     /// caption: the pieces decoded so far, what earlier captions decoded, then
     /// the rest decoded now (kept for the next caption, not as live pieces:
     /// those are cut where they always are). Completion runs on the transcriber's queue.
-    func preview(upTo end: Int, completion: @escaping ([(range: Range<Int>, text: String)]) -> Void) {
+    /// `trustFrom`: where its words stand for all that was said, from past the
+    /// last live piece that failed (`Pieces.trustFrom`); nil when a piece of
+    /// it failed to decode.
+    func preview(upTo end: Int, completion: @escaping (_ spans: [(range: Range<Int>, text: String)], _ trustFrom: Int?) -> Void) {
         transcriber.queue.async {
             var spans = self.pieces.spans
             let reused = LiveTranscript.reusable(self.previewed, from: self.decoded, upTo: end)
             var at = reused.last?.range.upperBound ?? self.decoded
             var fresh: [(range: Range<Int>, text: String?)] = []
+            // Pieces past one that failed are shown but not kept for the next caption.
+            var failed: Int?
             let rest = self.audio.read(at..<max(at, end))
             for chunk in self.chunker.split(rest) where !chunk.isEmpty {
                 defer { at += chunk.count }
                 let range = at..<(at + chunk.count)
-                guard Silence.speechSeconds(chunk, rate: self.chunker.rate) >= Silence.minSpeechSeconds,
-                      let text = try? self.transcriber.decode(self.chunker.squeeze(chunk)), !text.isEmpty else {
+                guard Silence.speechSeconds(chunk, rate: self.chunker.rate) >= Silence.minSpeechSeconds else {
                     fresh.append((range, nil)); continue
                 }
-                fresh.append((range, text))
+                do {
+                    let text = try self.transcriber.decode(self.chunker.squeeze(chunk))
+                    // Cut short at a loop, or nothing from speech: its words may not be all that was said.
+                    if self.transcriber.lastDecodeShort || text.isEmpty, failed == nil { failed = fresh.count }
+                    fresh.append((range, text.isEmpty ? nil : text))
+                } catch {
+                    log("rewind caption piece failed: \(error)")
+                    if failed == nil { failed = fresh.count }
+                    fresh.append((range, nil))
+                }
             }
-            self.previewed = reused + fresh
-            spans += self.previewed.compactMap { p in p.text.map { (p.range, $0) } }
+            self.previewed = reused + fresh.prefix(failed ?? fresh.count)
+            self.caption = (self.decoded, failed == nil ? self.pieces.trustFrom : nil)
+            spans += (reused + fresh).compactMap { p in p.text.map { (p.range, $0) } }
             if self.details { log("rewind caption: \(reused.count) piece\(reused.count == 1 ? "" : "s") reused, \(seconds(rest.count)) s decoded") }
-            completion(spans)
+            completion(spans, self.caption?.trustFrom)
         }
     }
 
@@ -666,7 +851,13 @@ final class LiveTranscript {
         }
         // Seams are probed while recording goes on, so stopping rarely waits on one.
         pieces.probe(audio.read, done: false, with: transcriber)
-        if !cut.isEmpty { progress(pieces.text) }
+        if !cut.isEmpty {
+            // Held across the save, so a rewind asked for meanwhile lets the saved text go after it.
+            pending.lock()
+            // Never an empty text: it would take the last transcript's place.
+            if rewinds == 0, !pieces.text.isEmpty { progress(pieces.text) }
+            pending.unlock()
+        }
     }
 }
 

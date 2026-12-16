@@ -81,6 +81,48 @@ struct SeamTests {
         #expect(out.1 == right)
     }
 
+    /// After a rewind, the piece kept is the words left dark: the probe may still
+    /// hear the start of the word taken back at the cut. It mends the seam's
+    /// punctuation but never puts that word back.
+    @Test func aRewoundSeamNeverPutsAWordBack() {
+        let probe = "I said both just to be clear"
+        #expect(Seam.mend("I said.", "Just to be clear.", probe: probe, rewound: true) == ("I said", "just to be clear."))
+        // Elsewhere a word lost at the cut is put back.
+        #expect(Seam.mend("I said.", "Just to be clear.", probe: probe) == ("I said both", "just to be clear."))
+        // A comma heard after the last word kept stays; one after the word taken does not come in.
+        #expect(Seam.mend("on the.", "Editing of it.", probe: "on the, edit editing of it", rewound: true) == ("on the,", "editing of it."))
+        #expect(Seam.mend("on the.", "Editing of it.", probe: "on the edit, editing of it", rewound: true) == ("on the", "editing of it."))
+        // The words left dark carry no stop: one the probe hears at the cut is added.
+        #expect(Seam.mend("We could", "One of them.", probe: "we could. One of them.", rewound: true) == ("We could.", "One of them."))
+        // But not the stop of a word taken back.
+        #expect(Seam.mend("We could", "One of them.", probe: "we could keep? One of them.", rewound: true) == ("We could", "one of them."))
+        #expect(Seam.mend("We could", "One of them.", probe: "we could. One of them.") == ("We could", "One of them."))
+        // In place of a comma.
+        #expect(Seam.mend("We can,", "Let's go.", probe: "We can. Let's go.", rewound: true) == ("We can.", "Let's go."))
+    }
+
+    /// A rewound seam never takes its stop from a dropped word (a taken word's start).
+    @Test func aRewoundSeamTakesNoStopFromTheTakenWord() {
+        // Nothing dropped: the sentence runs on.
+        #expect(Seam.mend("The report needs more", "Revising of it.", probe: "the report needs more revising of it.", rewound: true)
+                == ("The report needs more", "revising of it."))
+        // Nor its capital from after that stop.
+        #expect(Seam.mend("The report needs more", "Revising of it.", probe: "the report needs more edit. Revising of it.", rewound: true)
+                == ("The report needs more", "revising of it."))
+    }
+
+    /// Nothing said after a rewind: its words end their sentence as the probe heard it.
+    @Test func aRewindWithNothingAfterEndsItsSentence() {
+        #expect(Seam.close("We should wait,", probe: "We should wait. Actually.") == "We should wait.")
+        #expect(Seam.close("We should wait", probe: "we should wait?") == "We should wait?")
+        // Already ended, or no stop heard there: as it is.
+        #expect(Seam.close("We should wait.", probe: "we should wait, actually.") == "We should wait.")
+        #expect(Seam.close("We should wait,", probe: "we should wait, actually.") == "We should wait,")
+        #expect(Seam.close("We should wait", probe: "something else.") == "We should wait")
+        // An earlier "wait" in the probe is not this one.
+        #expect(Seam.close("Can you wait? I can wait,", probe: "Can you wait? I can") == "Can you wait? I can wait,")
+    }
+
     /// The last seam decoded with the tail: lined up on the piece's last
     /// words, the rest taken as the model heard it in context.
     @Test func splicesTheTailOnInContext() throws {

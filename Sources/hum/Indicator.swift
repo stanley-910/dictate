@@ -93,11 +93,13 @@ final class Indicator {
     /// The take so far, for a rewind. nil: no rewinding.
     var recorded: (() -> [Float])?
     /// What was said up to a sample, word by word, for the rewind's caption.
-    var transcript: ((_ end: Int, _ completion: @escaping ([Rewind.Word]) -> Void) -> Void)?
+    /// `trustFrom`: where its words stand for all that was said (`Dictation.preview`).
+    var transcript: ((_ end: Int, _ completion: @escaping (_ words: [Rewind.Word], _ trustFrom: Int?) -> Void) -> Void)?
     /// Counts rewinds, so a caption that arrives late lands on its own.
     private var rewindCount = 0
-    /// A rewind was made: drop samples `cut..<end` of the take.
-    var onRewind: ((_ cut: Int, _ end: Int) -> Void)?
+    /// A rewind was made: drop samples `cut..<end` of the take. `kept`: the
+    /// words left dark, nil if the caption was not in yet.
+    var onRewind: ((_ cut: Int, _ end: Int, _ kept: [Rewind.Word]?) -> Void)?
     private var graceTimer: Timer?
     /// The pill's frame before it widened for a rewind.
     private var collapsedFrame: NSRect?
@@ -493,8 +495,9 @@ final class Indicator {
             rewindCount += 1
             updateReveal()
             let count = rewindCount
-            transcript?(pcm.count) { [weak self] words in
+            transcript?(pcm.count) { [weak self] words, trustFrom in
                 guard let self, self.rewindCount == count, self.wave.edit != nil else { return }
+                self.wave.edit?.trustFrom = trustFrom
                 self.wave.edit?.words = words
                 self.wave.needsDisplay = true
             }
@@ -555,7 +558,7 @@ final class Indicator {
             if let frame = collapsedFrame { resize(to: frame.size) } else { updateHints() }
             knock()
         }
-        if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end) }
+        if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end, edit.keptText) }
         updateReveal()
     }
 
@@ -1232,23 +1235,45 @@ final class WaveView: NSView {
         }
         /// `words` laid out in a row, measured once.
         private(set) var caption: Rewind.Caption?
-        /// How many words the cut keeps, judged by where it lands (`cut`), not
-        /// the line: the cut snaps to a pause or quiet frame nearby, so greying by
-        /// the line could show a word as gone that the cut then keeps.
-        var keptWords: Int { caption?.kept(line: cut) ?? 0 }
+        /// How many words the cut keeps: the words shown grey are exactly the
+        /// ones it takes (`Rewind.cut`).
+        var keptWords: Int { cutting.kept }
+        /// The words left dark, which are the text the cut keeps of the take's
+        /// end; nil until the words are in.
+        var keptText: [Rewind.Word]? { words.map { Array($0.prefix(keptWords)) } }
+        /// Where `words` stand for all that was said: past the last part of the
+        /// take that failed to decode; nil when part of the caption failed. A
+        /// cut before it is placed by the line alone and what it leaves is
+        /// decoded again, as before the words are in, but for what an earlier
+        /// rewind made of words (`Pieces.rewind`).
+        var trustFrom: Int? = 0
         /// The sample under the line.
         var line: Int { Int(position * CGFloat(end)) }
-        /// Where a cut at the line lands (`Rewind.snap`), worked out once it is made.
-        var cut: Int {
-            position >= 1 ? end
-                : Rewind.snap(line, stops: stops, levels: levels, frame: frame, rate: Int(Recorder.targetRate))
+        /// Where a cut at the line lands: in the gap before the first word the
+        /// line greys (`Rewind.cut`), or before the words are in, at a pause
+        /// or quiet frame just before the line. Never inside a grey word.
+        var cut: Int { cutting.at }
+        private var cutting: (at: Int, kept: Int) {
+            guard position < 1 else { return (end, words?.count ?? 0) }
+            if let words, let trustFrom {
+                let c = Rewind.cut(line, words: words, stops: stops, levels: levels, threshold: threshold,
+                                   frame: frame, rate: Int(Recorder.targetRate))
+                if c.at >= trustFrom { return c }
+            }
+            var at = Rewind.snap(line, stops: stops, levels: levels, frame: frame, rate: Int(Recorder.targetRate))
+            // Kept before where the words are trusted, so the transcriber too decodes what it leaves again.
+            if words != nil, let trustFrom, trustFrom > 0 { at = min(at, trustFrom - 1) }
+            return (at, caption?.kept(line: at) ?? 0)
         }
+        /// The take's room level, under which a frame is a gap between words.
+        private let threshold: Float
 
         init(_ pcm: [Float], stops: [Int], bars count: Int) {
             end = pcm.count
             self.stops = stops
             frame = Int(Silence.frameSeconds * Recorder.targetRate)
             levels = Silence.levels(pcm[...], frame: frame)
+            threshold = Silence.threshold(levels[...])
             var run: Float = 0
             sums = [0] + levels.map { run += WaveView.normalize($0); return run }
             let per = max(1, pcm.count / max(1, count))

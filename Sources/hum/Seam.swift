@@ -19,7 +19,12 @@ enum Seam {
     /// sentence there, or cannot be lined up with both sides for sure.
     /// A left piece that ends with no stop (a comma, or nothing) gets the
     /// same: its lost words back and `right`'s capital taken down.
-    static func mend(_ left: String, _ right: String, probe: String) -> (String, String) {
+    /// `rewound`: `left` is what a rewind kept, the words left dark. Words the
+    /// probe heard at the cut are skipped, never put back: they are the start
+    /// of a word taken back. And since those words carry no stop of their
+    /// own, one the probe hears at the cut is added, in place of a comma.
+    static func mend(_ left: String, _ right: String, probe: String, rewound: Bool = false) -> (String, String) {
+        let restoring = !rewound
         let l = words(left), r = words(right), p = words(probe)
         guard let lastLeft = l.last, let firstRight = r.first else { return (left, right) }
         let stop = lastLeft.text.hasSuffix(".") && !lastLeft.text.hasSuffix("...")
@@ -28,24 +33,50 @@ enum Seam {
         guard stop || own.allSatisfy({ ",;:".contains($0) }),
               let (at, dropped) = align(l, r, in: p) else { return (left, right) }
         // `at` is the probe's copy of left's last word; the cut follows it or the dropped words.
-        let through = p[at...(at + dropped)]
-        guard !through.contains(where: { endsSentence($0.text) }) else { return (left, right) }
+        // A rewind's dropped words are the start of a word taken back: never its stop.
+        let through = p[at...(at + (rewound ? 0 : dropped))]
+        if let end = through.first(where: { endsSentence($0.text) }) {
+            // The sentence ends here; a rewind's words get the probe's stop.
+            let mark = trailing(end.text).filter { ".?!…".contains($0) }
+            return rewound && !stop ? (String(left.dropLast(own.count)) + mark, right) : (left, right)
+        }
 
-        let carried = trailing(p[at + dropped].text).filter { ",;:".contains($0) }
+        // The comma heard after the last word kept: a dropped word's, once it is back.
+        let carried = trailing(p[at + (restoring ? dropped : 0)].text).filter { ",;:".contains($0) }
         var head = String(left.dropLast(stop ? 1 : own.count))
-        if dropped > 0 {
+        if dropped > 0 && restoring {
             head += " " + p[(at + 1)...(at + dropped)].map { stripped($0.text) }.joined(separator: " ")
         }
         // The piece's own comma stays unless the probe put the words after it.
-        head += stop || (dropped > 0 && !carried.isEmpty) ? carried : own.isEmpty ? carried : own
+        head += stop || (dropped > 0 && restoring && !carried.isEmpty) ? carried : own.isEmpty ? carried : own
 
         var tail = right
-        if !keepsCapital(firstRight, probe: p[at + dropped + 1].text),
+        // After a taken word's stop, the probe's capital says nothing about this seam.
+        let heard = rewound && dropped > 0 && p[(at + 1)...(at + dropped)].contains { endsSentence($0.text) } ? "" : p[at + dropped + 1].text
+        if !keepsCapital(firstRight, probe: heard),
            let i = right.firstIndex(where: \.isLetter), right[i].isUppercase,
            right.distance(from: right.startIndex, to: i) < firstRight.text.count {
             tail.replaceSubrange(i...i, with: right[i].lowercased())
         }
         return (head, tail)
+    }
+
+    /// `left`, the words a rewind kept with nothing said after them, ending
+    /// its sentence as `probe` (a decode across its end) heard it: a comma
+    /// or nothing at its end becomes the probe's stop after its last word.
+    /// Unchanged when it already ends a sentence, or the probe has no stop
+    /// there.
+    static func close(_ left: String, probe: String) -> String {
+        let l = words(left), p = words(probe)
+        // The probe's place for the last word: the words before it there match too.
+        let context = min(3, l.count)
+        guard let last = l.last, !endsSentence(last.text),
+              let at = p.indices.last(where: { at in
+                  at + 1 >= context && (1...context).allSatisfy { p[at + 1 - $0].key == l[l.count - $0].key }
+              }), endsSentence(p[at].text) else { return left }
+        let own = trailing(last.text)
+        guard own.allSatisfy({ ",;:".contains($0) }) else { return left }
+        return String(left.dropLast(own.count)) + trailing(p[at].text).filter { ".?!…".contains($0) }
     }
 
     /// Where `left`'s last words and `right`'s first words sit in `probe`,

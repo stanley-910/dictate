@@ -173,7 +173,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.birdMatchesBackground = config.birdMatchesBackground
         indicator.birdClockAlways = config.birdClock == .always
         Indicator.birdAbove = config.birdSide == .above
-        indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
+        indicator.onRewind = { [weak self] cut, end, kept in self?.rewind(from: cut, to: end, keeping: kept) }
         indicator.onMode = { [weak self] mode in self?.pillModeChanged(mode) }
         indicator.transcript = { [dictation] end, completion in dictation.preview(upTo: end, completion: completion) }
         // Tapping the bird stops the take, as the hotkey does.
@@ -708,9 +708,9 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     }
 
     /// The pill's rewind let go: takes back that stretch of the recording.
-    private func rewind(from cut: Int, to end: Int) {
+    private func rewind(from cut: Int, to end: Int, keeping kept: [Rewind.Word]?) {
         guard recording else { return }
-        dictation.rewind(from: cut, to: end)
+        dictation.rewind(from: cut, to: end, keeping: kept)
         tour?.rewound()
         log(String(format: "rewound %.1f s, to %.1f s", Double(end - cut) / Recorder.targetRate, Double(cut) / Recorder.targetRate))
     }

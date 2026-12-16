@@ -108,12 +108,28 @@ extension RewindTests {
         #expect(Rewind.snap(10_000 + quarter, stops: [0, 10_000, 50_000], levels: [], frame: Self.frame, rate: Self.rate) == 10_000)
     }
 
-    @Test func farFromAPauseTheCutGoesToTheQuietestFrameNearby() {
+    @Test func farFromAPauseTheCutGoesToTheQuietestFrameJustBefore() {
         var levels = [Float](repeating: 0.2, count: 100)
-        levels[52] = 0.01  // 2 frames (40 ms) after the line
-        levels[80] = 0.0   // quieter, but too far
+        levels[48] = 0.01  // 2 frames (40 ms) before the line
+        levels[52] = 0.0   // quieter, but after the line
+        levels[20] = 0.0   // quieter, but too far
         let cut = Rewind.snap(50 * Self.frame, stops: [0, 32_000], levels: levels, frame: Self.frame, rate: Self.rate)
-        #expect(cut == 52 * Self.frame + Self.frame / 2)
+        #expect(cut == 48 * Self.frame + Self.frame / 2)
+    }
+
+    /// Before the words are in, a pause just after the line does not take the
+    /// cut: the line at the start of a short word followed by a pause snapped on
+    /// to that pause and kept the word.
+    @Test func theCutNeverSettlesAfterTheLine() {
+        let line = 50 * Self.frame
+        let after = line + Int(0.15 * Double(Self.rate))
+        let levels = [Float](repeating: 0.2, count: 100)
+        let cut = Rewind.snap(line, stops: [0, after, 32_000], levels: levels, frame: Self.frame, rate: Self.rate)
+        #expect(cut <= line)
+        #expect(line - cut <= Int(Rewind.nudgeSeconds * Double(Self.rate)))
+        // A pause just before it still takes it.
+        let before = line - Int(0.2 * Double(Self.rate))
+        #expect(Rewind.snap(line, stops: [0, before, after, 32_000], levels: levels, frame: Self.frame, rate: Self.rate) == before)
     }
 
     @Test func theLineMovesSmoothlyAwayFromPauses() {
@@ -196,21 +212,333 @@ extension RewindTests {
         #expect(abs(e.position - 0.59) < 0.0001)
     }
 
-    /// The words shown grey are the ones the cut takes: with the line just before a
-    /// short word's middle, the cut snaps on to the pause after it and keeps it,
-    /// so the word stays dark. Greying by the line showed it gone, then kept it.
-    @Test func greyWordsFollowTheCutNotTheLine() {
-        let rate = 16_000, n = rate * 10
-        let pause = Int(4.2 * Double(rate))
-        var e = WaveView.Edit([Float](repeating: 0.1, count: n), stops: [0, pause, n], bars: 80)
-        e.words = [Rewind.Word(text: "lunch", start: 0, end: 4 * rate),
-                   Rewind.Word(text: "on", start: 4 * rate, end: Int(4.1 * Double(rate))),
-                   Rewind.Word(text: "Tuesday", start: Int(4.3 * Double(rate)), end: 6 * rate)]
-        e.scrub(-600, width: 1000)
-        #expect(e.line == 4 * rate)
-        #expect(e.caption?.kept(line: e.line) == 1)
-        #expect(e.cut == pause)
-        #expect(e.keptWords == 2)
+    /// Words estimated at 1.0–1.5 s ("the"), 1.62–2.1 s ("editing") and 2.1–2.5 s ("of"),
+    /// talk throughout but for a dip at 1.52 s, where "editing" really starts:
+    /// estimates run late.
+    static func editing() -> (levels: [Float], words: [Rewind.Word], n: Int) {
+        let rate = 16_000, n = 3 * rate
+        var levels = [Float](repeating: 0.2, count: n / 320)
+        levels[76] = 0.01  // 1.52 s
+        levels[60] = 0.0   // 1.2 s: quieter, but inside "the", before its middle
+        let s = { (t: Double) in Int(t * Double(rate)) }
+        return (levels, [Rewind.Word(text: "the", start: s(1.0), end: s(1.5)),
+                         Rewind.Word(text: "editing", start: s(1.62), end: s(2.1)),
+                         Rewind.Word(text: "of", start: s(2.1), end: s(2.5))], n)
+    }
+
+    static func cut(_ t: Double, _ words: [Rewind.Word], _ levels: [Float], threshold: Float = 0.05) -> (at: Int, kept: Int) {
+        Rewind.cut(Int(t * 16_000), words: words, stops: [0], levels: levels, threshold: threshold, frame: Self.frame, rate: 16_000)
+    }
+
+    /// With the words in, the cut goes to the gap before the first word the line
+    /// greys, never inside it: greyed by its middle, a word was taken back while
+    /// the cut kept its first half, and the model heard "edi" and kept "editing".
+    @Test func theCutGoesToTheGapBeforeTheFirstGreyWord() {
+        let (levels, words, _) = Self.editing()
+        // The line just left of "editing"'s middle (1.86 s): it greys, and the cut is in the dip.
+        let c = Self.cut(1.85, words, levels)
+        #expect(c.kept == 1)
+        #expect(c.at == 76 * Self.frame + Self.frame / 2)
+        #expect(c.at <= words[1].start)
+        // It holds still while the line moves within the word kept before and the one greyed.
+        for t in [1.5, 1.62, 1.7] { #expect(Self.cut(t, words, levels) == c) }
+        // With no gap under the room level it takes the quietest frame, after the kept word's middle.
+        let flat = levels.map { $0 == 0.01 ? Float(0.15) : $0 }
+        let q = Self.cut(1.85, words, flat)
+        #expect(q.at == 76 * Self.frame + Self.frame / 2)
+        #expect(Self.cut(1.85, words, flat, threshold: 0).kept == 1)
+    }
+
+    /// A word's place is estimated, and can run 0.3 s late: the real gap before
+    /// it, even before the middle of the word kept ahead of it, takes the cut,
+    /// rather than the quiet inside the grey word.
+    @Test func aLateEstimateStillCutsInTheRealGap() {
+        // Quiet to 0.4 s, "keep" to 0.6 s, a gap to 0.7 s, "both" to 1.5 s.
+        var levels = [Float](repeating: 0.001, count: 100)
+        for f in 20..<30 { levels[f] = 0.2 }
+        for f in 35..<75 { levels[f] = 0.2 }
+        let s = { (t: Double) in Int(t * 16_000) }
+        let words = [Rewind.Word(text: "keep", start: s(0.4), end: s(0.85)), Rewind.Word(text: "both", start: s(1.0), end: s(1.5))]
+        let c = Self.cut(1.1, words, levels)
+        #expect(c.kept == 1)
+        #expect((s(0.6)..<s(0.7)).contains(c.at))
+    }
+
+    /// Scrubbed to the start takes the lot, lead-in too; none grey keeps the last word whole.
+    @Test func scrubbedToTheStartTakesItAllNoneGreyKeepsTheLastWord() {
+        let (levels, words, _) = Self.editing()
+        #expect(Self.cut(0, words, levels) == (0, 0))
+        let none = Self.cut(2.4, words, levels)
+        #expect(none.kept == 3 && none.at >= words[2].end)
+    }
+
+    /// The words shown grey are exactly the ones the cut takes, and the text it keeps
+    /// is the words left dark.
+    @Test func greyWordsAreWhatTheCutTakes() {
+        let (_, words, n) = Self.editing()
+        let pcm = (0..<n).map { i in Float(0.1 * sin(Double(i) * 0.05)) * (i / 3200 % 3 == 0 ? 0.01 : 1) }
+        var e = WaveView.Edit(pcm, stops: [0, n], bars: 80)
+        #expect(e.keptWords == 0 && e.keptText == nil)
+        e.words = words
+        #expect(e.keptText == words)
+        for target in stride(from: 1.0, through: 0, by: -0.01) {
+            e.scrub((CGFloat(target) - e.position) * 1000, width: 1000)
+            let kept = e.keptWords
+            #expect(e.keptText == Array(words.prefix(kept)))
+            // Grey by the line, as the caption shows it.
+            #expect(e.caption?.kept(line: e.line) == kept || e.position >= 1)
+            // No grey word starts before the cut; every kept word does.
+            #expect(words.dropFirst(kept).allSatisfy { $0.start >= e.cut })
+            #expect(words.prefix(kept).allSatisfy { $0.start < e.cut })
+        }
+    }
+
+    /// What a rewind keeps of the pieces: those over before the cut, and with the
+    /// caption's words, only those the caption took as they are; the rest is the
+    /// caption's pieces with their dark words, the last ending at the cut.
+    @Test func aRewindKeepsTheCaptionsWords() {
+        // An unsure caption: pieces decoded since it go too (one may hold a word it showed grey).
+        #expect(Rewind.keep([10, 20, 30], cut: 35, captionFrom: 20, kept: nil).pieces == 2)
+        let w = { (t: String, s: Int) in Rewind.Word(text: t, start: s, end: s + 10) }
+        let kept = [w("We", 10), w("could", 120), w("keep.", 210), w("Then", 330)]
+        func keep(_ ends: [Int], _ cut: Int, _ from: Int?, _ captionEnds: [Int] = [], _ kept: [Rewind.Word]?) -> (Int, [String]?) {
+            let k = Rewind.keep(ends, cut: cut, captionFrom: from, captionEnds: captionEnds, kept: kept)
+            return (k.pieces, k.left.map { $0.map { "\($0.end):" + $0.words.map(\.text).joined(separator: " ") } })
+        }
+        // No caption: pieces over before the cut, the rest decoded again.
+        #expect(keep([100, 200, 300], 250, nil, [], nil) == (2, nil))
+        #expect(keep([100, 200, 300], 250, 200, [], nil) == (2, nil))
+        // The caption took pieces up to 200 and decoded on from there in one piece.
+        #expect(keep([100, 200], 350, 200, [400], kept) == (2, ["350:keep. Then"]))
+        // A piece cut at 300 since the caption: dropped, its words come from the caption.
+        #expect(keep([100, 200, 300], 350, 200, [400], kept) == (2, ["350:keep. Then"]))
+        // The caption's own pieces stay apart, so the seam between them is still mended.
+        #expect(keep([100], 350, 100, [300, 400], kept) == (1, ["300:could keep.", "350:Then"]))
+        // A cut in quiet after a whole piece: nothing left to say there.
+        #expect(keep([100, 200], 205, 200, [300], Array(kept.prefix(2))) == (2, ["205:"]))
+        // Inside the first live piece.
+        #expect(keep([100, 200], 50, 200, [300], Array(kept.prefix(1))) == (0, ["50:We"]))
+        // A dark word placed past the cut is still kept.
+        #expect(keep([100], 300, 100, [400], kept) == (1, ["300:could keep. Then"]))
+        #expect(keep([100, 200], 200, 200, [300], kept) == (2, []))
+    }
+
+    /// A rewind probes again only the seams whose probe heard past the cut, and the
+    /// last; one that stopped short keeps the word it put back.
+    @Test func onlySeamsThatHeardPastTheCutAreProbedAgain() {
+        #expect(Rewind.reprobed([13_000, nil, 19_000, 21_000, nil], cut: 20_000) == [3])
+        #expect(Rewind.reprobed([13_000], cut: 20_000).isEmpty)
+        #expect(Rewind.reprobed([], cut: 20_000).isEmpty)
+    }
+
+    /// A second rewind before its caption is in, cutting inside a piece the first
+    /// made of a caption's words: it keeps that piece's words by the same rule,
+    /// and never decodes its audio again, which may hold a word the first took.
+    @Test func aSecondRewindKeepsTheWordsOfTheFirst() {
+        let w = { (t: String, s: Int, e: Int) in Rewind.Word(text: t, start: s, end: e) }
+        // The first rewind left "Keep" (its audio still says "Keep both") as a piece 0..<19_200.
+        let first = [w("Keep", 4_800, 11_200)]
+        // The second cuts at 13_000, inside it, past "Keep"'s middle.
+        let kept = Rewind.kept(first, line: 13_000)
+        #expect(kept == first)
+        let plan = Rewind.keep([19_200], cut: 13_000, captionFrom: 0, kept: kept)
+        #expect(plan.pieces == 0)
+        #expect(plan.left?.map { $0.words.map(\.text) } == [["Keep"]])
+        // Before "Keep"'s middle it goes too.
+        #expect(Rewind.kept(first, line: 7_000).isEmpty)
+    }
+
+    /// Pieces after rewinds, without a model: what a rewind leaves is the words
+    /// shown dark, and a later rewind cuts such a piece by its words, never by
+    /// decoding its audio (which may hold the start of a word taken back).
+    @Test func piecesKeepTheWordsShownDark() {
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0, rate: 16_000)
+        let w = { (t: String, s: Int, e: Int) in Rewind.Word(text: t, start: s, end: e) }
+        let room = { (_: Int) in Silence.minimumRMS }
+        // A cut in quiet after a whole piece: it runs on to the cut, keeping its words.
+        var p = Pieces(chunker: chunker)
+        p.add("We should.", end: 16_000)
+        let dark = [w("We", 1_000, 6_000), w("should.", 6_000, 14_000)]
+        #expect(p.rewind(to: 18_000, keeping: dark, captionFrom: 16_000, captionEnds: [30_000], threshold: room) == 18_000)
+        #expect(p.count == 1 && p.text == "We should.")
+        // A second rewind with no caption, inside it: cut by those words, not decoded again.
+        #expect(p.rewind(to: 12_000, keeping: nil, captionFrom: nil, captionEnds: [], threshold: room) == 12_000)
+        #expect(p.text == "We should.")
+        #expect(p.rewind(to: 8_000, keeping: nil, captionFrom: nil, captionEnds: [], threshold: room) == 8_000)
+        #expect(p.text == "We")
+
+        // A piece made of a caption's words; an unsure caption later shows "keep" grey: it goes.
+        var q = Pieces(chunker: chunker)
+        #expect(q.rewind(to: 19_200, keeping: [w("Keep", 4_800, 11_200)], captionFrom: 0, captionEnds: [], threshold: room) == 19_200)
+        #expect(q.text == "Keep")
+        #expect(q.rewind(to: 13_000, keeping: [], captionFrom: nil, captionEnds: [], threshold: room) == 13_000)
+        #expect(q.text == "")
+        // Grey all of a words piece, with no caption: the decoded piece before it is not
+        // stamped with no words, so a later cut in it decodes it again, losing nothing.
+        var l = Pieces(chunker: chunker)
+        l.add("We should.", end: 16_000)
+        _ = l.rewind(to: 30_000, keeping: [w("We", 1_000, 6_000), w("should.", 6_000, 14_000), w("not", 17_000, 22_000)],
+                     captionFrom: 16_000, captionEnds: [], threshold: room)
+        #expect(l.text == "We should. not")
+        _ = l.rewind(to: 17_000, keeping: nil, captionFrom: nil, captionEnds: [], threshold: room)
+        #expect(l.text == "We should.")
+        #expect(l.rewind(to: 8_000, keeping: nil, captionFrom: nil, captionEnds: [], threshold: room) == 0)
+        // An unsure caption: its words are not kept, and pieces since it go too.
+        var u = Pieces(chunker: chunker)
+        u.add("One.", end: 10_000)
+        u.add("Two.", end: 20_000)
+        #expect(u.rewind(to: 25_000, keeping: [w("One.", 0, 9_000), w("Two.", 10_000, 19_000), w("Three", 21_000, 24_000)],
+                         trusted: false, captionFrom: 10_000, captionEnds: [], threshold: room) == 10_000)
+        #expect(u.text == "One.")
+        // A decoded piece the cut falls in, with no sure caption: decoded again from its start.
+        var r = Pieces(chunker: chunker)
+        r.add("One.", end: 10_000)
+        r.add("Two three.", end: 20_000)
+        #expect(r.rewind(to: 15_000, keeping: [w("One.", 0, 9_000), w("Two", 10_000, 14_000)], captionFrom: nil, captionEnds: [], threshold: room) == 10_000)
+        #expect(r.text == "One.")
+    }
+
+    /// A seam whose probe heard only audio before the cut keeps what it put back.
+    @Test func anEarlierSeamKeepsItsRepair() {
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0, rate: 16_000)
+        let w = { (t: String, s: Int, e: Int) in Rewind.Word(text: t, start: s, end: e) }
+        var p = Pieces(chunker: chunker)
+        p.add("We should.", end: 128_000, probe: "we should not ship this today", probeEnd: 192_000)
+        p.add("Ship this today. And more.", end: 320_000)
+        let dark = [w("Ship", 130_000, 150_000), w("this", 150_000, 170_000), w("today.", 170_000, 200_000)]
+        _ = p.rewind(to: 288_000, keeping: dark, captionFrom: 320_000, captionEnds: [], threshold: { _ in Silence.minimumRMS })
+        #expect(p.text.lowercased().contains("should not ship this today"))
+    }
+
+    /// After a rewind, what is said next mends onto the words kept, through the pieces.
+    @Test func whatIsSaidNextMendsOntoARewind() {
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0, rate: 16_000)
+        let w = { (t: String, s: Int, e: Int) in Rewind.Word(text: t, start: s, end: e) }
+        var p = Pieces(chunker: chunker)
+        let dark = [w("The", 0, 4_000), w("report", 4_000, 9_000), w("needs", 9_000, 13_000), w("more", 13_000, 17_000)]
+        _ = p.rewind(to: 18_000, keeping: dark, captionFrom: 0, captionEnds: [], threshold: { _ in Silence.minimumRMS })
+        p.setProbe("the report needs more revising of it.")
+        p.add("Revising of it.", end: 40_000)
+        #expect(p.text == "The report needs more revising of it.")
+    }
+
+    /// A first cut before a kept word's estimated middle: stored squeezed before
+    /// that cut, the word is still kept by a second rewind that takes only quiet.
+    @Test func aWordKeptStaysKeptByALaterCut() {
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0, rate: 16_000)
+        let room = { (_: Int) in Silence.minimumRMS }
+        var p = Pieces(chunker: chunker)
+        // "Keep" estimated at 400–1000 ms (middle 700), cut at 650 ms.
+        #expect(p.rewind(to: 10_400, keeping: [Rewind.Word(text: "Keep", start: 6_400, end: 16_000)], captionFrom: 0,
+                         captionEnds: [], threshold: room) == 10_400)
+        #expect(p.rewind(to: 10_080, keeping: nil, captionFrom: nil, captionEnds: [], threshold: room) == 10_080)
+        #expect(p.text == "Keep")
+        let squeezed = Rewind.within([Rewind.Word(text: "a", start: 5, end: 50), Rewind.Word(text: "b", start: 60, end: 90)], 0..<40)
+        #expect(squeezed.map(\.start) == [5, 39] && squeezed.map(\.end) == [40, 40])
+    }
+
+    /// A probe reads no further back than a rewind's cut, where the audio may hold
+    /// the start of a word taken back.
+    @Test func aProbeStopsAtARewindsCut() {
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0, rate: 16_000)
+        let pcm = Self.talk(3) + Self.quiet(1) + Self.talk(1) + Self.quiet(1)
+        let audio = LiveAudio(pcm).read
+        let end = 4 * 16_000
+        let whole = chunker.probeClipReach(at: end, threshold: 0.01, audio, done: true)
+        let floored = chunker.probeClipReach(at: end, threshold: 0.01, audio, done: true, floor: 2 * 16_000)
+        #expect(whole != nil && floored != nil)
+        #expect(floored!.clip.count < whole!.clip.count)
+        #expect(floored!.clip.count - floored!.ahead <= 2 * 16_000)
+        #expect(chunker.probeClip(at: end, threshold: 0.01, audio, done: true) == whole!.clip)
+    }
+
+    /// Words estimated with the same start (one given no length) cannot be cut
+    /// apart: the second stays with the first, and nothing traps.
+    @Test func wordsWithTheSameStartStayTogether() {
+        let levels = [Float](repeating: 0.2, count: 100)
+        for at in [0, 3200] {
+            let words = [Rewind.Word(text: "I", start: at, end: at + 320), Rewind.Word(text: "agree.", start: at, end: at + 1280)]
+            let c = Rewind.cut(at + 320, words: words, stops: [0], levels: levels, threshold: 0.05, frame: Self.frame, rate: 16_000)
+            #expect(c.kept == 2 && c.at >= at + 1280)
+            // All grey still takes both.
+            let all = Rewind.cut(at, words: words, stops: [0, at], levels: levels, threshold: 0.05, frame: Self.frame, rate: 16_000)
+            #expect(all.kept == 0 && all.at <= at)
+        }
+    }
+
+    /// An estimate running late across a pause: the line, put in the real gap
+    /// before the word, is where the search starts, so the word does not survive.
+    @Test func aLineInTheRealGapIsHeard() {
+        var levels = [Float](repeating: 0.001, count: 150)
+        for f in 15..<46 { levels[f] = 0.2 }   // "We could keep" 0.30–0.92 s
+        for f in 51..<60 { levels[f] = 0.2 }   // "both" 1.02–1.20 s
+        for f in 90..<130 { levels[f] = 0.2 }  // "of them" 1.80–2.60 s
+        let s = { (t: Double) in Int(t * 16_000) }
+        let words = [Rewind.Word(text: "keep", start: s(0.8), end: s(1.2)), Rewind.Word(text: "both", start: s(1.8), end: s(2.1)),
+                     Rewind.Word(text: "of", start: s(2.1), end: s(2.3))]
+        let c = Self.cut(1.01, words, levels)
+        #expect(c.kept == 1 && c.at < s(1.02))
+    }
+
+    /// With part of the caption failed to decode, or a live piece failed past
+    /// where the cut lands, the words are not all that was said: the cut goes
+    /// by the line and grey follows it. A failure before the cut changes nothing.
+    @Test func anUnsureCaptionCutsByTheLine() {
+        let (_, words, n) = Self.editing()
+        var before = WaveView.Edit([Float](repeating: 0.1, count: n), stops: [0, n], bars: 80)
+        before.trustFrom = 100
+        before.words = words
+        before.scrub(-380, width: 1000)
+        var sure = WaveView.Edit([Float](repeating: 0.1, count: n), stops: [0, n], bars: 80)
+        sure.words = words
+        sure.scrub(-380, width: 1000)
+        #expect(before.cut == sure.cut && before.keptWords == sure.keptWords)
+        var past = WaveView.Edit([Float](repeating: 0.1, count: n), stops: [0, n], bars: 80)
+        past.trustFrom = n
+        past.words = words
+        past.scrub(-380, width: 1000)
+        #expect(past.cut <= past.line && past.cut < n && past.keptWords == past.caption?.kept(line: past.cut))
+        var e = WaveView.Edit([Float](repeating: 0.1, count: n), stops: [0, n], bars: 80)
+        e.trustFrom = nil
+        e.words = words
+        e.scrub(-380, width: 1000)
+        #expect(e.cut <= e.line && e.line - e.cut <= Int(Rewind.nudgeSeconds * 16_000) + Self.frame)
+        #expect(e.keptWords == e.caption?.kept(line: e.cut))
+        #expect(e.keptText == Array(words.prefix(e.keptWords)))
+    }
+
+    /// Speech whose caption failed shows no words: the cut does not leap over it
+    /// to the gap before the next word shown, far past the line.
+    @Test func theCutDoesNotLeapOverSpeechWithNoCaption() {
+        let levels = [Float](repeating: 0.2, count: 1000)
+        let s = { (t: Double) in Int(t * 16_000) }
+        let words = [Rewind.Word(text: "Before.", start: s(7), end: s(8)), Rewind.Word(text: "After.", start: s(16.2), end: s(17))]
+        let c = Self.cut(10, words, levels)
+        #expect(c.kept == 1 && c.at <= s(10))
+    }
+
+    /// A stop inside the grey word (one quiet frame) does not beat the real gap before it.
+    @Test func theGapBeatsAStopInsideAWord() {
+        var levels = [Float](repeating: 0.001, count: 100)
+        for f in 20..<30 { levels[f] = 0.2 }
+        for f in 35..<75 { levels[f] = 0.2 }
+        levels[43] = 0.001
+        let s = { (t: Double) in Int(t * 16_000) }
+        let words = [Rewind.Word(text: "keep", start: s(0.4), end: s(0.85)), Rewind.Word(text: "both", start: s(1.0), end: s(1.5))]
+        let c = Self.cut(1.1, words, levels)
+        #expect((s(0.6)..<s(0.7)).contains(c.at))
+    }
+
+    /// With every word grey, audio before the first word shown stays unless the line
+    /// goes back over it: it may be speech whose caption failed to decode.
+    @Test func allGreyKeepsWhatCameBeforeTheFirstWordShown() {
+        var levels = [Float](repeating: 0.2, count: 150)
+        for f in 95..<100 { levels[f] = 0.001 }
+        let words = [Rewind.Word(text: "Actually,", start: 2 * 16_000, end: Int(2.5 * 16_000)),
+                     Rewind.Word(text: "tomorrow.", start: Int(2.5 * 16_000), end: 3 * 16_000)]
+        let c = Self.cut(2.1, words, levels)
+        #expect(c.kept == 0 && (Int(1.9 * 16_000)..<(2 * 16_000)).contains(c.at))
+        #expect(Self.cut(0, words, levels) == (0, 0))
     }
 
     /// Opening and recording taking over again feel firmer than scrubbing, so the two can be told apart.

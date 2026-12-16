@@ -1,9 +1,9 @@
 import AppKit
 
 /// Taking back the end of a recording while it goes on: where a cut lands,
-/// and what survives it. The line moves freely; the cut is pulled into a
-/// pause close by, or the quietest moment right at the line, so it rarely
-/// slices a word.
+/// and what survives it. The line moves freely and greys the words it
+/// passes; the cut goes to the gap before the first of them, so none of a
+/// grey word is kept, and the text kept is the words left dark.
 enum Rewind {
     /// A quiet run at least this long is a pause a cut may land in. Shorter
     /// gaps fall between words.
@@ -37,22 +37,87 @@ enum Rewind {
         return stops
     }
 
-    /// A pause this close to the line takes the cut.
+    /// A pause this close before the line takes the cut.
     static let snapSeconds = 0.25
-    /// Otherwise the cut goes to the quietest frame this close to the line.
+    /// Otherwise the cut goes to the quietest frame this close before the line.
     static let nudgeSeconds = 0.1
+    /// How far before the first word taken its cut may go looking for the
+    /// gap: word places are estimates, often 0.1 to 0.15 s late.
+    static let gapSeconds = 0.4
 
-    /// Where a cut at `sample` lands: the nearest of `stops` within
-    /// `snapSeconds`, else the middle of the quietest frame of `levels` (one
-    /// per `frame` samples) within `nudgeSeconds`.
+    /// Where a cut at `sample` lands, before the words are known: the nearest
+    /// of `stops` within `snapSeconds` before it, else the middle of the
+    /// quietest frame of `levels` (one per `frame` samples) within
+    /// `nudgeSeconds` before it. Never after `sample`: a cut that settled
+    /// later would keep the start of a word the line took.
     static func snap(_ sample: Int, stops: [Int], levels: [Float], frame: Int, rate: Int) -> Int {
-        let stop = nearest(stops, to: sample)
-        if abs(stop - sample) <= Int(snapSeconds * Double(rate)) { return stop }
-        let reach = max(0, Int(nudgeSeconds * Double(rate)) / frame)
-        let at = sample / frame
-        let frames = levels.indices.filter { abs($0 - at) <= reach }
-        guard let quiet = frames.min(by: { levels[$0] < levels[$1] }) else { return sample }
-        return quiet * frame + frame / 2
+        let reach = Int(snapSeconds * Double(rate))
+        if let stop = stops.last(where: { $0 <= sample && sample - $0 <= reach }) { return stop }
+        return quietest(levels, in: max(0, sample - Int(nudgeSeconds * Double(rate)))...sample, frame: frame) ?? sample
+    }
+
+    /// Where a cut with the line at `sample` lands once `words` are known,
+    /// and how many words it keeps. The line greys each word whose middle is
+    /// right of it, as `Caption.kept`; the cut goes to the gap before the
+    /// first of them, never after its estimated start. Word places are
+    /// estimates, often late, and no rule can tell for sure which quiet is
+    /// the gap, so it errs toward taking more: it looks back as far as
+    /// `gapSeconds`, into the word kept before if need be (not before its
+    /// start), to the earliest run of quiet frames (under `threshold`), a
+    /// little before the run's end; else to the quietest frame after the
+    /// middle of the word kept before. The words kept are the text kept
+    /// whatever the audio holds (`keep`), so a grey word's start left in the
+    /// audio cannot come back. The cut is never past both the line and
+    /// `gapSeconds` after the last word kept: audio between words shown, or
+    /// before the first, may be speech whose caption failed. A grey word that starts
+    /// with the word before it (one estimated at no length) cannot be cut
+    /// apart from it, so it stays. With none grey the last word stays whole.
+    /// It looks back from the line as well, which may sit in the real gap.
+    static func cut(_ sample: Int, words: [Word], stops: [Int], levels: [Float], threshold: Float,
+                    frame: Int, rate: Int) -> (at: Int, kept: Int) {
+        let line = snap(sample, stops: stops, levels: levels, frame: frame, rate: rate)
+        guard !words.isEmpty else { return (line, 0) }
+        let mids = words.map { ($0.start + $0.end) / 2 }
+        var k = mids.firstIndex { $0 >= sample } ?? words.count
+        while k > 0 && k < words.count && words[k].start <= words[k - 1].start { k += 1 }
+        guard k < words.count else { return (max(line, words[k - 1].end), k) }
+        let hi = words[k].start
+        // From before the line too: it may sit in the real gap, well before an estimate running late.
+        let reach = max(0, min(hi - Int(gapSeconds * Double(rate)), sample - Int(gapLeadSeconds * Double(rate))))
+        let floor = k > 0 ? words[k - 1].start + 1 : 0
+        var at: Int
+        if let gap = earliestQuiet(levels, in: max(floor, reach)...hi, threshold: threshold, frame: frame) {
+            at = max(gap.lowerBound, gap.upperBound - min(Int(gapLeadSeconds * Double(rate)), gap.count / 2))
+        } else {
+            let lo = k > 0 ? min(hi, mids[k - 1] + 1) : 0
+            at = max(lo, quietest(levels, in: max(lo, reach)...hi, frame: frame) ?? hi)
+        }
+        at = min(hi, at)
+        let bound = k > 0 ? max(line, min(hi, words[k - 1].end + Int(gapSeconds * Double(rate)))) : line
+        return (max(floor, min(at, bound)), k)
+    }
+
+    /// A cut in a gap sits this far before the next word, or halfway into a shorter gap.
+    static let gapLeadSeconds = 0.1
+
+    /// The samples of the earliest run of whole frames of `levels` at or
+    /// under `threshold` inside `range`; nil if none.
+    static func earliestQuiet(_ levels: [Float], in range: ClosedRange<Int>, threshold: Float, frame: Int) -> Range<Int>? {
+        let first = (range.lowerBound + frame - 1) / frame, last = min(levels.count, (range.upperBound + 1) / frame) - 1
+        guard first <= last, let start = (first...last).first(where: { levels[$0] <= threshold }) else { return nil }
+        var end = start
+        while end <= last && levels[end] <= threshold { end += 1 }
+        return (start * frame)..<(end * frame)
+    }
+
+    /// The middle of the quietest whole frame of `levels` (one per `frame`
+    /// samples) inside `range`, the latest of equals; nil if none fits.
+    static func quietest(_ levels: [Float], in range: ClosedRange<Int>, frame: Int) -> Int? {
+        let first = (range.lowerBound + frame - 1) / frame, last = min(levels.count, (range.upperBound + 1) / frame) - 1
+        guard first <= last else { return nil }
+        var best = first
+        for f in first...last where levels[f] <= levels[best] { best = f }
+        return best * frame + frame / 2
     }
 
     /// The stop nearest `sample`.
@@ -184,6 +249,57 @@ enum Rewind {
                 }
             }
         }
+    }
+
+    /// What a rewind keeps of the decoded pieces ending at `ends`: how many,
+    /// and what is left between the last of them and the cut, as pieces each
+    /// with its end and its text; nil to decode it again. With `kept`, the
+    /// words left dark of a caption that took the pieces up to `captionFrom`
+    /// as they were and decoded the rest itself in pieces ending at
+    /// `captionEnds`, pieces decoded since are dropped too: their cuts can
+    /// differ from the caption's, so their text could hold a word shown grey
+    /// or repeat one kept. The caption's pieces and words stand for all of
+    /// it, cut short at the cut.
+    static func keep(_ ends: [Int], cut: Int, captionFrom: Int?, captionEnds: [Int] = [], kept: [Word]?)
+        -> (pieces: Int, left: [(end: Int, words: [Word])]?) {
+        // Without words to keep, pieces decoded since the caption go too: one may hold a word it showed grey.
+        guard let kept, let captionFrom else { return (Rewind.kept(ends, cut: min(cut, captionFrom ?? cut)), nil) }
+        let n = Rewind.kept(ends, cut: min(cut, captionFrom))
+        var start = n > 0 ? ends[n - 1] : 0
+        guard cut > start else { return (n, []) }
+        var left: [(end: Int, words: [Word])] = []
+        for end in captionEnds.filter({ $0 > start && $0 < cut }).sorted() + [cut] {
+            // Every word of `kept` is kept: one placed past the cut still belongs to the last piece.
+            let words = kept.filter { $0.start >= start && ($0.start < end || end == cut) }
+            left.append((end, words))
+            start = end
+        }
+        return (n, left)
+    }
+
+    /// `words`, each kept, squeezed into `range` where it reaches past it: a
+    /// cut may fall before a kept word's estimated middle, and a later rewind
+    /// that judges by middles must still see it as before that cut.
+    static func within(_ words: [Word], _ range: Range<Int>) -> [Word] {
+        guard !range.isEmpty else { return words }
+        return words.map { w in
+            let start = min(max(w.start, range.lowerBound), range.upperBound - 1)
+            return Word(text: w.text, start: start, end: max(start + 1, min(w.end, range.upperBound)))
+        }
+    }
+
+    /// The words of `words` a line at `line` leaves dark, as `Caption.kept`:
+    /// those whose middle is left of it.
+    static func kept(_ words: [Word], line: Int) -> [Word] {
+        words.filter { ($0.start + $0.end) / 2 < line }
+    }
+
+    /// Which of the pieces kept by a cut at `cut` have their seam probed
+    /// again: those whose probe read past the cut (`probeEnds`: how far each
+    /// probe read, nil if not probed yet). A probe that stopped short of the
+    /// cut stands. (The last piece, which meets what is said next, always is.)
+    static func reprobed(_ probeEnds: [Int?], cut: Int) -> [Int] {
+        probeEnds.indices.filter { (probeEnds[$0] ?? 0) > cut }
     }
 
     /// How many decoded pieces, ending at `ends`, a cut at `cut` keeps: those
