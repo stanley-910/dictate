@@ -759,8 +759,8 @@ final class Indicator {
     }
 
     /// Keeps the pill just above the bird (below it at the top of the screen).
-    /// The bird's time or note, left of its waveform, as the pill has its time: never
-    /// under the bird, and still while the bird bobs. Gone mid-rewind (its words show)
+    /// The bird's time or note, behind it by its tail: never between it and its
+    /// waveform, and still while the bird bobs. Gone mid-rewind (its words show)
     /// and as the bird goes.
     private lazy var birdLine = BirdLinePanel()
 
@@ -769,10 +769,21 @@ final class Indicator {
             birdLine.hide()
             return
         }
-        // Level with the bars, a gap to their left.
-        let bars = panel.frame.insetBy(dx: PillStyle.rightInset, dy: 0)
-        birdLine.show(line, rightEdge: bars.minX - BirdLinePanel.gap, midY: panel.frame.minY + Indicator.size.height / 2,
+        let r = bird.restingFrame
+        // Where the bird's centre rests (`RecordingBird.windowOrigin` worked back).
+        let home = CGPoint(x: r.midX, y: r.minY + BirdView.size.height - BirdView.margin - RecordingBird.box.height / 2)
+        let visible = (bird.panel.screen ?? NSScreen.main)?.visibleFrame ?? r
+        birdLine.show(line, place: { Indicator.birdLineOrigin(size: $0, home: home, face: bird.facing, visible: visible) },
                       alpha: line.alpha * bird.panel.alphaValue)
+    }
+
+    /// Where the bird's time or note goes: behind it, under its wing and level with its
+    /// tail, ending a little short of the tail, so bird, words and waveform read as one.
+    /// Mirrored when it faces left. `home`: where the bird's centre rests.
+    static func birdLineOrigin(size: NSSize, home: CGPoint, face: CGFloat, visible: NSRect) -> NSPoint {
+        let back = BirdLinePanel.behindTail * RecordingBird.unit, low = BirdLinePanel.tailHeight * RecordingBird.unit
+        let x = face >= 0 ? home.x - back - size.width : home.x + back
+        return NSPoint(x: min(max(x, visible.minX), visible.maxX - size.width), y: home.y - low - size.height / 2)
     }
 
     private func follow(_ birdFrame: NSRect) {
@@ -2076,10 +2087,11 @@ final class WaveView: NSView {
 }
 
 
-/// The recording bird's time or note, shown left of its waveform (`Indicator.updateBirdLine`).
+/// The recording bird's time or note, behind it by its tail (`Indicator.updateBirdLine`).
 final class BirdLinePanel {
-    /// Between the words and the waveform's first bar.
-    static let gap: CGFloat = 7
+    /// From the bird's centre back to where the words end, and down to their middle,
+    /// in the bird's dots: clear of the tail, under the wing.
+    static let behindTail: CGFloat = 4.3, tailHeight: CGFloat = 9.2
     let panel: NSPanel
     private let view = LineView()
 
@@ -2095,10 +2107,11 @@ final class BirdLinePanel {
         panel.contentView = view
     }
 
-    /// `line` ending at `rightEdge`, centred on `midY`.
-    func show(_ line: (text: NSAttributedString, keycap: Bool, colour: NSColor, alpha: CGFloat), rightEdge: CGFloat, midY: CGFloat, alpha: CGFloat) {
+    /// `line` at the origin `place` gives for its size.
+    func show(_ line: (text: NSAttributedString, keycap: Bool, colour: NSColor, alpha: CGFloat), place: (NSSize) -> NSPoint, alpha: CGFloat) {
         let size = LineView.size(line.text, keycap: line.keycap)
-        let frame = NSRect(x: (rightEdge - size.width).rounded(), y: (midY - size.height / 2).rounded(), width: size.width, height: size.height)
+        let o = place(size)
+        let frame = NSRect(x: o.x.rounded(), y: o.y.rounded(), width: size.width, height: size.height)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         view.frame = NSRect(origin: .zero, size: size)
         if view.text != line.text || view.keycap != line.keycap || view.colour != line.colour {

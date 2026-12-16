@@ -372,12 +372,12 @@ recordings and history, the signing certificate and the downloaded source.
   from one dot once it is in, with a first strong beat, then beats coral
   while you talk. Bring the pointer
   near and it leans toward it a few points. Point at it and the take's time
-  fades in left of the waveform, as on the pill; the waveform and the time
-  hold still over it while the bird bobs, and nothing sits under the bird.
+  fades in behind the bird by its tail; the waveform and the time hold still
+  while the bird bobs, and nothing sits between the bird and its waveform.
   Scrolling on the bird is scrolling the waveform: a rewind, as above, with
   no glass: the whole take and your words, in the bird's colour. Each state
   shows on the bird itself: a cancel armed turns its heart and waveform amber
-  with an outlined ⎋ beside its waveform, the limit near turns them violet with the
+  with an outlined ⎋ by its tail, the limit near turns them violet with the
   countdown, no input flattens the waveform to a dotted line with "No input",
   and nothing heard greys it with "No speech" or "Too quiet". Tap the bird
   to stop; drag it to move it, and it opens at that spot on whichever screen
@@ -388,7 +388,7 @@ recordings and history, the signing certificate and the downloaded source.
   (after a send it nods forward as it goes; "Copied" if the text went to the
   clipboard); a cancel sinks the waveform flat as the bird drops away. It is
   in Settings › Appearance › Bird, with `birdClock`: `always` (default) shows
-  the time beside its waveform all take, `hover` only while you point at it, and
+  the time behind the bird by its tail all take, `hover` only while you point at it, and
   `birdSide`: `above` (default) flies the bird over its waveform, `below` puts the
   waveform over the bird; near the top or bottom of the screen it flips to fit. With
   Reduce Motion it stays still and the flush does not show.

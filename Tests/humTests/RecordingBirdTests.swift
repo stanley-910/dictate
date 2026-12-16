@@ -336,6 +336,16 @@ struct RecordingBirdTests {
         #expect(room.contains(NSRect(origin: o, size: size)))
     }
 
+    /// The time sits behind the bird by its tail, clear of it, on whichever side it faces away from.
+    @Test(arguments: [1.0, -1.0])
+    func timeSitsBehindTheBird(_ face: Double) {
+        let room = CGRect(x: 0, y: 0, width: 1000, height: 800), home = CGPoint(x: 500, y: 400), size = NSSize(width: 30, height: 14)
+        let o = Indicator.birdLineOrigin(size: size, home: home, face: face, visible: room)
+        let r = NSRect(origin: o, size: size)
+        #expect(face > 0 ? r.maxX < home.x - 4 : r.minX > home.x + 4, "behind, clear of the tail")
+        #expect(r.midY < home.y - 10 && r.minY > home.y - RecordingBird.box.height / 2 - 4, "low, by the tail")
+    }
+
     /// Match the background looks under the waveform too, where `follow` actually draws
     /// its bars: by the bird on its side, or flipped where there is no room.
     @Test(arguments: [400.0, 760.1, 790.0, 30.0])
@@ -437,14 +447,17 @@ struct RecordingBirdTests {
                 }
                 put(wi, x: waveX, top: 0, size: w.bounds.size)
                 put(bi, x: x0, top: birdY, size: bird)
-                // The time or note, left of the bars, as `Indicator.updateBirdLine` puts it.
+                // The time or note, behind the bird by its tail, as `Indicator.updateBirdLine`
+                // puts it (worked in y-up, then from the cell's top).
                 if let line = b.line {
                     let size = BirdLinePanel.LineView.size(line.text, keycap: line.keycap)
                     let lv = BirdLinePanel.LineView(frame: NSRect(origin: .zero, size: size))
                     lv.text = line.text; lv.keycap = line.keycap; lv.colour = line.colour
                     let li = NSImage(size: size, flipped: false) { r in lv.draw(r); return true }
-                    let right = waveX + PillStyle.rightInset - BirdLinePanel.gap
-                    put(li, x: right - size.width, top: (waveH - size.height) / 2, size: size)
+                    let centreTop = birdY + BirdView.margin + RecordingBird.box.height / 2
+                    let o = Indicator.birdLineOrigin(size: size, home: CGPoint(x: x0 + bird.width / 2, y: -centreTop), face: 1,
+                                                     visible: CGRect(x: -1000, y: -1000, width: 3000, height: 3000))
+                    put(li, x: o.x, top: -(o.y + size.height), size: size)
                 }
             }
         }

@@ -109,7 +109,7 @@ final class RecordingBird {
     var spanOffset: CGFloat { RecordingBird.spanOffset(face: hover?.face ?? 1) }
     /// Its colour now: the waveform shown with it is drawn the same.
     var ink: NSColor { view.ink }
-    /// Its time or note, for the line beside its waveform (`BirdView.line`).
+    /// Its time or note, for the line behind it by its tail (`BirdView.line`).
     var line: (text: NSAttributedString, keycap: Bool, colour: NSColor, alpha: CGFloat)? { view.line }
     var white: Bool { view.white }
     /// Its window where it rests, without its bob: what is shown with it picks a side by this.
@@ -733,7 +733,7 @@ final class BirdView: NSView {
         ctx.restoreGState()
     }
 
-    /// The line the bird shows beside its waveform, left of it (`Indicator`'s line
+    /// The line the bird shows behind it by its tail (`Indicator`'s line
     /// panel): its note, else the time while it is shown. Not drawn under the bird, so
     /// the bird is never boxed in between the waveform and words, and the words hold
     /// still while the bird bobs.
