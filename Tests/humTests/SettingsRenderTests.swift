@@ -11,7 +11,16 @@ import Testing
         let out = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["HUM_SETTINGS_SHOTS"]))
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("hum-settings-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: file) }
+        // An empty recordings folder: the shots go on the design canvas, so
+        // they must never show the user's own recordings or history.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hum-shots-\(UUID().uuidString)")
+        Recovery.directoryOverride = dir
+        defer {
+            Recovery.directoryOverride = nil
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        try FileManager.default.createDirectory(at: Recovery.recordings, withIntermediateDirectories: true)
         _ = NSApplication.shared
         for page in SettingsModel.Page.allCases {
             for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
