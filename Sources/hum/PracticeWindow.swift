@@ -102,6 +102,17 @@ final class PracticeView: NSView {
 final class PracticeButton: NSButton {
     private let filled: Bool
     private var hovered = false { didSet { needsDisplay = true } }
+    static let returnKey = Keycap.keys("return")[0]
+    static let keySide: CGFloat = 20
+    /// Redraws the keycap as Return goes down and up.
+    private lazy var watch = KeyWatch { [weak self] in self?.needsDisplay = true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard filled else { return }
+        watch.keys = [PracticeButton.returnKey]
+        if window != nil { watch.start() } else { watch.stop() }
+    }
 
     init(title: String, filled: Bool) {
         self.filled = filled
@@ -138,28 +149,13 @@ final class PracticeButton: NSButton {
         let ws = words.size(), midY = bounds.midY
         // The words beside a return keycap, both centred on the capitals' middle.
         let font = PillStyle.font(size: PracticeView.textSize, weight: .regular)
-        let keyW: CGFloat = 22, keyH: CGFloat = 18, gap: CGFloat = 7
-        let key = NSRect(x: bounds.maxX - 4 - keyW, y: (midY - keyH / 2).rounded(), width: keyW, height: keyH)
+        let side = PracticeButton.keySide, gap: CGFloat = 7
+        let key = NSRect(x: bounds.maxX - 4 - side, y: (midY - side / 2).rounded(), width: side, height: side)
         // draw(at:) takes the line's bottom left; the baseline sits the descender above it.
         let baseline = midY - font.capHeight / 2
-        let x0 = key.minX - gap - ws.width
-        words.draw(at: NSPoint(x: x0.rounded(), y: (baseline + font.descender).rounded()))
-        NSColor.white.withAlphaComponent(lit ? 0.1 : 0.05).setFill()
-        NSBezierPath(roundedRect: key, xRadius: 4.5, yRadius: 4.5).fill()
-        NSColor.white.withAlphaComponent(lit ? 0.6 : 0.36).setStroke()
-        let edge = NSBezierPath(roundedRect: key.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
-        edge.lineWidth = 0.75
-        edge.stroke()
-        if let symbol = NSImage(systemSymbolName: "return", accessibilityDescription: "Return")?
-            .withSymbolConfiguration(.init(pointSize: 9.5, weight: .medium)) {
-            let tinted = NSImage(size: symbol.size, flipped: false) { r in
-                symbol.draw(in: r)
-                ink.set()
-                r.fill(using: .sourceAtop)
-                return true
-            }
-            let sz = symbol.size
-            tinted.draw(in: NSRect(x: (key.midX - sz.width / 2).rounded(), y: (key.midY - sz.height / 2).rounded(), width: sz.width, height: sz.height))
-        }
+        words.draw(at: NSPoint(x: (key.minX - gap - ws.width).rounded(), y: (baseline + font.descender).rounded()))
+        // Lit while Return is held in this window, or the button is pressed.
+        let held = isHighlighted || (window.map(\.isKeyWindow) ?? true) && Keycap.isHeld(PracticeButton.returnKey)
+        Keycap.draw(PracticeButton.returnKey, in: key, ink: .white, held: held, behind: PracticeView.graphite)
     }
 }

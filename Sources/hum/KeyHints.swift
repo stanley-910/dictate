@@ -3,8 +3,11 @@ import AppKit
 /// The small capsule by the pill: ⌃␣ transcribe, ⎋ cancel, from the hotkey.
 final class KeyHints {
     struct Hint: Equatable {
+        /// The key as macOS writes it ("⌃␣"), and as Config does ("control+space") for its caps.
         let key: String
         let action: String
+        var spec: String = ""
+        var caps: [Keycap.Key] { Keycap.keys(spec) }
     }
 
     static let gap: CGFloat = 6
@@ -18,9 +21,9 @@ final class KeyHints {
     /// The key that stops and transcribes, and Escape. Held to record: letting go stops.
     /// `pushToTalk`: the take began on `holdHotkey`, so letting go of that is what stops it.
     static func hints(_ config: Config, pushToTalk: Bool = false) -> [Hint] {
-        let stop = pushToTalk ? config.holdHotkey.map { Hint(key: keys($0), action: "let go") } : nil
-        return [stop ?? Hint(key: keys(config.hotkey), action: config.mode == .hold ? "let go" : "transcribe"),
-                Hint(key: "⎋", action: "cancel")]
+        let stop = pushToTalk ? config.holdHotkey.map { Hint(key: keys($0), action: "let go", spec: $0) } : nil
+        return [stop ?? Hint(key: keys(config.hotkey), action: config.mode == .hold ? "let go" : "transcribe", spec: config.hotkey),
+                Hint(key: "⎋", action: "cancel", spec: "escape")]
     }
 
     /// "control+space" as "⌃␣", as macOS writes shortcuts.
@@ -42,8 +45,12 @@ final class KeyHints {
     private let view = HintsView()
 
     var hints: [Hint] = [] {
-        didSet { view.hints = hints; view.needsDisplay = true }
+        didSet { view.hints = hints; view.needsDisplay = true; watch.keys = hints.flatMap(\.caps) }
     }
+
+    /// Lights each cap while its key is held; watched only while the hints show.
+    var watching = false { didSet { if watching { watch.start() } else { watch.stop() } } }
+    private lazy var watch = KeyWatch { [weak self] in self?.view.needsDisplay = true }
 
     /// The pill's corners, at the capsule's smaller height.
     var corners: PillLook.Corners = .capsule {
@@ -75,43 +82,21 @@ final class KeyHints {
     final class HintsView: NSView {
         var hints: [Hint] = []
         var corners: PillLook.Corners = .capsule
-        private static let pad: CGFloat = 10, keyPad: CGFloat = 5, spacing: CGFloat = 8, keyGap: CGFloat = 4
-
-        private func key(_ s: String) -> NSAttributedString {
-            NSAttributedString(string: s.replacingOccurrences(of: "␣", with: ""),
-                               attributes: [.font: KeyHints.keyFont, .foregroundColor: NSColor.white])
-        }
-
-        /// The font's ␣ is a hairline beside ⌃: the space bar is drawn instead,
-        /// at the stroke the other symbols have.
-        private static let spaceWidth: CGFloat = 7, spaceGap: CGFloat = 1.5
-
-        private func keyWidth(_ s: String) -> CGFloat {
-            key(s).size().width + (s.contains("␣") ? HintsView.spaceGap + HintsView.spaceWidth : 0)
-        }
-
-        private func drawSpace(at x: CGFloat, mid: CGFloat) {
-            let bar = NSBezierPath()
-            let top = mid + 0.5, bottom = mid - 2.5
-            bar.move(to: NSPoint(x: x, y: top))
-            bar.line(to: NSPoint(x: x, y: bottom))
-            bar.line(to: NSPoint(x: x + HintsView.spaceWidth, y: bottom))
-            bar.line(to: NSPoint(x: x + HintsView.spaceWidth, y: top))
-            bar.lineWidth = 1.2
-            bar.lineCapStyle = .round
-            bar.lineJoinStyle = .round
-            NSColor.white.setStroke()
-            bar.stroke()
-        }
+        private static let pad: CGFloat = 10, spacing: CGFloat = 10, keyGap: CGFloat = 5
+        static let capHeight: CGFloat = 17, capGap: CGFloat = 3
+        /// The capsule's own colour, for a held cap's label.
+        static let fill = NSColor(srgbRed: 26 / 255, green: 26 / 255, blue: 30 / 255, alpha: 0.78)
 
         private func word(_ s: String) -> NSAttributedString {
             NSAttributedString(string: s, attributes: [.font: KeyHints.font, .foregroundColor: PillStyle.secondaryText])
         }
 
+        private func capsWidth(_ h: Hint) -> CGFloat { Keycap.width(h.caps, height: HintsView.capHeight, gap: HintsView.capGap) }
+
         var width: CGFloat {
             var w = HintsView.pad * 2
             for (i, h) in hints.enumerated() {
-                w += keyWidth(h.key) + HintsView.keyPad * 2 + HintsView.keyGap + word(h.action).size().width
+                w += capsWidth(h) + HintsView.keyGap + word(h.action).size().width
                 if i > 0 { w += HintsView.spacing }
             }
             return w
@@ -119,25 +104,19 @@ final class KeyHints {
 
         override func draw(_ dirtyRect: NSRect) {
             let r = KeyHints.radius(corners)
-            NSColor(srgbRed: 26 / 255, green: 26 / 255, blue: 30 / 255, alpha: 0.78).setFill()
+            HintsView.fill.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r).fill()
             var x = HintsView.pad
-            let mid = bounds.midY
+            let mid = bounds.midY, ch = HintsView.capHeight
             for (i, h) in hints.enumerated() {
                 if i > 0 { x += HintsView.spacing }
-                let k = key(h.key), ks = k.size()
-                let cap = NSRect(x: x, y: (mid - 8.5).rounded(), width: keyWidth(h.key) + HintsView.keyPad * 2, height: 17)
-                NSColor(white: 1, alpha: 0.14).setFill()
-                let k4 = min(4, r)
-                NSBezierPath(roundedRect: cap, xRadius: k4, yRadius: k4).fill()
-                k.draw(at: NSPoint(x: cap.minX + HintsView.keyPad, y: (mid - ks.height / 2).rounded()))
-                if h.key.contains("␣") {
-                    drawSpace(at: cap.minX + HintsView.keyPad + ks.width + HintsView.spaceGap + 0.7, mid: cap.midY)
-                }
-                x = cap.maxX + HintsView.keyGap
-                let w = word(h.action), ws = w.size()
-                w.draw(at: NSPoint(x: x, y: (mid - ws.height / 2).rounded()))
-                x += ws.width
+                Keycap.draw(h.caps, at: NSPoint(x: x, y: (mid - ch / 2).rounded()), height: ch, gap: HintsView.capGap,
+                            ink: .white, behind: HintsView.fill.withAlphaComponent(1))
+                x += capsWidth(h) + HintsView.keyGap
+                let w = word(h.action), font = KeyHints.font
+                // On the caps' middle: the capitals' middle on it.
+                w.draw(at: NSPoint(x: x, y: (mid - font.capHeight / 2 + font.descender).rounded()))
+                x += w.size().width
             }
         }
     }

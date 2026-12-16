@@ -5,7 +5,7 @@ import Testing
 /// Gaz's tour: the steps it walks and what he says.
 struct WelcomeTourTests {
     typealias T = WelcomeTour
-    static let key = "⌃ Space"
+    static let key = "control+space"
 
     /// Walking the happy path: hello, a dictation, a cancel, the rewind, goodbye.
     @Test func happyPath() {
@@ -124,6 +124,55 @@ struct WelcomeTourTests {
         draw()
         NSGraphicsContext.restoreGraphicsState()
         return rep
+    }
+
+    /// HUM_KEYS=/tmp/keys swift test --filter keycapRender
+    /// The keycaps at 2x, each as shown and with its keys held: Gaz's line over a
+    /// light and a dark backdrop, Next in the practice window, and the hints capsule.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_KEYS"] != nil))
+    @MainActor func keycapRender() throws {
+        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HUM_KEYS"]!)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        PillStyle.typeface = .init(family: "Charter")
+        defer { Keycap.pretendHeld = nil }
+        let cell = NSSize(width: 420, height: 150), ps = PracticeView.size
+        let line = T.Line.yourTurn(Self.key), held: [Set<CGKeyCode>] = [[], [59, 49]]
+        let size = NSSize(width: cell.width * 2, height: cell.height * 2 + ps.height + 40 + 60)
+        let sheet = Self.bitmap(size, scale: 2) {
+            for (col, keys) in held.enumerated() {
+                Keycap.pretendHeld = keys.isEmpty ? [] : keys.union([36, 53])
+                let x = CGFloat(col) * cell.width
+                for (row, dark) in [false, true].enumerated() {
+                    let y = size.height - CGFloat(row + 1) * cell.height
+                    NSGraphicsContext.saveGraphicsState()
+                    NSAffineTransform(transform: { let t = AffineTransform(translationByX: x, byY: y); return t }()).concat()
+                    Self.drawScene(at: .zero, size: cell, dark: dark, facing: 1, text: line, shown: line.count, screen: 1)
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+                let py = size.height - 2 * cell.height - ps.height - 40
+                PillStyle.srgb(0xD9D6CF).setFill()
+                NSRect(x: x, y: py, width: cell.width, height: ps.height + 40).fill()
+                let v = PracticeView(frame: NSRect(origin: .zero, size: ps))
+                v.text.string = "Testing one two, this is my first dictation."
+                v.next.isHidden = false
+                v.progress = T.progress(.landed)
+                let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                v.cacheDisplay(in: v.bounds, to: rep)
+                let img = NSImage(size: ps); img.addRepresentation(rep)
+                let w = cell.width - 20
+                img.draw(in: NSRect(x: x + 10, y: py + 20, width: w, height: ps.height * w / ps.width))
+                PillStyle.srgb(0x2A2A2F).setFill()
+                NSRect(x: x, y: 0, width: cell.width, height: 60).fill()
+                let h = KeyHints.HintsView()
+                h.hints = KeyHints.hints(Config())
+                h.frame = NSRect(x: 0, y: 0, width: ceil(h.width), height: KeyHints.height)
+                let hr = h.bitmapImageRepForCachingDisplay(in: h.bounds)!
+                h.cacheDisplay(in: h.bounds, to: hr)
+                let himg = NSImage(size: h.frame.size); himg.addRepresentation(hr)
+                himg.draw(in: NSRect(x: x + (cell.width - h.frame.width) / 2, y: 18, width: h.frame.width, height: h.frame.height))
+            }
+        }
+        try sheet.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("keycaps.png"))
     }
 
     /// HUM_TOUR=/tmp/tour.png swift test --filter tourRender

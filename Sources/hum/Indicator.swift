@@ -608,13 +608,16 @@ final class Indicator {
             }
             hints.panel.setFrame(NSRect(x: (pill.midX - size.width / 2).rounded(), y: y, width: size.width, height: size.height),
                                  display: true)
+            hints.watching = true
             if hints.panel.alphaValue < 1 {
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = 0.15
                     hints.panel.animator().alphaValue = 1
                 }
             }
-        } else if hints.panel.alphaValue > 0 {
+        } else {
+            hints.watching = false
+            guard hints.panel.alphaValue > 0 else { return }
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.15
                 hints.panel.animator().alphaValue = 0

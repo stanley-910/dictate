@@ -1608,7 +1608,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
 
     @objc private func startTour() {
         guard tour == nil, !recording else { return }
-        let t = WelcomeTour(key: ShortcutRecorder.display(config.hotkey))
+        let t = WelcomeTour(key: config.hotkey)
         t.onEnd = { [weak self] in
             self?.indicator.tourHome = nil
             self?.indicator.tourBirdAt = nil

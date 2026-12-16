@@ -11,7 +11,7 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
     enum Event: Equatable { case helloSaid, started, delivered, cancelled, nothingHeard, next, skip, idle }
 
     /// The step after `step` on `event`, and Gaz's line for it (nil: say nothing new).
-    /// `key` is the start key as macOS writes it ("⌃ Space").
+    /// `key` is the start key as Config writes it ("control+space"), shown as keycaps.
     static func after(_ step: Step, _ event: Event, key: String) -> (step: Step, line: String?) {
         switch (step, event) {
         case (.goodbye, _), (.done, _): return (step, nil)
@@ -46,12 +46,12 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
 
     enum Line {
         static let hello = "Hi! I’m Gaz. Welcome to Hum."
-        static func yourTurn(_ key: String) -> String { "Press \(key) and say anything." }
+        static func yourTurn(_ key: String) -> String { "Press ⟦\(key)⟧ and say anything." }
         static let whenReady = "Whenever you’re ready."
-        static func listening(_ key: String) -> String { "I’m listening. Press \(key) again when you’re done." }
+        static func listening(_ key: String) -> String { "I’m listening. Press ⟦\(key)⟧ again when you’re done." }
         static let landed = "That’s it. It goes wherever your cursor is."
         static let nothingHeard = "I didn’t catch that. Try again, a little closer."
-        static let cancelLesson = "Changed your mind? Start again, then press esc or tap ⌃ twice."
+        static let cancelLesson = "Changed your mind? Start again, then press ⟦esc⟧ or tap ⟦control⟧ twice."
         static let cancelDone = "Gone. Nothing was typed. Last one: while you talk, scroll on me to take words back."
         static let thatWorksToo = "That works too. Try once more and cancel it this time."
         static let rewindLesson = "Said it wrong? While you talk, scroll on me to take words back."
@@ -389,7 +389,15 @@ final class BubbleView: NSView {
     static let margin: CGFloat = 6
     static let fontSize: CGFloat = 13.5
 
-    var text = "" { didSet { needsDisplay = true } }
+    var text = "" {
+        didSet {
+            needsDisplay = true
+            watch.keys = BubbleView.keys(in: text).flatMap { $0 }
+            if watch.keys.isEmpty { watch.stop() } else { watch.start() }
+        }
+    }
+    /// Redraws as a key the line names goes down or up.
+    private lazy var watch = KeyWatch { [weak self] in self?.needsDisplay = true }
     /// Characters shown so far; the rest is laid out but clear, so the bubble never resizes.
     var shown = 0 { didSet { needsDisplay = true } }
     /// The tail on the left (Gaz facing right) or on the right.
@@ -405,18 +413,52 @@ final class BubbleView: NSView {
     /// His ink: white over something dark, near-black over something light.
     static func ink(white: Bool) -> NSColor { white ? NSColor.white : PillStyle.srgb(0x1D1D1F) }
 
+    /// A key named in a line, `⟦control+space⟧`, is drawn as its keycaps, lit while held.
+    static let keyOpen: Character = "⟦", keyClose: Character = "⟧"
+    static let capHeight: CGFloat = 17, capGap: CGFloat = 3
+
+    /// The keys a line names, each a run of caps.
+    static func keys(in text: String) -> [[Keycap.Key]] {
+        var out: [[Keycap.Key]] = [], spec: String?
+        for c in text {
+            if c == keyOpen { spec = "" } else if c == keyClose, let s = spec { out.append(Keycap.keys(s)); spec = nil } else { spec?.append(c) }
+        }
+        return out
+    }
+
+    /// `text` with its first `shown` characters showing (counted in `text`, a key's
+    /// markup and all) and its keys as keycaps.
     static func attributed(_ text: String, shown: Int, white: Bool = false) -> NSAttributedString {
         let para = NSMutableParagraphStyle()
         para.lineHeightMultiple = 1.08
-        let s = NSMutableAttributedString(string: text, attributes: [
-            .font: PillStyle.font(size: fontSize, weight: .regular),
-            .foregroundColor: ink(white: white),
-            .paragraphStyle: para,
-        ])
-        let cut = min(shown, text.count)
-        let start = text.index(text.startIndex, offsetBy: cut)
-        s.addAttribute(.foregroundColor, value: NSColor.clear, range: NSRange(start..., in: text))
+        let font = PillStyle.font(size: fontSize, weight: .regular), colour = ink(white: white)
+        let s = NSMutableAttributedString()
+        var i = 0, spec: String?, specAt = 0
+        for c in text {
+            defer { i += 1 }
+            if c == keyOpen { spec = ""; specAt = i; continue }
+            if c == keyClose, let k = spec {
+                s.append(NSAttributedString(attachment: keycaps(Keycap.keys(k), ink: colour, visible: specAt < shown, font: font)))
+                spec = nil
+                continue
+            }
+            if spec != nil { spec?.append(c); continue }
+            s.append(NSAttributedString(string: String(c), attributes: [.foregroundColor: i < shown ? colour : NSColor.clear]))
+        }
+        s.addAttributes([.font: font, .paragraphStyle: para], range: NSRange(location: 0, length: s.length))
         return s
+    }
+
+    /// The caps for one key, inline: centred on the capitals' middle, drawn when shown.
+    private static func keycaps(_ keys: [Keycap.Key], ink: NSColor, visible: Bool, font: NSFont) -> NSTextAttachment {
+        let h = capHeight, size = NSSize(width: Keycap.width(keys, height: h, gap: capGap), height: h)
+        let a = NSTextAttachment()
+        a.image = NSImage(size: size, flipped: false) { _ in
+            if visible { Keycap.draw(keys, at: .zero, height: h, gap: capGap, ink: ink) }
+            return true
+        }
+        a.bounds = NSRect(x: 0, y: ((font.capHeight - h) / 2).rounded(), width: size.width, height: h)
+        return a
     }
 
     /// The outline, tail on the left, in a box whose bottom left is the tail tip:
