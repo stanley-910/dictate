@@ -507,6 +507,8 @@ final class Indicator {
                 self.wave.edit?.trustFrom = trustFrom
                 self.wave.edit?.words = words
                 self.wave.needsDisplay = true
+                // In after letting go, the words may move the cut: a full grace to see where it lands.
+                if self.graceTimer?.isValid == true { self.held(false) }
             }
         }
         // Against the rewind's own track, not the pill's width as it is now: the first
