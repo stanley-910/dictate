@@ -314,6 +314,7 @@ struct RecordingBirdTests {
             ("amber-black", false, 0, 0, amber, nil), ("grey-black", false, 0, 0, NSColor(white: 0.6, alpha: 1), nil),
             ("noheart-black", false, 0, 0, nil, nil), ("mint-black", false, 0, 0, PillStyle.mint, nil),
             ("flush-black", false, 2, 0.6, nil, 0.12), ("down-white", true, 3, 0.7, PillStyle.coral, nil),
+            ("violet-black", false, 0, 0, PillStyle.violet, nil),
         ]
         for (name, white, key, amp, heart, flush) in looks {
             let v = BirdView(frame: NSRect(origin: .zero, size: cell))
