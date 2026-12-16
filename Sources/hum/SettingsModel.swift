@@ -178,6 +178,21 @@ final class SettingsModel: ObservableObject {
         SettingsModel.modifierNames.first { config.modifiers[$0] == delivery }
     }
 
+    /// The row that already uses `spec`, if any, leaving out `own`: the row
+    /// asking, with the key it has now. Such a key is refused.
+    func owner(of spec: String, own: (row: String, spec: String?)) -> String? {
+        guard let key = Hotkey.parse(spec) else { return nil }
+        var used: [(row: String, spec: String)] = [("Record", config.hotkey)]
+        if let h = config.holdHotkey { used.append(("Push to talk", h)) }
+        used += config.cancelKeys.map { ("Cancel", $0) }
+        if let p = config.pasteLastHotkey { used.append(("Paste last transcript", p)) }
+        if let i = used.firstIndex(where: { $0.row == own.row && $0.spec == own.spec }) { used.remove(at: i) }
+        return used.first { entry in
+            guard let other = Hotkey.parse(entry.spec) else { return false }
+            return other.keyCode == key.keyCode && other.modifiers == key.modifiers && other.loneModifierKeyCode == key.loneModifierKeyCode
+        }?.row
+    }
+
     /// A cancel key being added: its empty field shows, waiting for keys.
     @Published var addingCancelKey = false
 

@@ -541,7 +541,8 @@ struct ShortcutsPage: View {
             PageTitle(model.page.title)
             Section {
                 LabeledContent {
-                    ShortcutField(spec: c.hotkey, onChange: { if let s = $0 { model.set("hotkey", s) } },
+                    ShortcutField(spec: c.hotkey, isTaken: { model.owner(of: $0, own: ("Record", c.hotkey)) },
+                                  onChange: { if let s = $0 { model.set("hotkey", s) } },
                                   onRecording: model.actions.suspendHotkeys).titleAligned()
                 } label: {
                     Described("Record", c.mode == .hold ? "Hold to talk, let go to paste." : "Press to start, again to paste.")
@@ -549,6 +550,7 @@ struct ShortcutsPage: View {
                 LabeledContent {
                     HStack(spacing: 4) {
                         ShortcutField(spec: c.holdHotkey, placeholder: shared.placeholder,
+                                      isTaken: { model.owner(of: $0, own: ("Push to talk", c.holdHotkey)) },
                                       onChange: { model.set("holdHotkey", $0) }, onRecording: model.actions.suspendHotkeys).titleAligned()
                         if c.holdHotkey != nil {
                             iconButton("xmark", "Clear") { model.set("holdHotkey", nil as String?) }
@@ -564,12 +566,14 @@ struct ShortcutsPage: View {
                 LabeledContent {
                     HStack(alignment: .top, spacing: 8) {
                         ForEach(Array(c.cancelKeys.enumerated()), id: \.offset) { i, spec in
-                            ShortcutField(spec: spec, forCancel: true, onChange: { model.setCancelKey($0, at: i) },
+                            ShortcutField(spec: spec, forCancel: true, isTaken: { model.owner(of: $0, own: ("Cancel", spec)) },
+                                          onChange: { model.setCancelKey($0, at: i) },
                                           onRecording: model.actions.suspendHotkeys)
                                 .titleAligned().help("Click to change; Delete removes it")
                         }
                         if model.addingCancelKey {
                             ShortcutField(spec: nil, placeholder: "", forCancel: true, autoStart: true,
+                                          isTaken: { model.owner(of: $0, own: ("Cancel", nil)) },
                                           onChange: { model.setCancelKey($0, at: nil) },
                                           onRecording: { on in
                                               model.actions.suspendHotkeys(on)
@@ -608,7 +612,8 @@ struct ShortcutsPage: View {
                 }
                 LabeledContent {
                     HStack(spacing: 4) {
-                        ShortcutField(spec: c.pasteLastHotkey, onChange: { model.set("pasteLastHotkey", $0) },
+                        ShortcutField(spec: c.pasteLastHotkey, isTaken: { model.owner(of: $0, own: ("Paste last transcript", c.pasteLastHotkey)) },
+                                      onChange: { model.set("pasteLastHotkey", $0) },
                                       onRecording: model.actions.suspendHotkeys).titleAligned()
                         if c.pasteLastHotkey != nil {
                             iconButton("xmark", "Clear") { model.set("pasteLastHotkey", nil as String?) }

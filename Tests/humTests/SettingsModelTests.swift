@@ -174,6 +174,21 @@ struct SettingsModelTests {
         #expect(decoded.cancelKeys == ["option+x"])
     }
 
+    /// A key one row has is taken for every other row, but not for itself.
+    @Test func ownerOfAKey() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("hum-owner-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = SettingsModel(file: file)
+        model.set("hotkey", "control+space")
+        model.set("pasteLastHotkey", "control+option+v")
+        #expect(model.owner(of: "control+space", own: ("Cancel", nil)) == "Record")
+        #expect(model.owner(of: "control+space", own: ("Record", "control+space")) == nil)
+        #expect(model.owner(of: "escape", own: ("Paste last transcript", "control+option+v")) == "Cancel")
+        #expect(model.owner(of: "escape", own: ("Cancel", "escape")) == nil)
+        #expect(model.owner(of: "option+control+v", own: ("Push to talk", nil)) == "Paste last transcript")
+        #expect(model.owner(of: "control+shift+v", own: ("Cancel", nil)) == nil)
+    }
+
     /// The app file's icon follows App icon, and for System the look Settings would have.
     @Test func appIconFollowsTheTheme() {
         #expect(!SettingsWindow.wantsNight(icon: .paper, appearance: .dark, systemDark: true))

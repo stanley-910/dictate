@@ -224,6 +224,8 @@ struct ShortcutField: NSViewRepresentable {
     var forCancel = false
     /// Waits for keys as soon as it shows.
     var autoStart = false
+    /// The row that already uses a key, which is then refused.
+    var isTaken: (String) -> String? = { _ in nil }
     var onChange: (String?) -> Void = { _ in }
     var onRecording: (Bool) -> Void = { _ in }
 
@@ -232,6 +234,7 @@ struct ShortcutField: NSViewRepresentable {
         v.onChange = onChange
         v.onRecording = onRecording
         v.forCancel = forCancel
+        v.isTaken = isTaken
         if autoStart { DispatchQueue.main.async { v.beginRecording() } }
         return v
     }
@@ -241,6 +244,7 @@ struct ShortcutField: NSViewRepresentable {
         v.onRecording = onRecording
         v.placeholder = placeholder
         v.forCancel = forCancel
+        v.isTaken = isTaken
         v.dim = dim
         v.spec = spec
     }
@@ -260,8 +264,20 @@ final class ShortcutRecorder: NSView {
     var onChange: (String?) -> Void = { _ in }
     var onRecording: (Bool) -> Void = { _ in }
     private var recording = false {
-        didSet { if recording != oldValue { onRecording(recording); invalidateIntrinsicContentSize(); needsDisplay = true } }
+        didSet {
+            guard recording != oldValue else { return }
+            held = []
+            refused = nil
+            onRecording(recording)
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
     }
+    /// Modifiers held while it waits for keys, drawn as solid keycaps.
+    private var held: NSEvent.ModifierFlags = [] { didSet { if held != oldValue { needsDisplay = true } } }
+    /// The row that already has the key just pressed, said in red for a moment.
+    private var refused: String? { didSet { if refused != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } } }
+    var isTaken: (String) -> String? = { _ in nil }
     /// Modifiers seen while recording, to catch a lone modifier tapped on its own.
     private var loneCandidate: UInt16?
 
@@ -277,7 +293,50 @@ final class ShortcutRecorder: NSView {
     var dim = false { didSet { needsDisplay = true } }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: max(60, ceil(caps().last?.cap.maxX ?? text.size().width)), height: 24)
+        if recording { return NSSize(width: max(ShortcutRecorder.listeningWidth, ceil(refusal?.size().width ?? 0)), height: 24) }
+        return NSSize(width: max(60, ceil(caps().last?.cap.maxX ?? text.size().width)), height: 24)
+    }
+
+    /// While waiting: a ghost cap per modifier, then the slot for the key.
+    static let listeningMods: [(String, NSEvent.ModifierFlags)] = [("⌃", .control), ("⌥", .option), ("⌘", .command), ("⇧", .shift)]
+    static let listeningWidth: CGFloat = CGFloat(listeningMods.count) * 26 + 44
+
+    private var refusal: NSAttributedString? {
+        refused.map { NSAttributedString(string: "Taken by \($0)", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium),
+                                                                              .foregroundColor: NSColor.systemRed]) }
+    }
+
+    private func drawListening() {
+        if let t = refusal {
+            let size = t.size()
+            t.draw(at: NSPoint(x: bounds.width - size.width, y: (bounds.height - size.height) / 2))
+            return
+        }
+        var x = bounds.width - ShortcutRecorder.listeningWidth
+        let y = (bounds.height - 20) / 2
+        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        for (glyph, flag) in ShortcutRecorder.listeningMods {
+            let r = NSRect(x: x, y: y, width: 22, height: 20)
+            let down = held.contains(flag)
+            if down {
+                ShortcutRecorder.keyFace.setFill()
+                NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
+            } else {
+                NSColor.tertiaryLabelColor.setStroke()
+                let p = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+                p.lineWidth = 1
+                p.stroke()
+            }
+            let t = NSAttributedString(string: glyph, attributes: [.font: font, .foregroundColor: down ? NSColor.labelColor : NSColor.tertiaryLabelColor])
+            let size = t.size()
+            t.draw(at: NSPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2))
+            x += 26
+        }
+        let slot = NSRect(x: x, y: y, width: 44, height: 20)
+        NSColor.controlAccentColor.setStroke()
+        let p = NSBezierPath(roundedRect: slot.insetBy(dx: 0.75, dy: 0.75), xRadius: 4, yRadius: 4)
+        p.lineWidth = 1.5
+        p.stroke()
     }
 
     static let keyFace = NSColor(name: nil) { a in
@@ -329,6 +388,7 @@ final class ShortcutRecorder: NSView {
     /// Keycaps, right-aligned as the design has them; "Set shortcut" or
     /// "Press keys…" in their place when there is none or one is being typed.
     override func draw(_ dirtyRect: NSRect) {
+        if recording { return drawListening() }
         let caps = self.caps()
         guard let end = caps.last?.cap.maxX else {
             let t = text, size = t.size()
@@ -376,6 +436,7 @@ final class ShortcutRecorder: NSView {
     override func keyDown(with event: NSEvent) {
         guard recording else { return super.keyDown(with: event) }
         loneCandidate = nil
+        refused = nil
         let code = Int(event.keyCode)
         let flags = event.modifierFlags.intersection([.control, .option, .command, .shift])
         if flags.isEmpty && code == kVK_Escape { return forCancel ? finish("escape") : (recording = false) }
@@ -399,6 +460,8 @@ final class ShortcutRecorder: NSView {
     /// A modifier pressed and let go with nothing else is a lone-modifier shortcut (Right ⌘, fn).
     override func flagsChanged(with event: NSEvent) {
         guard recording else { return super.flagsChanged(with: event) }
+        held = event.modifierFlags.intersection([.control, .option, .command, .shift])
+        if held.isEmpty == false { refused = nil }
         let code = event.keyCode
         let names = Hotkey.modifierKeyCodes
         guard !forCancel, let name = names.first(where: { $0.value == code })?.key else { return }
@@ -411,9 +474,24 @@ final class ShortcutRecorder: NSView {
     }
 
     private func finish(_ spec: String) {
+        guard Hotkey.parse(spec) != nil else { recording = false; NSSound.beep(); return }
+        if let owner = isTaken(spec) { return refuse(owner) }
         recording = false
-        guard Hotkey.parse(spec) != nil else { NSSound.beep(); return }
         onChange(spec)
+    }
+
+    /// A key another row has: shake, say whose it is, and keep waiting.
+    private func refuse(_ owner: String) {
+        held = []
+        refused = owner
+        wantsLayer = true
+        let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        shake.values = [0, -5, 5, -4, 4, -2, 0]
+        shake.duration = 0.3
+        layer?.add(shake, forKey: "shake")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+            if self?.refused == owner { self?.refused = nil }
+        }
     }
 }
 
