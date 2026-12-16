@@ -1983,7 +1983,8 @@ final class WaveView: NSView {
         return a
     }
 
-    static let captionFont = NSFont.systemFont(ofSize: 11.5)
+    /// The rewind's words, in the pill's font (`pillFont`).
+    static var captionFont: NSFont { PillStyle.font(size: 11.5, weight: .regular) }
     static let captionSpace: CGFloat = 3.5
     /// A long caption slides to keep this much of the kept words in view.
     static let captionLead: CGFloat = 110

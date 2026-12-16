@@ -49,13 +49,23 @@ enum PillStyle {
         if let f = fonts[key] { return f }
         var f = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
         if let family = typeface.family.flatMap(PillStyle.family),
-           let named = NSFontManager.shared.font(withFamily: family, traits: [], weight: weight == .medium ? 6 : 8, size: size)
+           let named = NSFontManager.shared.font(withFamily: family, traits: [], weight: PillStyle.managerWeight(weight), size: size)
                 ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size) {
             let even: [NSFontDescriptor.FeatureKey: Int] = [.typeIdentifier: kNumberSpacingType, .selectorIdentifier: kMonospacedNumbersSelector]
             f = NSFont(descriptor: named.fontDescriptor.addingAttributes([.featureSettings: [even]]), size: size) ?? named
         }
         fonts[key] = f
         return f
+    }
+
+    /// `weight` on NSFontManager's 0-15 scale (5 regular, 9 bold).
+    static func managerWeight(_ weight: NSFont.Weight) -> Int {
+        switch weight {
+        case .regular: 5
+        case .medium: 6
+        case .semibold: 8
+        default: weight.rawValue > NSFont.Weight.semibold.rawValue ? 9 : 5
+        }
     }
 
     /// The family to draw with for `pillFont`: a family name as it is, or a font

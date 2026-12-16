@@ -586,7 +586,8 @@ final class BirdView: NSView {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         return NSAttributedString(string: text, attributes: [
-            .font: mono ? NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold) : NSFont.systemFont(ofSize: 9.5, weight: .medium),
+            // The pill's font (`pillFont`), digits all one width so the time holds still.
+            .font: PillStyle.font(size: 9.5, weight: mono ? .semibold : .medium),
             .foregroundColor: color,
             .shadow: shadow,
             .paragraphStyle: style,
@@ -647,8 +648,12 @@ final class BirdView: NSView {
         return image
     }
 
+    /// The font its words were set in: a new one sets them again.
+    private var textFace: PillStyle.Typeface?
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        if textFace != PillStyle.typeface { textFace = PillStyle.typeface; clockText = nil; noteText = nil }
         let p = pose()
         ctx.saveGState()
         if face < 0 {

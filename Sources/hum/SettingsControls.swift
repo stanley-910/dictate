@@ -600,9 +600,28 @@ struct FontPopUp: NSViewRepresentable {
             add((value as NSString).lastPathComponent, value)
             menu.addItem(.separator())
         }
-        for family in SettingsModel.fontFamilies { add(family, family) }
+        for family in SettingsModel.fontFamilies {
+            add(family, family)
+            // Each family in its own face, as Font Book shows them; one that can't
+            // spell its own name (a symbol font) keeps the menu's.
+            if let font = FontPopUp.sample(family) {
+                menu.items.last?.attributedTitle = NSAttributedString(string: family, attributes: [.font: font])
+            }
+        }
         menu.addItem(.separator())
         add("Choose Font File…", chooseFile)
+    }
+
+    /// `family` at the menu's size, if it has glyphs for every letter of its name.
+    static func sample(_ family: String) -> NSFont? {
+        guard let font = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: NSFont.systemFontSize) else { return nil }
+        let chars = Array(family.utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: chars.count)
+        guard CTFontGetGlyphsForCharacters(font as CTFont, chars, &glyphs, chars.count) else { return nil }
+        // A font that maps letters to pictures (Webdings and the like) reads as nonsense.
+        let classBits = font.fontDescriptor.symbolicTraits.rawValue & NSFontDescriptor.SymbolicTraits.classMask.rawValue
+        if classBits == NSFontDescriptor.SymbolicTraits.classSymbolic.rawValue { return nil }
+        return font
     }
 
     static func index(in menu: NSMenu, of value: String?) -> Int {

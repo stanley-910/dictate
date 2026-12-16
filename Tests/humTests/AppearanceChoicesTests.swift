@@ -68,6 +68,29 @@ import Testing
         #expect(written == [family, nil])
     }
 
+    /// The font menu shows each family in its own face, a symbol font in the menu's,
+    /// and builds quickly enough to open without a pause.
+    @Test func fontMenuShowsEachFace() {
+        let menu = NSMenu()
+        let start = Date()
+        FontPopUp.fill(menu, value: nil)
+        let took = Date().timeIntervalSince(start)
+        #expect(took < 1.5)
+        let menlo = menu.items.first { $0.title == "Menlo" }
+        #expect((menlo?.attributedTitle?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.familyName == "Menlo")
+        #expect(FontPopUp.sample("Menlo") != nil)
+    }
+
+    /// The words under the bird and in the rewind are set in the pill's font.
+    @Test func birdWordsFollowTheFont() {
+        let old = PillStyle.typeface
+        defer { PillStyle.typeface = old }
+        PillStyle.typeface = .init(family: "Menlo", size: 12)
+        #expect(WaveView.captionFont.familyName == "Menlo")
+        #expect(PillStyle.font(size: 9.5, weight: .medium).familyName == "Menlo")
+        #expect(PillStyle.managerWeight(.regular) == 5 && PillStyle.managerWeight(.bold) == 9)
+    }
+
     /// The classic dot says the state with its colour, as the old icon did.
     @Test(arguments: [
         (MenuBarIcon.State.idle, nil as Indicator.Mode?, MenuBarIcon.Dot.idle),
