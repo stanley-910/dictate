@@ -238,7 +238,7 @@ final class Indicator {
         endRewind(apply: false)
         birdOn = birdEnabled || tourHome != nil
         showCount += 1
-        if !birdOn, let bird { bird.hide(.landed) }
+        if !birdOn, let bird { bird.hide(.landed); birdLine.hide() }
         revealed = false
         panel.ignoresMouseEvents = false
         // Whatever the last take left, this one starts as the whole pill.
@@ -307,6 +307,7 @@ final class Indicator {
         // Whatever this take showed, a bird still up goes.
         // Held green as the pill is (`pastedHold`), then gone; a send nods as it goes.
         bird?.hide(mode == .sent ? .nod : mode == .pasted ? .landed : .fade)
+        birdLine.hide()
         revealed = false
         updateHints()
         stopTimer()
@@ -331,6 +332,7 @@ final class Indicator {
         guard birdOn, let bird, bird.isShown else { return }
         if style == .drop { wave.sinkFrom = Date() }
         bird.hide(style)
+        birdLine.hide()
         // Going, it takes no clicks: its click exemption went with the bird.
         panel.ignoresMouseEvents = true
         let count = showCount
@@ -628,6 +630,7 @@ final class Indicator {
         // Hidden or bare, the pill's waveform keeps up on the bird's frames: one clock, not two.
         b.onFrame = { [weak self] in
             guard let self else { return }
+            self.updateBirdLine()
             // A cancel's sink is drawn on the bird's last frames.
             if self.wave.sinkFrom != nil { self.wave.needsDisplay = true; return }
             guard self.onBirdsClock, self.shown else { return }
@@ -750,6 +753,22 @@ final class Indicator {
     }
 
     /// Keeps the pill just above the bird (below it at the top of the screen).
+    /// The bird's time or note, left of its waveform, as the pill has its time: never
+    /// under the bird, and still while the bird bobs. Gone mid-rewind (its words show)
+    /// and as the bird goes.
+    private lazy var birdLine = BirdLinePanel()
+
+    private func updateBirdLine() {
+        guard birdOn, revealed, bare, !rewinding, let bird, bird.isShown, let line = bird.line else {
+            birdLine.hide()
+            return
+        }
+        // Level with the bars, a gap to their left.
+        let bars = panel.frame.insetBy(dx: PillStyle.rightInset, dy: 0)
+        birdLine.show(line, rightEdge: bars.minX - BirdLinePanel.gap, midY: panel.frame.minY + Indicator.size.height / 2,
+                      alpha: line.alpha * bird.panel.alphaValue)
+    }
+
     private func follow(_ birdFrame: NSRect) {
         guard birdOn, revealed, !placing else { return }
         let f = panel.frame
@@ -2040,3 +2059,70 @@ final class WaveView: NSView {
     }
 }
 
+
+/// The recording bird's time or note, shown left of its waveform (`Indicator.updateBirdLine`).
+final class BirdLinePanel {
+    /// Between the words and the waveform's first bar.
+    static let gap: CGFloat = 7
+    let panel: NSPanel
+    private let view = LineView()
+
+    init() {
+        panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.level = .statusBar
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.contentView = view
+    }
+
+    /// `line` ending at `rightEdge`, centred on `midY`.
+    func show(_ line: (text: NSAttributedString, keycap: Bool, colour: NSColor, alpha: CGFloat), rightEdge: CGFloat, midY: CGFloat, alpha: CGFloat) {
+        let size = LineView.size(line.text, keycap: line.keycap)
+        let frame = NSRect(x: (rightEdge - size.width).rounded(), y: (midY - size.height / 2).rounded(), width: size.width, height: size.height)
+        if panel.frame != frame { panel.setFrame(frame, display: false) }
+        view.frame = NSRect(origin: .zero, size: size)
+        if view.text != line.text || view.keycap != line.keycap || view.colour != line.colour {
+            view.text = line.text; view.keycap = line.keycap; view.colour = line.colour
+            view.needsDisplay = true
+        }
+        panel.alphaValue = alpha
+        if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    func hide() {
+        if panel.isVisible { panel.orderOut(nil) }
+    }
+
+    final class LineView: NSView {
+        var text = NSAttributedString()
+        var keycap = false
+        var colour = NSColor.white
+        static let keyPad = NSSize(width: 4, height: 1)
+
+        static func size(_ text: NSAttributedString, keycap: Bool) -> NSSize {
+            let s = text.size()
+            // Room for the shadow, and for a keycap's outline.
+            let pad = keycap ? keyPad : .zero
+            return NSSize(width: ceil(s.width + 2 * pad.width) + 4, height: ceil(s.height + 2 * pad.height) + 4)
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            let s = text.size()
+            let at = NSPoint(x: bounds.width - 2 - s.width - (keycap ? LineView.keyPad.width : 0), y: (bounds.height - s.height) / 2)
+            if keycap {
+                // Outlined, as a key: Escape again cancels.
+                let face = NSRect(x: at.x - LineView.keyPad.width, y: at.y - LineView.keyPad.height,
+                                  width: s.width + 2 * LineView.keyPad.width, height: s.height + 2 * LineView.keyPad.height)
+                colour.setStroke()
+                let key = NSBezierPath(roundedRect: face.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5)
+                key.lineWidth = 1
+                key.stroke()
+            }
+            text.draw(at: at)
+        }
+    }
+}

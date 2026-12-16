@@ -109,6 +109,8 @@ final class RecordingBird {
     var spanOffset: CGFloat { RecordingBird.spanOffset(face: hover?.face ?? 1) }
     /// Its colour now: the waveform shown with it is drawn the same.
     var ink: NSColor { view.ink }
+    /// Its time or note, for the line beside its waveform (`BirdView.line`).
+    var line: (text: NSAttributedString, keycap: Bool, colour: NSColor, alpha: CGFloat)? { view.line }
     var white: Bool { view.white }
     /// Its window where it rests, without its bob: what is shown with it picks a side by this.
     var restingFrame: NSRect {
@@ -563,7 +565,7 @@ final class BirdView: NSView {
         let heartStep = heart.map { Int((($0 - 1) / BirdView.heartRange * Double(BirdView.heartSteps)).rounded()) } ?? -1
         let fade = CGFloat(PillClock.frame / BirdView.clockFade)
         clockAlpha = min(1, max(0, clockAlpha + (showClock ? fade : -fade)))
-        let key = [poseID, Int(face), Int(self.tilt * 2), heartStep, heartStage, clockAlpha > 0 ? clock.hashValue : 0, Int(clockAlpha * 20)]
+        let key = [poseID, Int(face), Int(self.tilt * 2), heartStep, heartStage]
         guard key != shownKey || !waves.isEmpty else { return }
         shownKey = key
         needsDisplay = true
@@ -729,39 +731,29 @@ final class BirdView: NSView {
             ctx.restoreGState()
         }
         ctx.restoreGState()
+    }
 
-        let top = BirdView.margin + RecordingBird.box.height + BirdView.gap
+    /// The line the bird shows beside its waveform, left of it (`Indicator`'s line
+    /// panel): its note, else the time while it is shown. Not drawn under the bird, so
+    /// the bird is never boxed in between the waveform and words, and the words hold
+    /// still while the bird bobs.
+    var line: (text: NSAttributedString, keycap: Bool, colour: NSColor, alpha: CGFloat)? {
+        if textFace != PillStyle.typeface { textFace = PillStyle.typeface; clockText = nil; noteText = nil }
         if let note {
             if noteText == nil {
                 let text = underText(note.text, color: (note.color ?? ink).withAlphaComponent(0.95), mono: note.mono)
                 noteText = (text, text.size())
             }
-            guard let (text, full) = noteText else { return }
-            // A long note (a switched microphone's name) is cut short, not clipped at both ends.
-            let size = NSSize(width: min(full.width, bounds.width - 6), height: full.height)
-            let at = NSPoint(x: ((bounds.width - size.width) / 2).rounded(), y: top)
-            if note.keycap {
-                // Outlined, as a key: Escape again cancels.
-                let face = NSRect(x: at.x - 4, y: at.y - 0.5, width: size.width + 8, height: size.height + 1)
-                (note.color ?? ink).setStroke()
-                let key = NSBezierPath(roundedRect: face.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5)
-                key.lineWidth = 1
-                key.stroke()
-            }
-            text.draw(with: NSRect(origin: at, size: size), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-            return
+            guard let (text, _) = noteText else { return nil }
+            return (text, note.keycap, note.color ?? ink, 1)
         }
-        guard clockAlpha > 0 else { return }
+        guard clockAlpha > 0 else { return nil }
         if clockText?.0 != clock {
             let text = underText(clock, color: ink.withAlphaComponent(0.9), mono: true)
             clockText = (clock, text, text.size())
         }
-        if let (_, text, size) = clockText {
-            ctx.saveGState()
-            ctx.setAlpha(clockAlpha)
-            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: top))
-            ctx.restoreGState()
-        }
+        guard let (_, text, _) = clockText else { return nil }
+        return (text, false, ink, clockAlpha)
     }
 
     // MARK: input

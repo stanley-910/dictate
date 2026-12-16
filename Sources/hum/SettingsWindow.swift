@@ -372,7 +372,7 @@ struct AppearancePage: View {
                     Text("On Hover").tag(Config.BirdClock.hover)
                     Text("Always").tag(Config.BirdClock.always)
                 } label: {
-                    Described("Time under the bird", "The take's time, shown when you point at the bird or all the time.")
+                    Described("Bird's timer", "Left of its waveform, when you point at the bird or all the time.")
                 }
                 .disabled(RecordingLook(model.config) != .bird)
                 Toggle(isOn: Binding(get: { model.config.birdMatchesBackground },

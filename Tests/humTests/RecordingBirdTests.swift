@@ -374,7 +374,9 @@ struct RecordingBirdTests {
     @MainActor func birdModes() throws {
         let bird = BirdView.size, waveH = PillStyle.size.height, waveW = Indicator.bareWidth
         let birdY = (waveH + WaveView.bareBarHeight) / 2 + BirdView.gap - BirdView.margin
-        let cell = NSSize(width: max(bird.width, waveW) + 20, height: birdY + bird.height + 6), scale: CGFloat = 3
+        // Room on the left for the time or note beside the waveform.
+        let lineRoom: CGFloat = 64
+        let cell = NSSize(width: max(bird.width, waveW) + 20 + 2 * lineRoom, height: birdY + bird.height - BirdView.clockHeight + 6), scale: CGFloat = 3
         let modes: [(Indicator.Mode, TimeInterval, Bool)] = [
             (.recording, 0, true), (.transcribing, 0.3, false), (.pasted, PillClock.fillIn / 2, false), (.sent, 0.1, false),
             (.copied, 0.1, false), (.armed, 0.1, false), (.ending, 0.1, false), (.micIssue, 0.1, false),
@@ -421,6 +423,15 @@ struct RecordingBirdTests {
                 }
                 put(wi, x: waveX, top: 0, size: w.bounds.size)
                 put(bi, x: x0, top: birdY, size: bird)
+                // The time or note, left of the bars, as `Indicator.updateBirdLine` puts it.
+                if let line = b.line {
+                    let size = BirdLinePanel.LineView.size(line.text, keycap: line.keycap)
+                    let lv = BirdLinePanel.LineView(frame: NSRect(origin: .zero, size: size))
+                    lv.text = line.text; lv.keycap = line.keycap; lv.colour = line.colour
+                    let li = NSImage(size: size, flipped: false) { r in lv.draw(r); return true }
+                    let right = waveX + PillStyle.rightInset - BirdLinePanel.gap
+                    put(li, x: right - size.width, top: (waveH - size.height) / 2, size: size)
+                }
             }
         }
         NSGraphicsContext.restoreGraphicsState()
