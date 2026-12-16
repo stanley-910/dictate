@@ -74,7 +74,7 @@ enum BirdFlight {
         }
         func unit(_ x: Double, _ y: Double) -> (Double, Double) { let l = hypot(x, y); return (x / l, y / l) }
         let nAxis = unit(8.5 - 16.4, 1.5 - 10.6), nA0 = atan2(nAxis.1, nAxis.0)
-        let nSpan = 182 * Double.pi / 180, nEnd = 1.1, nLen = 13.2
+        let nSpan = 192 * Double.pi / 180, nEnd = 1.2, nLen = 13.2
         let nearWing = Wing(grid: near, pivot: (16.4, 10.6), axis: nAxis, a0: nA0, span: nSpan, length: nLen, end: nEnd, lag: 0)
         // The far tip lands on the near tip's row, 2.5 dots back, peeking past the belly.
         let bend = shape.flex * 0.32 * 0.45 * 0.55
