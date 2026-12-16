@@ -29,17 +29,29 @@ enum BirdBackdrop {
     /// Looks at what is under `rect` (screen points, y up) on `screen`, leaving out
     /// Hum's own windows, and calls `done` on main with its mean luminance (nil if
     /// it could not look). Off the main thread; cheap: a still a few pixels across.
-    static func sample(_ rect: CGRect, on screen: NSScreen, done: @escaping (Double?) -> Void) {
-        guard allowed,
-              let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return done(nil) }
+    @MainActor static func sample(_ rect: CGRect, on screen: NSScreen, done: @escaping (Double?) -> Void) {
+        // One look at a time, and none for a while after one fails: they cannot pile up.
+        guard allowed, !looking, Date() >= restUntil,
+              let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
+        looking = true
         let f = screen.frame
         // ScreenCaptureKit's rect is the display's, in points, from its top left.
         let source = CGRect(x: rect.minX - f.minX, y: f.maxY - rect.maxY, width: rect.width, height: rect.height)
         Task.detached(priority: .utility) {
             let value = await luminance(display: id, rect: source)
-            await MainActor.run { done(value) }
+            await MainActor.run {
+                looking = false
+                failures = value == nil ? failures + 1 : 0
+                if value == nil { restUntil = Date().addingTimeInterval(min(30, 2 * Double(failures))) }
+                done(value)
+            }
         }
     }
+
+    /// Main-thread state: a look under way, failures in a row, no looks before `restUntil`.
+    @MainActor private static var looking = false
+    @MainActor private static var failures = 0
+    @MainActor private static var restUntil = Date.distantPast
 
     /// The display and the windows to leave out, kept for a while: fetching them is
     /// the costly part, and Hum's own windows do not change.
@@ -54,7 +66,7 @@ enum BirdBackdrop {
         config.showsCursor = false
         config.capturesAudio = false
         guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else {
-            await cache.forget()
+            await cache.forget(id)
             return nil
         }
         return mean(image)
@@ -83,12 +95,14 @@ enum BirdBackdrop {
             if let (f, at) = filters[id], Date().timeIntervalSince(at) < 60 { return f }
             guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
                   let display = content.displays.first(where: { $0.displayID == id }) else { return nil }
+            // Hum's own windows left out; if it cannot find itself, it does not look at all.
             let own = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+            guard !own.isEmpty else { return nil }
             let f = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
             filters[id] = (f, Date())
             return f
         }
 
-        func forget() { filters = [:] }
+        func forget(_ id: CGDirectDisplayID) { filters[id] = nil }
     }
 }

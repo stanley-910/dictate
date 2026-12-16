@@ -57,11 +57,15 @@ enum BirdMotion {
     /// How far the heart has grown in, `t` seconds after the bird appears: none at
     /// first, then one dot at its centre, growing out to the full heart.
     static func heartReveal(_ t: Double) -> Double {
-        // Not until the bird is fully in, then out in a burst.
+        // Not until the bird is fully in; then one dot at its centre for a frame or two,
+        // then out in a burst.
         guard t > openBeat else { return 0 }
-        let a = min(1, (t - openBeat) / 0.12)
-        return 1 - pow(1 - a, 2)
+        guard t > openBeat + firstDot else { return 0.01 }
+        let a = min(1, (t - openBeat - firstDot) / 0.12)
+        return max(0.01, 1 - pow(1 - a, 2))
     }
+    /// How long the heart shows as its single centre dot before it bursts out.
+    static let firstDot = 0.05
     /// When the heart bursts out: once the bird has faded in.
     static let openBeat = 0.15
 
@@ -144,7 +148,9 @@ enum BirdMotion {
             if let p = pointer { moved = lastPointer.map { hypot(p.x - $0.x, p.y - $0.y) > 0.5 } ?? true } else { moved = false }
             lastPointer = pointer
             let onBody = pointer.map { Hover.body(pos, box: box).contains($0) } ?? false
-            if onPill || (onBody && (holding || moved)) { holding = true } else if !onBody { holding = false }
+            // Holding needs the pointer moved onto it (or onto the waveform above it): a
+            // pointer that was already there as it appeared does not count.
+            if (onPill || onBody) && (holding || moved) { holding = true } else if !onBody && !onPill { holding = false }
             let target = holding ? pos : Hover.lean(home: home, pointer: pointer, box: box)
             // A soft, critically damped spring: it eases over and back, never overshoots.
             let k = 5.0, h = CGFloat(min(dt, 0.1))

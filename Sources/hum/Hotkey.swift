@@ -120,11 +120,11 @@ final class HotkeyListener {
     private var controlTaps = ControlTaps()
     /// Where Hum's own recording bird is, in global display coordinates (origin top
     /// left): a click there is on Hum, not part of a shortcut. Set on main, read on the tap's thread.
-    var clickExempt: CGRect? {
+    var clickExempt: [CGRect] {
         get { exemptLock.lock(); defer { exemptLock.unlock() }; return exempt }
         set { exemptLock.lock(); exempt = newValue; exemptLock.unlock() }
     }
-    private var exempt: CGRect?
+    private var exempt: [CGRect] = []
     private let exemptLock = NSLock()
     /// A key that pastes the last transcript again; swallowed.
     var pasteLastKey: Hotkey?
@@ -219,7 +219,8 @@ final class HotkeyListener {
             controlTaps.reset()
             // Tapping or dragging the bird while holding a push-to-talk key is not a
             // shortcut: it must not throw the take away. It is still input, though.
-            if !(clickExempt.map { $0.contains(event.location) } ?? false) { chord() }
+            let location = event.location
+            if !clickExempt.contains(where: { $0.contains(location) }) { chord() }
             inputCount += 1
             return Unmanaged.passUnretained(event)
         }

@@ -4,6 +4,9 @@ import Testing
 
 struct RecordingBirdTests {
     private let rest = BirdFlight.dots(phi: 0, amp: 0, screen: .fine)
+    /// The bird as it is drawn: the coarse screen, with the menu bar's beak.
+    private let drawn = BirdFlight.dots(phi: 0, amp: 0, screen: RecordingBird.screen)
+        + BirdDots.fine.map { BirdFlight.Dot(x: $0.0, y: $0.1, r: $0.2, part: .beak) }
 
     /// The fine screen keeps the menu bar bird's outline: nothing where the coarse grid has
     /// no dot (the stub that showed off the back), and the beak is the art's own.
@@ -29,7 +32,9 @@ struct RecordingBirdTests {
     }
 
     /// The flush runs from the core out: the head before the wingtips.
-    @Test func flushReachesTheHeadBeforeTheWingtips() {
+    @Test(arguments: [true, false])
+    func flushReachesTheHeadBeforeTheWingtips(_ asDrawn: Bool) {
+        let rest = asDrawn ? drawn : self.rest
         func when(_ dots: [BirdFlight.Dot]) -> [Double] { dots.map { BirdMotion.arrival($0, bob: 0) } }
         let head = when(rest.filter { $0.part == .body && $0.x > 22 && $0.y < 10 && $0.x < 27 })
         // The near wing's tip: its dots furthest from the shoulder.
@@ -43,6 +48,7 @@ struct RecordingBirdTests {
 
     /// A click: the flush is through the body in about a third of a second.
     @Test func wavesAreQuick() {
+        let rest = drawn
         let latest = rest.map { BirdMotion.arrival($0, bob: 0) }.max()!
         #expect(latest * BirdMotion.flushPace < 0.4)
         let lit = { (age: Double) in rest.filter { BirdMotion.band(arrival: BirdMotion.arrival($0, bob: 0), wave: .init(age: age)) > 0 }.count }
@@ -61,8 +67,10 @@ struct RecordingBirdTests {
     /// its centre to full in about a tenth of a second.
     @Test func heartGrowsIn() {
         #expect(BirdMotion.heartReveal(0.1) == 0, "not while the bird fades in")
-        #expect(BirdMotion.heartReveal(0.18) > 0 && BirdMotion.heartReveal(0.18) < 0.6)
-        #expect(BirdMotion.heartReveal(0.3) == 1)
+        let first = BirdMotion.openBeat + BirdMotion.firstDot / 2
+        #expect(BirdMotion.heartReveal(first) > 0 && BirdMotion.heartReveal(first) < 0.1, "its centre dot alone first")
+        #expect(BirdMotion.heartReveal(BirdMotion.openBeat + BirdMotion.firstDot + 0.03) < 0.6)
+        #expect(BirdMotion.heartReveal(0.4) == 1)
     }
 
     /// Its first beat is the strongest: it swells past its size as it bursts out and settles back.
@@ -98,7 +106,7 @@ struct RecordingBirdTests {
     }
 
     private let home = CGPoint(x: 600, y: 80)
-    private let box = CGSize(width: 79, height: 62)
+    private let box = RecordingBird.box
 
     /// Steps `seconds`, returning the furthest it got from home.
     @discardableResult
@@ -123,7 +131,7 @@ struct RecordingBirdTests {
     /// never away from it, never further than a few points, no jumps.
     @Test func leansALittleTowardThePointer() {
         var h = BirdMotion.Hover(home: home)
-        let pointer = CGPoint(x: home.x + 90, y: home.y + 20)
+        let pointer = CGPoint(x: home.x + 70, y: home.y + 15)
         let far = hover(&h, seconds: 2, pointer: pointer)
         #expect(far <= BirdMotion.Hover.most + 0.5, "a few points at most (\(far))")
         #expect(h.pos.x > home.x + 5, "toward the pointer")
@@ -141,9 +149,28 @@ struct RecordingBirdTests {
         hover(&h, seconds: 2, pointer: CGPoint(x: home.x + 2, y: home.y))
         #expect(h.holding)
         #expect(hypot(h.pos.x - at.x, h.pos.y - at.y) < 0.5)
-        // On the pill above it counts too.
+        // On the waveform above it counts too.
         hover(&h, seconds: 1, pointer: CGPoint(x: home.x, y: home.y + 200), onPill: true)
         #expect(h.holding)
+    }
+
+    /// A pointer already over the waveform as the bird appears does not hold it either.
+    @Test func appearingUnderAStillPointerOnTheWaveformDoesNotHold() {
+        let p = CGPoint(x: home.x, y: home.y + 60)
+        var h = BirdMotion.Hover(home: home, pointer: p)
+        hover(&h, seconds: 0.5, pointer: p, onPill: true)
+        #expect(!h.holding)
+    }
+
+    /// Tapping the bird while still holding a lone push-to-talk modifier: that key is the
+    /// hotkey's own, so it does not pick a send.
+    @Test(arguments: [("right_control", CGEventFlags.maskControl), ("right_option", .maskAlternate), ("right_command", .maskCommand)])
+    func tapStopKeepsTheHoldKeyOwn(_ spec: String, _ flag: CGEventFlags) throws {
+        let key = try #require(Hotkey.parse(spec))
+        #expect(key.ownFlags(tapped: true).contains(flag))
+        #expect(!key.ownFlags(tapped: false).contains(flag), "a key stop is as before")
+        let combo = try #require(Hotkey.parse("control+space"))
+        #expect(combo.ownFlags(tapped: true) == .maskControl)
     }
 
     /// Popping up under a pointer that sits still does not hold it there.
@@ -238,6 +265,36 @@ struct RecordingBirdTests {
 
     @Test(arguments: [(0.0, "0:00"), (9.6, "0:09"), (75, "1:15")])
     func clock(_ s: Double, _ text: String) { #expect(BirdMotion.clock(s) == text) }
+
+    /// Renders single birds for the design canvas: HUM_BIRD_STATES=/tmp/dir swift test --filter birdStates
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_BIRD_STATES"] != nil))
+    @MainActor func birdStates() throws {
+        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HUM_BIRD_STATES"]!)
+        let cell = BirdView.size, scale: CGFloat = 4
+        let amber = NSColor(srgbRed: 1, green: 0.72, blue: 0.2, alpha: 1)
+        let looks: [(String, Bool, Int, Double, NSColor?, Double?)] = [
+            ("rest-black", false, 0, 0, PillStyle.coral, nil), ("rest-white", true, 0, 0, PillStyle.coral, nil),
+            ("down-black", false, 3, 0.7, PillStyle.coral, nil), ("up-black", false, 5, 0.7, PillStyle.coral, nil),
+            ("amber-black", false, 0, 0, amber, nil), ("grey-black", false, 0, 0, NSColor(white: 0.6, alpha: 1), nil),
+            ("noheart-black", false, 0, 0, nil, nil), ("mint-black", false, 0, 0, PillStyle.mint, nil),
+            ("flush-black", false, 2, 0.6, nil, 0.12), ("down-white", true, 3, 0.7, PillStyle.coral, nil),
+        ]
+        for (name, white, key, amp, heart, flush) in looks {
+            let v = BirdView(frame: NSRect(origin: .zero, size: cell))
+            v.white = white
+            if let heart { v.heartColour = heart }
+            v.show(phi: BirdFlight.phases[key], amp: amp, face: 1, heart: heart == nil ? nil : 1.1,
+                   waves: flush.map { [.init(age: $0)] } ?? [], clock: "")
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(cell.width * scale), pixelsHigh: Int(cell.height * scale),
+                                       bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            let img = NSImage(size: cell, flipped: true) { r in v.draw(r); return true }
+            img.draw(in: NSRect(x: 0, y: 0, width: cell.width * scale, height: cell.height * scale))
+            NSGraphicsContext.restoreGraphicsState()
+            try rep.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent(name + ".png"))
+        }
+    }
 
     /// Renders the bird through a wingbeat and a stop, to look at: HUM_BIRD_SHEET=/tmp/bird.png swift test --filter birdSheet
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_BIRD_SHEET"] != nil))

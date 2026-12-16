@@ -137,7 +137,7 @@ final class Indicator {
     /// The bird was tapped: stop the recording.
     var onBirdTap: (() -> Void)?
     /// Where the bird is on screen (nil: not shown), for clicks on it not to count as a shortcut.
-    var onBirdFrame: ((NSRect?) -> Void)?
+    var onBirdFrame: (([NSRect]) -> Void)?
     private var bird: RecordingBird?
     /// The bird is this take's indicator: set at the show, so a setting changed
     /// mid-take only takes effect at the next one.
@@ -152,6 +152,9 @@ final class Indicator {
     static var bareWidth: CGFloat { RecordingBird.span * RecordingBird.unit + 2 * PillStyle.rightInset }
     /// The pill is hidden under the bird: its own clock stops and the bird's moves its waveform.
     private var underBird: Bool { birdOn && !revealed }
+    /// The pill's own clock is off: hidden under the bird, or only its bare waveform
+    /// above it, which the bird's frames move.
+    private var onBirdsClock: Bool { birdOn && (!revealed || bare) }
     var margin: CGFloat = 14
 
     init() {
@@ -231,6 +234,8 @@ final class Indicator {
         showCount += 1
         if !birdOn, let bird { bird.hide(quick: true) }
         revealed = false
+        // Whatever the last take left, this one starts as the whole pill.
+        setBare(false)
         wave.reset()
         surface.highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         shown = true
@@ -272,7 +277,7 @@ final class Indicator {
         if birdOn { bird?.level = WaveView.normalize(level) }
         // A still pill has no timer; the first audible level starts it. Under the
         // bird it has none: the bird's frames move its waveform.
-        guard !framesRunning, !underBird, WaveView.normalize(level) > 0 else { return }
+        guard !framesRunning, !onBirdsClock, WaveView.normalize(level) > 0 else { return }
         DispatchQueue.main.async { [weak self] in self?.reschedule() }
     }
 
@@ -328,7 +333,8 @@ final class Indicator {
         wave.since = since
         if mode == .transcribing || mode == .sendArmed { wave.startSweep() }
         changed(realign: true)
-        if birdOn && shown { birdFollowsMode(); updateReveal() }
+        // Only a bird already up: a new take's bird is set up by `show`.
+        if birdOn && shown && bird?.isShown == true { birdFollowsMode(); updateReveal() }
         updateHints()
     }
 
@@ -368,7 +374,7 @@ final class Indicator {
     /// Keeps the timer to what `PillClock.tick` wants now. `realign` restarts
     /// a countdown so it turns over on the second.
     private func reschedule(realign: Bool = false) {
-        guard shown, !underBird else { return stopTimer() }
+        guard shown, !onBirdsClock else { return stopTimer() }
         let want = PillClock.tick(mode, elapsed: clockElapsed(), moving: wave.moving,
                                   remaining: endsAt?.timeIntervalSinceNow, reduceMotion: wave.reduceMotion)
         let live = timer?.isValid == true
@@ -580,9 +586,15 @@ final class Indicator {
             self?.publishBirdFrame()
         }
         // Hidden, the pill's waveform still keeps up, on the bird's frames.
+        // Hidden or bare, the pill's waveform keeps up on the bird's frames: one clock, not two.
         b.onFrame = { [weak self] in
-            guard let self, self.underBird, self.shown else { return }
+            guard let self, self.onBirdsClock, self.shown else { return }
             _ = self.wave.tick()
+        }
+        b.onColour = { [weak self] ink in
+            guard let self else { return }
+            self.wave.bareInk = ink
+            if self.bare { self.wave.needsDisplay = true }
         }
         b.alsoHovered = { [weak self] in self.flatMap { $0.revealed ? $0.panel.frame : nil } }
         return b
@@ -642,23 +654,34 @@ final class Indicator {
 
     /// Bare while it is only pointed at; the full pill for a rewind or a message.
     private func updateBare() {
-        let want = birdOn && revealed && !rewinding && mode == .recording
+        // Going away it keeps the look it had, so its glass never shows as it fades.
+        guard revealed else { return }
+        let want = birdOn && !rewinding && mode == .recording
         guard want != bare else { return }
-        bare = want
-        surface.bare = want
-        wave.bare = want
-        if let bird { wave.bareInk = bird.ink }
-        wave.needsDisplay = true
+        setBare(want)
         fit()
         if let bird { follow(bird.panel.frame) }
+        reschedule(realign: true)
         updateHints()
+    }
+
+    /// Bare: just the waveform, which can't be resized or dragged; else the whole pill.
+    private func setBare(_ on: Bool) {
+        bare = on
+        surface.bare = on
+        wave.bare = on
+        if let bird { wave.bareInk = bird.ink }
+        if !rewinding { container.grips = !on }
+        panel.isMovableByWindowBackground = !on
+        wave.needsDisplay = true
     }
 
     /// Where clicks are on Hum's bird and the pill shown with it (nil: neither shows),
     /// so a click there is not taken for part of a shortcut.
     private func publishBirdFrame() {
-        guard birdOn, let bird, bird.isShown else { onBirdFrame?(nil); return }
-        onBirdFrame?(revealed ? bird.panel.frame.union(panel.frame) : bird.panel.frame)
+        guard birdOn, let bird, bird.isShown else { onBirdFrame?([]); return }
+        // Each window apart: a box round both would take in whatever is between them.
+        onBirdFrame?(revealed ? [bird.panel.frame, panel.frame] : [bird.panel.frame])
     }
 
     /// Keeps the pill just above the bird (below it at the top of the screen).
@@ -667,10 +690,13 @@ final class Indicator {
         let f = panel.frame
         let visible = (bird?.panel.screen ?? NSScreen.main)?.visibleFrame ?? birdFrame
         // Right above the bird: bare, its bars' foot sits `BirdView.gap` above the bird's
-        // box, as the clock sits below it.
+        // box, as the clock sits below it. Above or below is decided by where the bird
+        // rests, with room for its bob, so it does not flip as the bird bobs.
         let foot = (Indicator.size.height - WaveView.bareBarHeight) / 2
-        var y = birdFrame.maxY - BirdView.margin + (bare ? BirdView.gap - foot : 2)
-        if y + f.height > visible.maxY { y = birdFrame.minY - f.height }
+        let lift = bare ? BirdView.gap - foot : 2
+        let resting = bird?.restingFrame ?? birdFrame
+        let below = resting.maxY - BirdView.margin + lift + f.height + 4 > visible.maxY
+        let y = below ? birdFrame.minY - f.height : birdFrame.maxY - BirdView.margin + lift
         // Over the bird from wingtip to beak tip.
         let centre = birdFrame.midX + (bird?.spanOffset ?? 0)
         let x = min(max(centre - f.width / 2, visible.minX), visible.maxX - f.width)

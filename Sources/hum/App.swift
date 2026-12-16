@@ -169,7 +169,6 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
         indicator.birdEnabled = config.pillBird
         indicator.birdMatchesBackground = config.birdMatchesBackground
-        if config.pillBird && config.birdMatchesBackground { BirdBackdrop.ask() }
         indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
         indicator.transcript = { [dictation] end, completion in dictation.preview(upTo: end, completion: completion) }
         // Tapping the bird stops the take, as the hotkey does.
@@ -179,10 +178,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             // Timed from the tap, not from the hotkey that started the take.
             self.stopAndTranscribe(at: Date())
         }
-        indicator.onBirdFrame = { [weak self] frame in
+        indicator.onBirdFrame = { [weak self] frames in
             // Global display coordinates have their origin at the top left of the main screen.
             let top = NSScreen.screens.first?.frame.maxY ?? 0
-            self?.listener?.clickExempt = frame.map { CGRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) }
+            self?.listener?.clickExempt = frames.map { CGRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) }
         }
         dictation.recorder.onInputIssue = { [weak self] reason in self?.inputIssue(reason) }
     }
@@ -390,7 +389,6 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
         indicator.birdEnabled = config.pillBird
         indicator.birdMatchesBackground = config.birdMatchesBackground
-        if config.pillBird && config.birdMatchesBackground { BirdBackdrop.ask() }
         settingsWindow.configChanged()
         if config.hotkey != old.hotkey || config.holdHotkey != old.holdHotkey || config.mode != old.mode
             || config.pasteLastHotkey != old.pasteLastHotkey {
