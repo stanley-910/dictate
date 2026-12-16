@@ -98,18 +98,19 @@ struct WelcomeTourTests {
     /// A line that wraps is narrowed to even lines without gaining one.
     @Test @MainActor func bubbleLinesComeOutEven() {
         let text = T.Line.noRewind
-        let s = BubbleView.attributed(text, shown: text.count)
-        let full = s.boundingRect(with: NSSize(width: SpeechBubble.maxTextWidth, height: 400), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let s = BubbleView.attributed(text, time: .infinity)
+        let full = BubbleView.layout(s, width: SpeechBubble.maxTextWidth)
         let even = SpeechBubble.textSize(for: text)
+        #expect(full.lines > 1)
         #expect(even.width < ceil(full.width) - 10)
-        #expect(even.height == ceil(full.height))
+        #expect(even.height == ceil(full.lastBaseline - full.capTop))
     }
 
     /// One scene: Gaz at rest on a light or dark backdrop, his bubble saying
-    /// `text` with `shown` characters out, grown out to `screen`, drawn
-    /// into the current context at `origin` (points, y up).
+    /// `text` as it is in `state` (nil: no bubble), drawn into the current
+    /// context at `origin` (points, y up).
     @MainActor static func drawScene(at origin: NSPoint, size: NSSize, dark: Bool, facing: CGFloat,
-                                     text: String, shown: Int, screen: CGFloat?, notes: BubbleView.Notes = .init()) {
+                                     text: String, state: SpeechBubble.State?) {
         (dark ? PillStyle.srgb(0x2A2A2F) : PillStyle.srgb(0xEDEBE6)).setFill()
         NSRect(origin: origin, size: size).fill()
         let birdFrame = NSRect(origin: NSPoint(x: origin.x + (facing > 0 ? 24 : size.width - 24 - BirdView.size.width), y: origin.y + 18),
@@ -118,11 +119,11 @@ struct WelcomeTourTests {
         b.white = dark
         for _ in 0..<10 { b.show(phi: 0, amp: 0, face: facing, heart: 1.1, waves: [], clock: "") }
         NSImage(size: BirdView.size, flipped: true) { r in b.draw(r); return true }.draw(in: birdFrame)
-        guard let screen else { return }
+        guard let state else { return }
         let bs = SpeechBubble.size(for: text)
         let bo = SpeechBubble.origin(bird: birdFrame, size: bs, facing: facing)
         let v = BubbleView(frame: NSRect(origin: .zero, size: bs))
-        v.text = text; v.shown = shown; v.tailLeft = facing > 0; v.screen = screen; v.white = dark; v.notes = notes
+        v.text = text; v.tailLeft = facing > 0; v.state = state; v.white = dark
         NSImage(size: bs, flipped: false) { r in v.draw(r); return true }.draw(in: NSRect(origin: bo, size: bs))
     }
 
@@ -157,7 +158,7 @@ struct WelcomeTourTests {
                     let y = size.height - CGFloat(row + 1) * cell.height
                     NSGraphicsContext.saveGraphicsState()
                     NSAffineTransform(transform: { let t = AffineTransform(translationByX: x, byY: y); return t }()).concat()
-                    Self.drawScene(at: .zero, size: cell, dark: dark, facing: 1, text: line, shown: line.count, screen: 1)
+                    Self.drawScene(at: .zero, size: cell, dark: dark, facing: 1, text: line, state: SpeechBubble.State(grow: 1, textTime: .infinity))
                     NSGraphicsContext.restoreGraphicsState()
                 }
                 let py = size.height - 2 * cell.height - ps.height - 40
@@ -198,72 +199,37 @@ struct WelcomeTourTests {
         let dir = out.deletingLastPathComponent(), stem = out.deletingPathExtension().lastPathComponent
         PillStyle.typeface = .init(family: "Charter")
         let cell = NSSize(width: 420, height: 190), scale: CGFloat = 2
-        let cases: [(dark: Bool, facing: CGFloat, text: String, screen: CGFloat)] = [
-            (false, 1, T.Line.hello, 1), (false, -1, T.Line.rewindLesson, 1),
-            (true, 1, T.Line.rewindLesson, 1), (true, -1, T.Line.yourTurn(Self.key), 1),
-        ] + SpeechBubble.screenIn.dropLast().map { (false, 1, T.Line.hello, $0) }
-          + SpeechBubble.screenIn.dropLast().map { (true, 1, T.Line.hello, $0) }
+        let whole = SpeechBubble.State(grow: 1, textTime: .infinity)
+        let cases: [(dark: Bool, facing: CGFloat, text: String, state: SpeechBubble.State)] = [
+            (false, 1, T.Line.hello, whole), (false, -1, T.Line.rewindLesson, whole),
+            (true, 1, T.Line.rewindLesson, whole), (true, -1, T.Line.yourTurn(Self.key), whole),
+        ] + [0.08, 0.16, 0.3, 0.5].map { (false, 1, T.Line.hello, SpeechBubble.state(at: $0, chirp: false)) }
         let sheet = Self.bitmap(NSSize(width: cell.width, height: cell.height * CGFloat(cases.count)), scale: scale) {
             for (row, c) in cases.enumerated() {
                 Self.drawScene(at: NSPoint(x: 0, y: CGFloat(cases.count - 1 - row) * cell.height), size: cell, dark: c.dark,
-                               facing: c.facing, text: c.text, shown: c.text.count, screen: c.screen)
+                               facing: c.facing, text: c.text, state: c.state)
             }
         }
         try sheet.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("\(stem)-sheet.png"))
 
-        for (dark, facing, text) in [(false, CGFloat(1), T.Line.hello), (true, -1, T.Line.rewindLesson)] {
-            // (screen, shown, seconds held)
-            let tick = 1 / BirdFlight.fps
-            var frames: [(CGFloat?, Int, Double)] = [(nil, 0, 0.6)]
-            frames += SpeechBubble.screenIn.dropLast().map { ($0, 0, tick) }
-            frames.append((1, 0, 0.11))
-            var at = 0
-            for w in text.split(separator: " ") { at += w.count; frames.append((1, min(at, text.count), 0.11)); at += 1 }
-            frames[frames.count - 1].2 = 1.8
-            frames += SpeechBubble.screenIn.dropLast().reversed().map { ($0, text.count, tick) }
-            frames.append((nil, 0, 0.4))
+        // Coming in at 30 frames a second, as it is drawn (more often on screen), then holding:
+        // with his chirp for hello, without for a later line.
+        for (dark, facing, text, chirp) in [(false, CGFloat(1), T.Line.hello, true), (true, -1, T.Line.rewindLesson, false)] {
+            let end = SpeechBubble.duration(words: BubbleView.wordCount(text), chirp: chirp)
+            var frames: [(SpeechBubble.State?, Double)] = [(nil, 0.4)]
+            frames += stride(from: 0.0, through: end, by: 1 / 30).map { (SpeechBubble.state(at: $0, chirp: chirp), 1 / 30) }
+            frames.append((whole, 1.6))
             let url = dir.appendingPathComponent("\(stem)-\(dark ? "dark" : "light").png")
             let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, frames.count, nil)!
             CGImageDestinationSetProperties(dest, [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGLoopCount: 0]] as CFDictionary)
-            for (screen, shown, hold) in frames {
+            for (state, hold) in frames {
                 let rep = Self.bitmap(cell, scale: scale) {
-                    Self.drawScene(at: .zero, size: cell, dark: dark, facing: facing, text: text, shown: shown, screen: screen)
+                    Self.drawScene(at: .zero, size: cell, dark: dark, facing: facing, text: text, state: state)
                 }
                 CGImageDestinationAddImage(dest, rep.cgImage!, [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: hold]] as CFDictionary)
             }
             #expect(CGImageDestinationFinalize(dest))
         }
-
-        // His chirp and hello as he arrives, both ways, on the real frame times.
-        for (dark, facing) in [(false, CGFloat(1)), (true, -1)] {
-            let text = T.Line.hello, tick = 1 / BirdFlight.fps
-            var frames: [(SpeechBubble.Frame?, Int, Double)] = [(nil, 0, 0.5)]
-            frames += SpeechBubble.chirp.map { ($0, 0, tick) }
-            var at = 0
-            for w in text.split(separator: " ") { at += w.count; frames.append((SpeechBubble.Frame(screen: 1), min(at, text.count), 0.11)); at += 1 }
-            frames[frames.count - 1].2 = 1.6
-            let url = dir.appendingPathComponent("\(stem)-chirp-\(dark ? "dark" : "light").png")
-            let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, frames.count, nil)!
-            CGImageDestinationSetProperties(dest, [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGLoopCount: 0]] as CFDictionary)
-            for (f, shown, hold) in frames {
-                let rep = Self.bitmap(cell, scale: scale) {
-                    Self.drawScene(at: .zero, size: cell, dark: dark, facing: facing, text: text, shown: shown,
-                                   screen: f?.screen, notes: f?.notes ?? .init())
-                }
-                CGImageDestinationAddImage(dest, rep.cgImage!, [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: hold]] as CFDictionary)
-            }
-            #expect(CGImageDestinationFinalize(dest))
-        }
-        // The chirp's frames side by side, to look at.
-        let chirpSheet = Self.bitmap(NSSize(width: cell.width * 2, height: cell.height * 3), scale: scale) {
-            for (i, f) in [1, 2, 4, 5, 11, 13].map({ SpeechBubble.chirp[$0] }).enumerated() {
-                NSGraphicsContext.saveGraphicsState()
-                let t = NSAffineTransform(); t.translateX(by: CGFloat(i % 2) * cell.width, yBy: CGFloat(2 - i / 2) * cell.height); t.concat()
-                Self.drawScene(at: .zero, size: cell, dark: i % 2 == 1, facing: i % 2 == 0 ? 1 : -1, text: T.Line.hello, shown: 0, screen: f.screen, notes: f.notes)
-                NSGraphicsContext.restoreGraphicsState()
-            }
-        }
-        try chirpSheet.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("\(stem)-chirp-sheet.png"))
 
         // The practice window waiting, after the first dictation, and at the last lesson, at 2x.
         let ps = PracticeView.size
