@@ -2090,8 +2090,9 @@ final class WaveView: NSView {
 /// The recording bird's time or note, behind it by its tail (`Indicator.updateBirdLine`).
 final class BirdLinePanel {
     /// From the bird's centre back to where the words end, and down to their middle,
-    /// in the bird's dots: clear of the tail, under the wing.
-    static let behindTail: CGFloat = 4.3, tailHeight: CGFloat = 9.2
+    /// in the bird's dots: under the wing, clear of the tail by more than the bird
+    /// leans toward the pointer (`BirdMotion.Hover.most`).
+    static let behindTail: CGFloat = 8.6, tailHeight: CGFloat = 9.2
     let panel: NSPanel
     private let view = LineView()
 

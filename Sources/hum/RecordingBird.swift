@@ -101,10 +101,11 @@ final class RecordingBird {
     var look: ((_ white: Bool) -> (note: BirdNote?, heart: NSColor))?
     private(set) var hovered = false
     var isShown: Bool { shown }
-    /// The waveform's reach over the bird at rest, in dots: from the far wingtip (1.0) to
-    /// a little past the beak tip (34.6), by `pastBeak`.
-    static let pastBeak: CGFloat = 3
-    static let span: CGFloat = 33.6 + pastBeak, spanMid: CGFloat = 17.8 + pastBeak / 2
+    /// The waveform's reach over the bird at rest, in dots: from a little behind the far
+    /// wingtip (1.0), by `pastWing`, to a little past the beak tip (34.6), by `pastBeak`.
+    /// Behind, it reaches over the time by the bird's tail.
+    static let pastBeak: CGFloat = 3, pastWing: CGFloat = 5
+    static let span: CGFloat = 33.6 + pastBeak + pastWing, spanMid: CGFloat = 17.8 + (pastBeak - pastWing) / 2
     /// How far the middle of that span is from its window's, across, the way it faces.
     var spanOffset: CGFloat { RecordingBird.spanOffset(face: hover?.face ?? 1) }
     /// Its colour now: the waveform shown with it is drawn the same.

@@ -214,9 +214,9 @@ struct RecordingBirdTests {
     @Test func waveformSpansTheBird() {
         let rest = BirdFlight.pose(key: 0, amp: 0)
         let left = rest.map { $0.0 - $0.2 }.min()!, right = rest.map { $0.0 + $0.2 }.max()!
-        // From the far wingtip to a little past the beak.
+        // From a little behind the far wingtip to a little past the beak.
         let start = RecordingBird.spanMid - RecordingBird.span / 2, end = RecordingBird.spanMid + RecordingBird.span / 2
-        #expect(abs(start - left) < 0.3, "it starts at the wingtip")
+        #expect(abs(start - (left - RecordingBird.pastWing)) < 0.3, "it starts a little behind the wingtip")
         #expect(abs(end - (right + RecordingBird.pastBeak)) < 0.3, "and ends a little past the beak")
         #expect(abs(Indicator.bareWidth - 2 * PillStyle.rightInset - RecordingBird.span * RecordingBird.unit) < 0.01)
     }
@@ -342,7 +342,10 @@ struct RecordingBirdTests {
         let room = CGRect(x: 0, y: 0, width: 1000, height: 800), home = CGPoint(x: 500, y: 400), size = NSSize(width: 30, height: 14)
         let o = Indicator.birdLineOrigin(size: size, home: home, face: face, visible: room)
         let r = NSRect(origin: o, size: size)
-        #expect(face > 0 ? r.maxX < home.x - 4 : r.minX > home.x + 4, "behind, clear of the tail")
+        // Clear of the tail (about 3 points behind the centre) even with the bird leaning
+        // its most toward it.
+        let tail: CGFloat = 3 + BirdMotion.Hover.most
+        #expect(face > 0 ? r.maxX < home.x - tail : r.minX > home.x + tail, "behind, clear of the tail")
         #expect(r.midY < home.y - 10 && r.minY > home.y - RecordingBird.box.height / 2 - 4, "low, by the tail")
     }
 
