@@ -37,7 +37,8 @@ enum Layout {
 
     /// With `capitalize`, each new line or item starts with a capital, as
     /// typed; off for `casing: "lower"`.
-    static func apply(_ text: String, capitalize: Bool = true) -> String {
+    /// `breaksOnly`: just "new line" and "new paragraph", no lists (Writing Mode).
+    static func apply(_ text: String, capitalize: Bool = true, breaksOnly: Bool = false) -> String {
         let words = Words(text)
         var found: [Trigger] = []
         // A trigger inside quotes is the word itself: "bullet lists".
@@ -60,6 +61,7 @@ enum Layout {
         // A list is two items or more, so "the bullet hit" or "number 1
         // priority" alone is prose; numbered items count up from 1. One
         // bullet that opens the dictation is an item dictated on its own.
+        if breaksOnly { found.removeAll { $0.kind != .line && $0.kind != .paragraph } }
         let bullets = found.filter { $0.kind == .bullet }
         if bullets.count < 2, bullets.first?.start != 0 { found.removeAll { $0.kind == .bullet } }
         found = numbered(found, words)

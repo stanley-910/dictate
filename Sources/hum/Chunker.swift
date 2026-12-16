@@ -28,6 +28,15 @@ struct Chunker {
     /// How much quiet counts as a pause for an early cut: longer than the
     /// gaps inside and between words.
     static let eagerPause = 0.3
+    /// The pause that ends a piece early here: `eagerPause`, or a long one in Writing Mode.
+    var pause = Chunker.eagerPause
+    /// Writing Mode's: a pause to think, not one between phrases.
+    static let writingPause = 1.0
+    /// The pause cap for a seam probe's audio and reach: `maxPause`, or with pauses
+    /// kept whole (Writing Mode) the usual cap, so a probe across a long pause still
+    /// reaches the words on its far side. It decides only the seam's punctuation.
+    var probePause: Double { maxPause > 0 ? maxPause : Chunker.probePauseCap }
+    static let probePauseCap = 0.6
     /// And at most this fraction of the loud frames' level (-6 dB), only so
     /// a start with hardly a quiet frame, whose room estimate is the voice
     /// itself, cannot call speech a pause. Lower would miss real pauses on a
@@ -145,7 +154,7 @@ struct Chunker {
     func eagerCut(_ pcm: ArraySlice<Float>, before: Int? = nil) -> Early {
         guard eagerSeconds > 0 else { return .none }
         let from = Int(eagerSeconds * Double(rate)) / frame
-        let need = max(1, Int((Self.eagerPause / Self.frameSeconds).rounded()))
+        let need = max(1, Int((pause / Self.frameSeconds).rounded()))
         let end = min(pcm.count / frame, before ?? .max)
         // What a cut can be confirmed by: the audio so far, or up to where the full cut settled.
         let heard = before.map { min(pcm.endIndex, pcm.startIndex + $0 * frame) } ?? pcm.endIndex
@@ -209,7 +218,7 @@ struct Chunker {
         let complete = complete || side.count == limit
         let fps = 1 / Self.frameSeconds
         let least = Int(Self.probeSide.lowerBound * fps), most = Int(Self.probeSide.upperBound * fps)
-        var kept = Silence.Kept(threshold: threshold, maxPause: maxPause)
+        var kept = Silence.Kept(threshold: threshold, maxPause: probePause)
         var levels: [Float] = []
         var keptBefore: [Int] = []
         while kept.frames <= most {
@@ -258,7 +267,9 @@ struct Chunker {
 
 extension Chunker {
     init(config: Config) {
-        self.init(maxSeconds: config.chunkSeconds, maxPause: config.maxPauseSeconds, rate: Int(Recorder.targetRate),
-                  eagerSeconds: config.eagerCutSeconds)
+        // Writing Mode: pauses kept whole, and a piece ends early only at a long pause.
+        self.init(maxSeconds: config.chunkSeconds, maxPause: config.writingMode ? 0 : config.maxPauseSeconds,
+                  rate: Int(Recorder.targetRate), eagerSeconds: config.eagerCutSeconds)
+        if config.writingMode { pause = Chunker.writingPause }
     }
 }

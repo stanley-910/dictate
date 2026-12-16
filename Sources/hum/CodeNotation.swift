@@ -623,7 +623,11 @@ enum CodeNotation {
     /// bracket draft close bracket close paren" -> "(red [draft])"); the
     /// model's pause commas around it go. Expressions in parens were
     /// already written by `arithmetic`.
-    static func symbols(_ text: String) -> String {
+    /// `symbols` for prose (Writing Mode): the spoken ellipsis and spoken
+    /// brackets only, no `::` between names.
+    static func proseSymbols(_ text: String) -> String { symbols(text, names: false) }
+
+    static func symbols(_ text: String, names: Bool = true) -> String {
         var text = text.replacingOccurrences(of: #" ?\.( \.){2,}"#, with: "...", options: .regularExpression)
         // The model's own full stop after a spoken ellipsis: "Wait dot dot dot." -> "Wait...".
         text = text.replacingOccurrences(of: #"(?i),? ?\bdot,? dot,? dot\b(?:\.(?!\.))?"#, with: "...", options: .regularExpression)
@@ -633,14 +637,14 @@ enum CodeNotation {
             options: .regularExpression)
         // An inner pair is written first, then the one around it.
         for _ in 0..<4 {
-            let next = pairs(text)
+            let next = pairs(text, names: names)
             if next == text { break }
             text = next
         }
         return text
     }
 
-    private static func pairs(_ text: String) -> String {
+    private static func pairs(_ text: String, names: Bool = true) -> String {
         let words = Words(text)
         // A name: letters, digits and "_", or code in backticks.
         let isName = { (w: String) -> Bool in
@@ -654,7 +658,7 @@ enum CodeNotation {
         scan: while i < words.count {
             let w = words[i].text
             // "std double colon vector", or "std, double colon, vector" with the model's pauses.
-            if !inSpan, i + 2 < words.count, var left = out.last, words[i].bare == "double", words[i].endsWord,
+            if names, !inSpan, i + 2 < words.count, var left = out.last, words[i].bare == "double", words[i].endsWord,
                words[i + 1].bare == "colon" {
                 let pausedPair = left.hasSuffix(",") && words[i + 1].paused
                 if pausedPair { left.removeLast() }

@@ -38,8 +38,10 @@ enum Punctuation {
         return out
     }
 
-    static func apply(_ text: String) -> String {
-        var text = ratios(text)
+    /// `numbers`: spelled ratios become digits ("three colon one" -> "3:1");
+    /// off in Writing Mode, which writes numbers as said.
+    static func apply(_ text: String, numbers: Bool = true) -> String {
+        var text = numbers ? ratios(text) : text
         for m in wrapped.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
             let ns = text as NSString
             let mark = ns.substring(with: m.range(at: 1)).lowercased().hasPrefix("semi") ? ";" : ":"

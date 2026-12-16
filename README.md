@@ -542,6 +542,19 @@ recordings and history, the signing certificate and the downloaded source.
   slept" -> `cooked, cleaned, or slept`. The words around "and" must match
   the word before the comma, so an opening phrase is left alone:
   "Yesterday, I went home and slept", "If it works, ship it and tell me".
+- `writingMode` (default false; menu bar > Style > Writing Mode, or
+  Settings > Transcription) is for prose: the neatest text over the fastest.
+  Rules that rewrite words are off: code notation (the spoken ellipsis and
+  "open paren ... close paren" stay), paths, units and spelled ratios,
+  bullet and numbered lists, the built-in sound-alikes, and spoken "paste".
+  Casing, punctuation and spoken colons, quotes, the Oxford comma, your
+  dictionary, replacements and sound-alikes, "new line" and "new paragraph"
+  stay, and per-app profiles cannot turn the rewrites back on. On the audio,
+  pauses reach the model whole, and the recording is split early only at a
+  pause of a second or more, not 0.3 s, with each split's sentence break
+  checked by a decode that heard both sides. On a 37 s letter with short
+  pauses inside sentences it kept three sentences whole that normal mode
+  split, and finished as quickly.
 - `paths` (default true) writes a spoken path as one: "home slash developer
   slash side slash obsidian dash plugins" -> `~/Developer/side/obsidian-plugins`,
   "slash etc slash hosts" -> `/etc/hosts`, "dot slash build" -> `./build`,

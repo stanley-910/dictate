@@ -647,6 +647,9 @@ struct TranscriptionPage: View {
                 SectionHeader("Model")
             }
             Section("Text formatting") {
+                Toggle(isOn: model.toggle(\.writingMode, "writingMode")) {
+                    Described("Writing mode", "For prose: the neatest text over the fastest. Code notation, units, lists and the built-in sound-alikes are off, and the recording is split early only at long pauses.")
+                }
                 LabeledContent("Casing") {
                     Segments(selection: Binding(get: { model.casing }, set: { model.setCasing($0) }),
                              options: [(.model, "Model default"), (.sentence, "Sentence case"), (.lower, "lowercase")])
@@ -656,9 +659,11 @@ struct TranscriptionPage: View {
                 Toggle(isOn: model.toggle(\.codeNotation, "codeNotation")) {
                     Described("Code notation", "\u{201C}snake case user id\u{201D} becomes user_id.")
                 }
+                .disabled(c.writingMode)
                 Toggle(isOn: model.toggle(\.units, "units")) {
                     Described("Units and numbers", "\u{201C}5 megabytes\u{201D} becomes 5 MB.")
                 }
+                .disabled(c.writingMode)
                 Toggle(isOn: model.toggle(\.quotes, "quotes")) {
                     Described("Quotes", "\u{201C}quote hi unquote\u{201D} becomes \u{201C}hi\u{201D}.")
                 }

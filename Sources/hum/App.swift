@@ -1491,6 +1491,11 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         oxford.target = self
         oxford.state = settings.config.oxfordComma ? .on : .off
         styleMenu.addItem(oxford)
+        styleMenu.addItem(NSMenuItem.separator())
+        let writing = NSMenuItem(title: "Writing Mode", action: #selector(toggleWritingMode), keyEquivalent: "")
+        writing.target = self
+        writing.state = settings.config.writingMode ? .on : .off
+        styleMenu.addItem(writing)
         MenuChecks.apply(styleMenu)
     }
 
@@ -1548,6 +1553,11 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     @objc private func toggleEndPeriod() {
         let settings = settingsWindow.model
         settings.setEndPeriod(!settings.endPeriod)
+    }
+
+    @objc private func toggleWritingMode() {
+        let settings = settingsWindow.model
+        settings.set("writingMode", !settings.config.writingMode)
     }
 
     @objc private func toggleOxfordComma() {

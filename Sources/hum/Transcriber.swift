@@ -418,7 +418,7 @@ private struct Pieces {
             guard Silence.speechSeconds(clip, rate: chunker.rate) >= Silence.minSpeechSeconds else { continue }
             let t0 = Date()
             do {
-                let squeezed = Silence.squeeze(clip, maxPause: chunker.maxPause, rate: chunker.rate, threshold: part.threshold)
+                let squeezed = Silence.squeeze(clip, maxPause: chunker.probePause, rate: chunker.rate, threshold: part.threshold)
                 parts[i].probe = try transcriber.decode(squeezed, halvings: 0)
             } catch {
                 log("seam probe after piece \(i + 1) failed: \(error)")

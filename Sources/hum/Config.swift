@@ -190,6 +190,14 @@ struct Config: Codable {
     /// The serial comma before the last "and" or "or" of a list:
     /// "apples, pears and plums" -> "apples, pears, and plums".
     var oxfordComma: Bool = true
+    /// Writing Mode: for prose, the neatest text over the fastest. Off go the
+    /// rules that rewrite words (code notation, paths, units, lists, the built-in
+    /// sound-alikes, spoken "paste") and the speed tricks on the audio (early
+    /// cuts at short pauses, shortened pauses): pieces are cut only at a long
+    /// pause, and each cut's sentence break is checked against a decode that
+    /// heard both sides. Casing, punctuation, your dictionary, replacements and
+    /// sound-alikes, "new line" and "new paragraph" stay.
+    var writingMode: Bool = false
     /// Your own sound-alike words: `heard` becomes `meant` when a `near`
     /// word is in the sentence, and never when an `unless` word is.
     var homophonePairs: [HomophonePair] = []
@@ -349,6 +357,7 @@ struct Config: Codable {
         pillBird = try c.decodeIfPresent(Bool.self, forKey: .pillBird) ?? d.pillBird
         birdMatchesBackground = try c.decodeIfPresent(Bool.self, forKey: .birdMatchesBackground) ?? d.birdMatchesBackground
         birdClock = (try? c.decodeIfPresent(BirdClock.self, forKey: .birdClock)) ?? d.birdClock
+        writingMode = try c.decodeIfPresent(Bool.self, forKey: .writingMode) ?? d.writingMode
         menuBarIcon = (try? c.decodeIfPresent(MenuBarIconChoice.self, forKey: .menuBarIcon)) ?? d.menuBarIcon
         pillWave = (try? c.decodeIfPresent(PillLook.Wave.self, forKey: .pillWave)) ?? d.pillWave
         pillCorners = (try? c.decodeIfPresent(PillLook.Corners.self, forKey: .pillCorners)) ?? d.pillCorners
@@ -448,7 +457,8 @@ struct Config: Codable {
     /// The text the dictionary step of `transcript` gets: the steps before
     /// it. Keep in step with `transcript`.
     func wordRuleInput(_ raw: String) -> String {
-        var out = ClipboardHistory.mark(Punctuation.strayCommas(raw))
+        let commas = Punctuation.strayCommas(raw)
+        var out = writingMode ? commas : ClipboardHistory.mark(commas)
         if casing == .lower { out = out.lowercased() }
         return out
     }
@@ -470,22 +480,26 @@ struct Config: Codable {
             out = next
         }
         run("strayCommas") { Punctuation.strayCommas($0) }
-        run("paste") { ClipboardHistory.mark($0) }
+        // Writing Mode keeps only rules that cannot change a word you said.
+        let w = writingMode
+        run("paste", !w) { ClipboardHistory.mark($0) }
         run("casing", casing == .lower) { $0.lowercased() }
         run("dictionary") { Dictionary.apply($0, terms: Dictionary.terms(dictionary), threshold: dictionaryThreshold) }
         run("replacements") { Replacements.apply($0, rules: replacements) }
         run("homophonePairs") { Homophones.apply($0, pairs: homophonePairs) }
-        run("homophones", homophones) { Homophones.apply($0) }
+        run("homophones", homophones && !w) { Homophones.apply($0) }
         run("quotes", quotes) { Quotes.apply($0) }
         // A quoted command is the word itself: no rule after this may act on it.
         let (masked, literals) = Literals.protect(out)
         out = masked
-        run("paths", paths) { Paths.apply($0) }
-        run("codeNotation", codeNotation) { CodeNotation.apply($0, spans: codeSpans) }
-        run("punctuation", punctuation) { Punctuation.apply($0) }
+        run("paths", paths && !w) { Paths.apply($0) }
+        run("codeNotation", codeNotation && !w) { CodeNotation.apply($0, spans: codeSpans) }
+        // Prose keeps the spoken ellipsis and brackets that code notation also writes.
+        run("proseSymbols", w) { CodeNotation.proseSymbols($0) }
+        run("punctuation", punctuation) { Punctuation.apply($0, numbers: !w) }
         run("oxfordComma", oxfordComma) { OxfordComma.apply($0) }
-        run("units", units) { Units.apply($0) }
-        run("layout", layout) { Layout.apply($0, capitalize: casing != .lower) }
+        run("units", units && !w) { Units.apply($0) }
+        run("layout", layout) { Layout.apply($0, capitalize: casing != .lower, breaksOnly: w) }
         out = Literals.restore(out, literals)
         run("casing", casing == .sentence) { text in
             guard let first = text.first, first.isLowercase, !CodeNotation.startsWithCode(text) else { return text }

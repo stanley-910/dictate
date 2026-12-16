@@ -272,7 +272,9 @@ struct AudioTests {
             // 3-5 s of fed audio: the reach is at least 3 s of recording, at most the limit.
             let reach = Double(whole ?? 0) / Double(Self.rate)
             #expect(reach >= 3 && reach <= Chunker.probeLimit)
-            let fed = Double(chunker.squeeze(Array(side.prefix(whole ?? 0))).count) / Double(Self.rate)
+            // As a probe is fed: pauses capped by `probePause`, which with pauses kept whole is still capped.
+            let fed = Double(Silence.squeeze(Array(side.prefix(whole ?? 0)), maxPause: chunker.probePause, rate: Self.rate,
+                                             threshold: threshold).count) / Double(Self.rate)
             #expect(fed > 2.5 && fed < 5.5)
         }
     }
