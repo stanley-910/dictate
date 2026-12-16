@@ -12,7 +12,7 @@ import Foundation
 /// ("Menu bar bird · flight").
 enum BirdFlight {
     /// Poses per stroke.
-    static let keys = 6
+    static let keys = 4
     /// Frames a second: each pose is held on twos.
     static let fps: Double = 12
 
@@ -181,8 +181,8 @@ enum BirdFlight {
             switch mode {
             case .listening:
                 let v = max(0, (env - 0.06) / 0.94)
-                if v > 0 { tAmp = 0.32 + 0.68 * pow(v, 0.6); tHz = 1.1 + 1.3 * v } else { tAmp = 0.16; tHz = 0.7 }
-                tAmp = max(tAmp, kick * 0.85); tHz = max(tHz, kick * 1.6)
+                if v > 0 { tAmp = 0.28 + 0.47 * pow(v, 0.8); tHz = 1.1 + 1.3 * v } else { tAmp = 0.16; tHz = 0.7 }
+                tAmp = max(tAmp, kick * 0.7); tHz = max(tHz, kick * 1.6)
             case .transcribing: tAmp = 0.22; tHz = 1.0
             case .idle: break
             }
