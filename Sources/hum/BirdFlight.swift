@@ -102,7 +102,7 @@ enum BirdFlight {
 
     private static func stroke(_ w: Wing, _ p: Double, _ amp: Double) -> Stroke {
         let s = shape
-        let kmax = min(1, s.sweep * amp * 1.4)
+        let kmax = min(1, s.sweep * amp * 1.6)
         let sp = sin(p), down = sp >= 0, u = (1 - cos(p)) / 2
         // 0 at rest, 1 at the bottom; coming back it rises early.
         let k = kmax * (down ? u : pow(u, 3))
@@ -195,7 +195,9 @@ enum BirdFlight {
                 if next >= 2 * .pi { phi = 0; amp = 0; resting = true } else { phi = next }
             } else {
                 resting = false
-                phi += 2 * .pi * hz * dt
+                // A beat held at the bottom of the stroke, about a frame longer.
+                let dwell = 1 - 0.55 * exp(-pow((phi - .pi) / 0.6, 2))
+                phi += 2 * .pi * hz * dwell * dt
                 if phi >= 2 * .pi { phi -= 2 * .pi; kick = 0 }
             }
         }

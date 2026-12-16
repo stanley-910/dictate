@@ -187,6 +187,18 @@ struct MenuBarIconTests {
         #expect(still.resting)
     }
 
+    /// The bottom of the stroke is held: talking steadily, it is on screen longer than any other pose.
+    @Test func bottomOfTheStrokeIsHeld() {
+        var d = BirdFlight.Driver()
+        var shown = [Int](repeating: 0, count: BirdFlight.keys)
+        for _ in 0..<Int(20 * BirdFlight.fps) {
+            d.step(1 / BirdFlight.fps, level: 0.6, mode: .listening)
+            shown[BirdFlight.key(d.phi)] += 1
+        }
+        let bottom = shown[BirdFlight.keys / 2]
+        #expect(shown.enumerated().allSatisfy { $0.offset == BirdFlight.keys / 2 || Double(bottom) > Double($0.element) * 1.25 }, "\(shown)")
+    }
+
     /// Each pose at each stroke size, 6x, to the PNG at `HUM_FLIGHT_SHEET`.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_FLIGHT_SHEET"] != nil))
     @MainActor func flightSheet() throws {
