@@ -44,11 +44,12 @@ enum BirdMotion {
         let age: Double
     }
 
-    /// Seconds a unit of `arrival` takes: about 0.65 s to the wingtips, slow enough to
-    /// see it crawl out unevenly (the lobes), quick enough to finish as short takes land.
-    static let flushPace = 0.5
+    /// Seconds a unit of `arrival` takes: about half a second to the wingtips, slow
+    /// enough to see it crawl out unevenly (the lobes), quick enough to finish as short
+    /// takes land.
+    static let flushPace = 0.38
     /// How long a flush shows at all.
-    static let flushSeconds = 1.2
+    static let flushSeconds = 0.95
 
     /// The flush showing `sinceStop` seconds after the stop (nil: not stopped).
     static func waves(sinceStop: Double?) -> [Wave] {

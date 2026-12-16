@@ -50,15 +50,14 @@ struct RecordingBirdTests {
     @Test func wavesAreQuick() {
         let rest = drawn
         let latest = rest.map { BirdMotion.arrival($0, bob: 0) }.max()!
-        #expect(latest * BirdMotion.flushPace > 0.5)
-        #expect(latest * BirdMotion.flushPace < 0.8)
+        #expect(abs(latest * BirdMotion.flushPace - 0.5) < 0.06, "about half a second to the wingtips")
         let lit = { (age: Double) in rest.filter { BirdMotion.band(arrival: BirdMotion.arrival($0, bob: 0), wave: .init(age: age)) > 0 }.count }
         #expect(lit(0) > 0, "the heart lights at the stop")
         #expect(lit(BirdMotion.flushSeconds) == 0, "and the flush is gone by its end")
     }
 
     /// One flush as the take stops, none before.
-    @Test(arguments: [(nil, []), (0.0, [0.0]), (0.2, [0.2]), (1.0, [1.0]), (1.5, [])] as [(Double?, [Double])])
+    @Test(arguments: [(nil, []), (0.0, [0.0]), (0.2, [0.2]), (0.9, [0.9]), (1.0, [])] as [(Double?, [Double])])
     func oneFlushAtTheStop(_ stop: Double?, _ ages: [Double]) {
         #expect(BirdMotion.waves(sinceStop: stop).map(\.age) == ages)
     }
