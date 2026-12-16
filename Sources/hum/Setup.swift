@@ -39,7 +39,8 @@ enum Setup {
         let choices: [String: [String]] = [
             "pillWave": PillLook.Wave.allCases.map(\.rawValue), "pillCorners": PillLook.Corners.allCases.map(\.rawValue),
             "appearance": Config.Appearance.allCases.map(\.rawValue), "appIcon": Config.AppIconChoice.allCases.map(\.rawValue),
-            "birdClock": Config.BirdClock.allCases.map(\.rawValue), "menuBarIcon": Config.MenuBarIconChoice.allCases.map(\.rawValue),
+            "birdClock": Config.BirdClock.allCases.map(\.rawValue), "birdSide": Config.BirdSide.allCases.map(\.rawValue),
+            "menuBarIcon": Config.MenuBarIconChoice.allCases.map(\.rawValue),
         ]
         // null puts the default back.
         let isNull = if case .null = value { true } else { false }

@@ -388,7 +388,9 @@ recordings and history, the signing certificate and the downloaded source.
   (after a send it nods forward as it goes; "Copied" if the text went to the
   clipboard); a cancel sinks the waveform flat as the bird drops away. It is
   in Settings › Appearance › Bird, with `birdClock`: `always` (default) shows
-  the time beside its waveform all take, `hover` only while you point at it. With
+  the time beside its waveform all take, `hover` only while you point at it, and
+  `birdSide`: `above` (default) flies the bird over its waveform, `below` puts the
+  waveform over the bird; near the top or bottom of the screen it flips to fit. With
   Reduce Motion it stays still and the flush does not show.
 - `birdMatchesBackground` (default true; Settings › Appearance › Bird › Match
   the background, or the menu bar menu's Accessibility › Match the

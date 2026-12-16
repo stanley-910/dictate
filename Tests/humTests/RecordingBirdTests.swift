@@ -322,9 +322,23 @@ struct RecordingBirdTests {
         }
     }
 
+    /// The bird flies over its waveform, or under it, and flips only where the screen has no room.
+    @Test(arguments: [(true, 400.0, false), (true, 30.0, true), (false, 400.0, true), (false, 790.0, false)])
+    func waveformSitsOnTheChosenSide(_ birdAbove: Bool, _ y: Double, _ waveOver: Bool) {
+        let room = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let resting = NSRect(origin: RecordingBird.windowOrigin(for: CGPoint(x: 500, y: y)), size: BirdView.size)
+        let size = NSSize(width: Indicator.bareWidth, height: PillStyle.size.height)
+        let o = Indicator.overBird(resting: resting, visible: room, size: size, lift: 0, spanOffset: 0, birdAbove: birdAbove)
+        #expect((o.y > CGFloat(y)) == waveOver)
+        // Clear of the bird's box either way.
+        let box = CGRect(x: 0, y: y - RecordingBird.box.height / 2, width: 1, height: RecordingBird.box.height)
+        #expect(waveOver ? o.y >= box.maxY - 1 : o.y + size.height <= box.minY + 1)
+        #expect(room.contains(NSRect(origin: o, size: size)))
+    }
+
     /// Match the background looks under the waveform too, where `follow` actually draws
-    /// its bars: above the bird or, at the top of the screen, below it.
-    @Test(arguments: [400.0, 760.1, 790.0])
+    /// its bars: by the bird on its side, or flipped where there is no room.
+    @Test(arguments: [400.0, 760.1, 790.0, 30.0])
     func looksUnderTheWaveformToo(_ y: Double) {
         let room = CGRect(x: 0, y: 0, width: 1000, height: 800)
         for face: CGFloat in [1, -1] {
@@ -436,6 +450,47 @@ struct RecordingBirdTests {
         }
         NSGraphicsContext.restoreGraphicsState()
         try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HUM_BIRD_MODES"]!))
+    }
+
+    /// Renders the bird over and under its waveform, placed by `Indicator.overBird`, on
+    /// light and dark: HUM_BIRD_SIDES=/tmp/sides.png swift test --filter birdSides
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_BIRD_SIDES"] != nil))
+    @MainActor func birdSides() throws {
+        let room = CGRect(x: 0, y: 0, width: 300, height: 400), home = CGPoint(x: 150, y: 200)
+        let resting = NSRect(origin: RecordingBird.windowOrigin(for: home), size: BirdView.size)
+        let waveSize = NSSize(width: Indicator.bareWidth, height: PillStyle.size.height)
+        let foot = (waveSize.height - WaveView.bareBarHeight) / 2
+        let crop = CGRect(x: 60, y: 120, width: 180, height: 160), scale: CGFloat = 3
+        let cells: [(above: Bool, white: Bool)] = [(true, false), (true, true), (false, false), (false, true)]
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(crop.width * scale) * cells.count, pixelsHigh: Int(crop.height * scale),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        let levels: [Float] = (0..<60).map { i in Float(0.35 + 0.3 * sin(Double(i) * 0.7) + 0.2 * sin(Double(i) * 2.3)) }
+        for (c, cell) in cells.enumerated() {
+            let dx = CGFloat(c) * crop.width * scale
+            (cell.white ? NSColor(calibratedRed: 0.17, green: 0.18, blue: 0.19, alpha: 1) : NSColor(calibratedRed: 0.95, green: 0.95, blue: 0.96, alpha: 1)).setFill()
+            NSRect(x: dx, y: 0, width: crop.width * scale, height: crop.height * scale).fill()
+            let o = Indicator.overBird(resting: resting, visible: room, size: waveSize, lift: BirdView.gap - foot,
+                                       spanOffset: RecordingBird.spanOffset(face: 1), birdAbove: cell.above)
+            let w = WaveView(frame: NSRect(origin: .zero, size: waveSize))
+            w.bare = true; w.bareWhite = cell.white
+            let b = BirdView(frame: NSRect(origin: .zero, size: BirdView.size))
+            b.white = cell.white
+            w.bareInk = b.ink
+            w.preview(levels: levels, level: 0.5)
+            w.mode = Indicator.Mode.recording
+            for _ in 0..<10 { b.show(phi: 0, amp: 0, face: 1, heart: 1.1, waves: [], clock: "0:12") }
+            let wi = NSImage(size: waveSize, flipped: w.isFlipped) { r in w.draw(r); return true }
+            let bi = NSImage(size: BirdView.size, flipped: true) { r in b.draw(r); return true }
+            func put(_ i: NSImage, _ r: NSRect) {
+                i.draw(in: NSRect(x: dx + (r.minX - crop.minX) * scale, y: (r.minY - crop.minY) * scale, width: r.width * scale, height: r.height * scale))
+            }
+            put(bi, resting)
+            put(wi, NSRect(origin: o, size: waveSize))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HUM_BIRD_SIDES"]!))
     }
 
     /// Renders single birds for the design canvas: HUM_BIRD_STATES=/tmp/dir swift test --filter birdStates

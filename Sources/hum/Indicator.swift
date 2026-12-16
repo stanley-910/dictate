@@ -208,6 +208,9 @@ final class Indicator {
     }
 
     /// Origin left by the last drag, if any.
+    /// The bird flies over its waveform (`birdSide`); off, the waveform is over the bird.
+    static var birdAbove = true
+
     private static var savedOrigin: NSPoint? {
         get {
             guard let a = UserDefaults.standard.array(forKey: originKey) as? [Double], a.count == 2 else { return nil }
@@ -516,7 +519,10 @@ final class Indicator {
     private func resize(to size: NSSize) {
         let old = panel.frame
         if collapsedFrame == nil { collapsedFrame = old }
-        var frame = NSRect(x: old.midX - size.width / 2, y: old.minY, width: size.width, height: size.height)
+        // Under the bird it grows down, away from it.
+        let underBird = birdOn && bird.map { old.midY < $0.panel.frame.midY } == true
+        var frame = NSRect(x: old.midX - size.width / 2, y: underBird ? old.maxY - size.height : old.minY,
+                           width: size.width, height: size.height)
         if size == collapsedFrame?.size, let c = collapsedFrame {
             frame = c
             collapsedFrame = nil
@@ -780,10 +786,14 @@ final class Indicator {
         let row = Indicator.editHeight - Indicator.size.height
         let foot = rewinding ? ((row - WaveView.captionFont.capHeight) / 2).rounded() : (Indicator.size.height - WaveView.bareBarHeight) / 2
         let lift = bare ? BirdView.gap - foot : 2
+        // Under the bird the waveform is the top row, rewinding or not.
+        let underFoot = (Indicator.size.height - WaveView.bareBarHeight) / 2
+        let liftUnder = bare || rewinding ? BirdView.gap - underFoot : 2
         // Where the bird rests, not where it bobs or leans: the waveform holds still
-        // over it, and only the bird moves.
+        // by it, and only the bird moves.
         let resting = bird?.restingFrame ?? birdFrame
-        let origin = Indicator.overBird(resting: resting, visible: visible, size: f.size, lift: lift, spanOffset: bird?.spanOffset ?? 0)
+        let origin = Indicator.overBird(resting: resting, visible: visible, size: f.size, lift: lift, liftUnder: liftUnder,
+                                        spanOffset: bird?.spanOffset ?? 0)
         guard origin != f.origin else { return }
         placing = true
         panel.setFrameOrigin(origin)
@@ -792,11 +802,17 @@ final class Indicator {
         if !keyHints.isEmpty { updateHints() }
     }
 
-    /// Where a window `size` goes over a bird resting at `resting`: `lift` above its box,
-    /// or under the bird at the top of the screen, centred on the waveform's span.
-    static func overBird(resting: NSRect, visible: NSRect, size: NSSize, lift: CGFloat, spanOffset: CGFloat) -> NSPoint {
-        let below = resting.maxY - BirdView.margin + lift + size.height + 4 > visible.maxY
-        let y = below ? resting.minY - size.height : resting.maxY - BirdView.margin + lift
+    /// Where a window `size` goes by a bird resting at `resting`: `lift` from its box,
+    /// under the bird when it flies above its waveform, else over it; flipped where the
+    /// screen has no room. Centred on the waveform's span.
+    static func overBird(resting: NSRect, visible: NSRect, size: NSSize, lift: CGFloat, liftUnder: CGFloat? = nil,
+                         spanOffset: CGFloat, birdAbove: Bool = Indicator.birdAbove) -> NSPoint {
+        // The bird's box is at the top of its window: a margin over it, and the margin
+        // and the old clock's row under it.
+        let over = resting.maxY - BirdView.margin + lift
+        let under = resting.minY + BirdView.margin + BirdView.clockHeight - (liftUnder ?? lift) - size.height
+        let roomOver = over + size.height + 4 <= visible.maxY, roomUnder = under - 4 >= visible.minY
+        let y = (birdAbove ? (roomUnder || !roomOver) : !roomOver) ? under : over
         // Over the bird from wingtip to beak tip.
         let centre = resting.midX + spanOffset
         let x = min(max(centre - size.width / 2, visible.minX), visible.maxX - size.width)

@@ -172,6 +172,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.birdEnabled = config.pillBird
         indicator.birdMatchesBackground = config.birdMatchesBackground
         indicator.birdClockAlways = config.birdClock == .always
+        Indicator.birdAbove = config.birdSide == .above
         indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
         indicator.onMode = { [weak self] mode in self?.pillModeChanged(mode) }
         indicator.transcript = { [dictation] end, completion in dictation.preview(upTo: end, completion: completion) }
@@ -410,6 +411,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         indicator.birdEnabled = config.pillBird
         indicator.birdMatchesBackground = config.birdMatchesBackground
         indicator.birdClockAlways = config.birdClock == .always
+        Indicator.birdAbove = config.birdSide == .above
         settingsWindow.configChanged()
         if config.menuBarIcon != old.menuBarIcon { setIcon(iconState) }
         if config.hotkey != old.hotkey || config.holdHotkey != old.holdHotkey || config.mode != old.mode

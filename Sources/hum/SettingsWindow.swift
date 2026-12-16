@@ -368,6 +368,13 @@ struct AppearancePage: View {
                 SectionHeader("Theme")
             }
             Section {
+                Picker(selection: model.binding(\.birdSide) { model.set("birdSide", $0.rawValue) }) {
+                    Text("Above Waveform").tag(Config.BirdSide.above)
+                    Text("Below Waveform").tag(Config.BirdSide.below)
+                } label: {
+                    Described("Bird", "Flips when there is no room, near the top or bottom of the screen.")
+                }
+                .disabled(RecordingLook(model.config) != .bird)
                 Picker(selection: model.binding(\.birdClock) { model.set("birdClock", $0.rawValue) }) {
                     Text("On Hover").tag(Config.BirdClock.hover)
                     Text("Always").tag(Config.BirdClock.always)

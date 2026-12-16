@@ -85,6 +85,8 @@ struct Config: Codable {
     var birdMatchesBackground: Bool = true
     /// The take's time under the bird: on hover, or always.
     var birdClock: BirdClock = .always
+    /// The bird over its waveform, or under it (where there is room).
+    var birdSide: BirdSide = .above
     /// The menu bar icon: the bird, a waveform, the classic dot, or hidden (open
     /// Hum again to reach Settings).
     var menuBarIcon: MenuBarIconChoice = .waveform
@@ -280,6 +282,7 @@ struct Config: Codable {
     enum Appearance: String, Codable, CaseIterable { case system, light, dark }
     enum AppIconChoice: String, Codable, CaseIterable { case system, paper, night }
     enum BirdClock: String, Codable, CaseIterable { case hover, always }
+    enum BirdSide: String, Codable, CaseIterable { case above, below }
     enum MenuBarIconChoice: String, Codable, CaseIterable { case bird, waveform, dot, hidden }
     enum IndicatorPosition: String, Codable {
         case bottom, top
@@ -359,6 +362,7 @@ struct Config: Codable {
         pillBird = try c.decodeIfPresent(Bool.self, forKey: .pillBird) ?? d.pillBird
         birdMatchesBackground = try c.decodeIfPresent(Bool.self, forKey: .birdMatchesBackground) ?? d.birdMatchesBackground
         birdClock = (try? c.decodeIfPresent(BirdClock.self, forKey: .birdClock)) ?? d.birdClock
+        birdSide = (try? c.decodeIfPresent(BirdSide.self, forKey: .birdSide)) ?? d.birdSide
         writingMode = try c.decodeIfPresent(Bool.self, forKey: .writingMode) ?? d.writingMode
         menuBarIcon = (try? c.decodeIfPresent(MenuBarIconChoice.self, forKey: .menuBarIcon)) ?? d.menuBarIcon
         pillWave = (try? c.decodeIfPresent(PillLook.Wave.self, forKey: .pillWave)) ?? d.pillWave
