@@ -436,6 +436,21 @@ struct Config: Codable {
     }
 
     /// `postProcess`, naming the rules that changed the text.
+    /// The text the dictionary step of `transcript` gets: the steps before
+    /// it. Keep in step with `transcript`.
+    func wordRuleInput(_ raw: String) -> String {
+        var out = ClipboardHistory.mark(Punctuation.strayCommas(raw))
+        if casing == .lower { out = out.lowercased() }
+        return out
+    }
+
+    /// The dictionary and replacements steps of `transcript`, on the text
+    /// `wordRuleInput` gives. `terms` saves working them out again.
+    func wordRules(_ text: String, terms: [Dictionary.Term]? = nil) -> String {
+        let fixed = Dictionary.apply(text, terms: terms ?? Dictionary.terms(dictionary), threshold: dictionaryThreshold)
+        return Replacements.apply(fixed, rules: replacements)
+    }
+
     func transcript(_ raw: String) -> Transcript {
         var rules: [String] = []
         var out = raw

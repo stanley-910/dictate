@@ -176,21 +176,65 @@ enum Teach {
     /// The edit's effect on the model text of the newest `limit` history
     /// entries, and on `own` (the selected recording's text).
     static func preview(edit: Edit, config: Config, entries: [History.Entry], own: String? = nil, limit: Int = 200) -> Preview {
-        let after = edit.applied(to: config)
-        func change(_ raw: String) -> Change? {
-            let c = Change(before: config.transcript(raw).text, after: after.transcript(raw).text)
-            return c.before == c.after ? nil : c
+        Scan(config: config, entries: entries, own: own, limit: limit).preview(edit)
+    }
+
+    /// Old dictations as the current rules leave them, worked out once per
+    /// sheet so each spelling typed only reruns what the edit can change.
+    final class Scan {
+        struct Item {
+            var raw: String
+            /// What the dictionary step gets; the edit does not change it.
+            var input: String
+            /// After the dictionary and replacements, with the current rules.
+            var words: String
+            /// The finished text with the current rules, once asked for.
+            var text: String?
         }
-        return quietly {
-            let raws = entries.suffix(limit).reversed().map(\.raw)
-            return Preview(scanned: raws.count, changes: raws.compactMap(change), fromHistory: !raws.isEmpty,
-                           own: own.flatMap(change))
+
+        let config: Config
+        private var items: [Item]
+        private var own: Item?
+        private let fromHistory: Bool
+
+        init(config: Config, entries: [History.Entry], own: String?, limit: Int = 200) {
+            self.config = config
+            let terms = Dictionary.terms(config.dictionary)
+            func item(_ raw: String) -> Item {
+                let input = config.wordRuleInput(raw)
+                return Item(raw: raw, input: input, words: config.wordRules(input, terms: terms))
+            }
+            (items, self.own, fromHistory) = quietly {
+                let raws = entries.suffix(limit).reversed().map(\.raw)
+                return (raws.map(item), own.map(item), !raws.isEmpty)
+            }
+        }
+
+        /// Only a dictation whose words the edit changes is run through the
+        /// rest of the rules: the steps after them do not see the edit.
+        func preview(_ edit: Edit) -> Preview {
+            let after = edit.applied(to: config)
+            let terms = Dictionary.terms(after.dictionary)
+            func change(_ item: inout Item) -> Change? {
+                guard after.wordRules(item.input, terms: terms) != item.words else { return nil }
+                let before = item.text ?? config.transcript(item.raw).text
+                item.text = before
+                let c = Change(before: before, after: after.transcript(item.raw).text)
+                return c.before == c.after ? nil : c
+            }
+            return quietly {
+                var changes: [Change] = []
+                for i in items.indices { if let c = change(&items[i]) { changes.append(c) } }
+                var ownChange: Change?
+                if var o = own { ownChange = change(&o); own = o }
+                return Preview(scanned: items.count, changes: changes, fromHistory: fromHistory, own: ownChange)
+            }
         }
     }
 
     /// The dictionary logs each near miss with its words; the preview runs
     /// the rules over old dictations, which must not go to the log.
-    private static func quietly<T>(_ body: () -> T) -> T {
+    fileprivate static func quietly<T>(_ body: () -> T) -> T {
         withoutLog(body)
     }
 
@@ -211,6 +255,13 @@ final class TeachSheet: NSObject, NSTextFieldDelegate {
     private let own: String?
     private let config: Config
     private let entries: [History.Entry]
+    /// Built on `work` when the sheet opens, before any preview there;
+    /// touched only on `work`.
+    private final class Box { var scan: Teach.Scan? }
+    private let box = Box()
+    private let work = DispatchQueue(label: "hum.teach.preview", qos: .userInitiated)
+    /// Bumped per preview asked for, so a stale one is dropped.
+    private var generation = 0
     private let saved: (Teach.Edit, String, String) -> Void
     private(set) var sheet: NSWindow?
     let heard = NSTextField()
@@ -313,6 +364,8 @@ final class TeachSheet: NSObject, NSTextFieldDelegate {
         ])
         sheet.contentView = content
         self.sheet = sheet
+        let (config, entries, own) = (config, entries, own)
+        work.async { [box] in box.scan = Teach.Scan(config: config, entries: entries, own: own) }
         update()
         parent.beginSheet(sheet)
         sheet.makeFirstResponder(selection.isEmpty ? heard : field)
@@ -329,12 +382,13 @@ final class TeachSheet: NSObject, NSTextFieldDelegate {
         saveButton.isEnabled = false
         let work = DispatchWorkItem { [weak self] in self?.update() }
         pending = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
     func update() {
         switch Teach.plan(selection: heard.stringValue, correct: field.stringValue, config: config) {
         case .failure(let refusal):
+            generation += 1
             edit = nil
             planLabel.stringValue = refusal.message
             planLabel.textColor = .secondaryLabelColor
@@ -344,13 +398,22 @@ final class TeachSheet: NSObject, NSTextFieldDelegate {
             self.edit = edit
             planLabel.stringValue = edit.summary
             planLabel.textColor = .labelColor
-            let preview = Teach.preview(edit: edit, config: config, entries: entries, own: own)
-            impactLabel.stringValue = preview.summary
-            var shown = preview.own.map { [$0] } ?? []
-            for c in preview.changes where shown.count < 6 && !shown.contains(c) { shown.append(c) }
-            examples.textStorage?.setAttributedString(Self.render(shown.map(\.excerpt)))
+            generation += 1
+            let asked = generation
+            work.async { [weak self, box] in
+                guard let preview = box.scan?.preview(edit) else { return }
+                DispatchQueue.main.async { self?.show(preview, for: asked) }
+            }
         }
         saveButton.isEnabled = edit != nil
+    }
+
+    private func show(_ preview: Teach.Preview, for asked: Int) {
+        guard asked == generation, sheet != nil else { return }
+        impactLabel.stringValue = preview.summary
+        var shown = preview.own.map { [$0] } ?? []
+        for c in preview.changes where shown.count < 6 && !shown.contains(c) { shown.append(c) }
+        examples.textStorage?.setAttributedString(Self.render(shown.map(\.excerpt)))
     }
 
     /// One line per change: the words around it, what goes struck through,

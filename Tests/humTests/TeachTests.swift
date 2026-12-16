@@ -66,6 +66,28 @@ struct TeachTests {
         #expect(p.changes.isEmpty)
     }
 
+    @Test func previewSkipsOnlyDictationsTheEditCannotChange() {
+        var config = Config()
+        config.casing = .lower
+        config.dictionary = ["Kubernetes"]
+        config.replacements = [Config.Replacement(from: "cube cuddle", to: "kubectl")]
+        let raws = ["I use neo vim daily, ok", "cube cuddle and neo vim", "Neo Vim. Neo vim!", "hello", "kuber netties neo vim"]
+        let own = "run neo vim now"
+        for edit in [Teach.Edit.dictionary("Neovim"), .replacement(from: "neo vim", to: "nvim"), .dictionary("Kubectl")] {
+            let after = edit.applied(to: config)
+            func full(_ raw: String) -> Teach.Change? {
+                let c = Teach.Change(before: config.transcript(raw).text, after: after.transcript(raw).text)
+                return c.before == c.after ? nil : c
+            }
+            let scan = Teach.Scan(config: config, entries: Self.entries(raws), own: own)
+            for _ in 0..<2 {
+                let p = scan.preview(edit)
+                #expect(p.changes == raws.reversed().compactMap(full))
+                #expect(p.own == full(own))
+            }
+        }
+    }
+
     @Test func previewWithoutHistoryCoversTheRecordingOnly() {
         let p = Teach.preview(edit: .replacement(from: "cube cuddle", to: "kubectl"), config: Config(), entries: [],
                               own: "run cube cuddle get pods")
