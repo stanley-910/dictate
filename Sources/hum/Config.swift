@@ -84,7 +84,7 @@ struct Config: Codable {
     /// second (needs Screen Recording); off: white in dark mode, black in light.
     var birdMatchesBackground: Bool = true
     /// The take's time under the bird: on hover, or always.
-    var birdClock: BirdClock = .always
+    var birdClock: BirdClock = .hover
     /// The bird over its waveform, or under it (where there is room).
     var birdSide: BirdSide = .above
     /// The menu bar icon: the bird, a waveform, the classic dot, or hidden (open

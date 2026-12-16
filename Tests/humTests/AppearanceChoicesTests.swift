@@ -114,7 +114,7 @@ import Testing
         let c = try JSONDecoder().decode(Config.self, from: #"{"birdClock": "always", "menuBarIcon": "dot"}"#.data(using: .utf8)!)
         #expect(c.birdClock == .always && c.menuBarIcon == .dot)
         let bad = try JSONDecoder().decode(Config.self, from: #"{"birdClock": "never", "menuBarIcon": "moon"}"#.data(using: .utf8)!)
-        #expect(bad.birdClock == .always && bad.menuBarIcon == .waveform)
+        #expect(bad.birdClock == .hover && bad.menuBarIcon == .waveform)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("choices-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: url) }
         #expect(throws: (any Error).self) { try Setup.set("menuBarIcon", to: .string("moon"), in: url) }

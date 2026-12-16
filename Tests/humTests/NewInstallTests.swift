@@ -12,7 +12,7 @@ import Testing
     @Test func defaults() {
         let c = Config()
         #expect(c.pillWave == .mosaic && c.pillCorners == .capsule && c.pillTransparency == 30 && c.pillFont == "Charter")
-        #expect(c.indicator && c.pillBird && c.birdClock == .always && c.birdMatchesBackground)
+        #expect(c.indicator && c.pillBird && c.birdClock == .hover && c.birdMatchesBackground)
         #expect(c.menuBarIcon == .waveform && c.appIcon == .system)
         #expect(c.hotkey == "control+space" && c.doubleTapControlCancels && c.sounds && !c.muteSpeakersWhileRecording)
         #expect(c.checkForUpdates && c.transcriptStyle == .clean && !c.writingMode)
