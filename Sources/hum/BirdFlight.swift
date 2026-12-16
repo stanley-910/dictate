@@ -196,7 +196,9 @@ enum BirdFlight {
             case .idle: break
             }
             let k = 1 - exp(-dt / 0.12)
-            amp += (tAmp - amp) * k
+            // A stroke keeps its size to the end: a new size starts with the next beat,
+            // so a stop or a change of voice never cuts a flap short.
+            if resting && tAmp > 0 { amp = tAmp }
             hz += (tHz - hz) * k
             if tAmp == 0 {
                 guard !resting else { return }
@@ -208,7 +210,7 @@ enum BirdFlight {
                 func near(_ c: Double) -> Double { exp(-pow((phi - c) / 0.6, 2)) }
                 let dwell = 1 - 0.55 * near(.pi) - 0.5 * (near(0) + near(2 * .pi))
                 phi += 2 * .pi * hz * dwell * dt
-                if phi >= 2 * .pi { phi -= 2 * .pi; kick = 0 }
+                if phi >= 2 * .pi { phi -= 2 * .pi; kick = 0; amp = tAmp }
             }
         }
 

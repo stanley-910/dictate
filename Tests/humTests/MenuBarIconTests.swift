@@ -199,6 +199,24 @@ struct MenuBarIconTests {
         #expect(bottom == MenuBarIcon.frame(phi: .pi, amp: loud.shownAmp))
     }
 
+    /// A stop mid-flap finishes that flap at its own size before landing: the
+    /// wings keep going down and round, never jump back up from where they were.
+    @Test func aStopFinishesTheFlap() {
+        for mode in [BirdFlight.Driver.Mode.idle, .transcribing] {
+            var d = BirdFlight.Driver()
+            _ = run(&d, 2, level: { _ in 0.7 }, mode: .listening)
+            while abs(d.phi - .pi / 2) > 0.3 { d.step(1 / BirdFlight.fps, level: 0.7, mode: .listening) }
+            let size = d.shownAmp, start = d.phi
+            var last = d.phi
+            while d.phi >= last && !d.resting {
+                #expect(d.shownAmp == size)
+                last = d.phi
+                d.step(1 / BirdFlight.fps, level: 0, mode: mode)
+            }
+            #expect(last > start && (d.resting || d.phi < 1))
+        }
+    }
+
     /// The top and the bottom of the stroke are held: talking steadily, each is on screen longer than any pose between.
     @Test func topAndBottomAreHeld() {
         var d = BirdFlight.Driver()
