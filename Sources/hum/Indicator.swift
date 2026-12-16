@@ -142,7 +142,7 @@ final class Indicator {
     private var showCount = 0
     /// Over the bird, pointed at while recording: just a short waveform, no glass, light or label.
     private var bare = false
-    static let bareWidth: CGFloat = 96
+    static let bareWidth: CGFloat = 64
     /// The pill is hidden under the bird: its own clock stops and the bird's moves its waveform.
     private var underBird: Bool { birdOn && !revealed }
     var margin: CGFloat = 14

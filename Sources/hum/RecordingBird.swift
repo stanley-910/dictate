@@ -12,7 +12,10 @@ final class RecordingBird {
     enum State { case recording, transcribing, done }
 
     /// Points to a `BirdDots` dot: the bird is 36 dots by 28.
-    static let unit: CGFloat = 2.2
+    static let unit: CGFloat = 1.35
+    /// Screened as the menu bar bird is, one dot to a cell: big enough dots to see as
+    /// blotches, so it reads as printed rather than smooth.
+    static let screen = BirdFlight.Screen.coarse
     static var box: CGSize { CGSize(width: 36 * unit, height: 28 * unit) }
     /// All it shows, the clock under it included.
     static var footprint: CGSize { CGSize(width: box.width, height: box.height + 2 * BirdView.clockHeight) }
@@ -372,8 +375,12 @@ final class BirdView: NSView {
         if let p = poses[id] { return p }
         let key = id / 16, step = id % 16
         let a = Double(step) / 8, phase = BirdFlight.phases[key]
-        let dots = BirdFlight.dots(phi: phase, amp: a, screen: .fine)
+        // The coarse screen leaves the beak out: it is the menu bar's, laid along its own line.
         let bob = CGFloat(BirdFlight.bob(phi: phase, amp: a))
+        var dots = BirdFlight.dots(phi: phase, amp: a, screen: RecordingBird.screen)
+        if RecordingBird.screen.scale == 1 {
+            dots += BirdDots.fine.map { BirdFlight.Dot(x: $0.0, y: $0.1 + bob, r: $0.2, part: .beak) }
+        }
         let behind = NSBezierPath(), near = NSBezierPath()
         for d in dots { (d.part == .near ? near : behind).appendOval(in: NSRect(x: d.x - d.r, y: d.y - d.r, width: d.r * 2, height: d.r * 2)) }
         let hx = BirdDots.heart.x, hy = BirdDots.heart.y + bob
@@ -434,7 +441,7 @@ final class BirdView: NSView {
             let beat = min(BirdView.heartSteps, max(0, Int(((grow - 1) / 0.3 * Double(BirdView.heartSteps)).rounded())))
             let grown = Int(heartReveal * 10), step = beat + grown * 16
             let path = p.hearts[step] ?? {
-                let g = 1 + 0.3 * CGFloat(beat) / CGFloat(BirdView.heartSteps), s = CGFloat(BirdArt.scale)
+                let g = 1 + 0.3 * CGFloat(beat) / CGFloat(BirdView.heartSteps), s = CGFloat(RecordingBird.screen.scale)
                 let hx = BirdDots.heart.x, hy = BirdDots.heart.y + p.bob
                 // Growing in: the dot at the centre first, then out to the full heart.
                 let nearest = p.heartDots.first.map { hypot(p.dots[$0].x - hx, p.dots[$0].y - hy) } ?? 0
@@ -483,7 +490,7 @@ final class BirdView: NSView {
             shadow.shadowBlurRadius = 3
             shadow.shadowOffset = NSSize(width: 0, height: -1)
             let text = NSAttributedString(string: clock, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium),
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium),
                 .foregroundColor: ink.withAlphaComponent(0.9),
                 .shadow: shadow,
             ])
