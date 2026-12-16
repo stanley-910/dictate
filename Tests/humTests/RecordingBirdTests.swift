@@ -162,6 +162,16 @@ struct RecordingBirdTests {
         for t in stride(from: 0.0, to: 3, by: 0.1) { #expect(abs(h.tilt(t)) <= 6) }
     }
 
+    /// The screen holding most of a window is the one the bird opens on.
+    @Test @MainActor func opensOnTheScreenHoldingTheWindow() throws {
+        let main = try #require(NSScreen.screens.first)
+        let top = main.frame.maxY, f = main.frame
+        // A window in the middle of the main screen, in global display coordinates.
+        let window = CGRect(x: f.midX - 200, y: top - f.midY - 150, width: 400, height: 300)
+        #expect(RecordingBird.screen(holdingMostOf: window) == main)
+        #expect(RecordingBird.screen(holdingMostOf: CGRect(x: -100_000, y: -100_000, width: 10, height: 10)) == nil)
+    }
+
     /// Black or white: from the system unless it has looked, then from what is under
     /// it, with slack round the middle so a grey backdrop does not flick it about.
     @Test(arguments: [

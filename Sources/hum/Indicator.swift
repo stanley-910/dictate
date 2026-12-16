@@ -243,9 +243,9 @@ final class Indicator {
             bird = b
             b.takeStart = takeStart
             b.matchesBackground = birdMatchesBackground
-            // On the screen with the pointer, where the pill would rest there.
+            // On the screen you are typing on, where the pill would rest there.
             let mouse = NSEvent.mouseLocation
-            let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+            let screen = RecordingBird.focusedScreen() ?? NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
             b.show(anchor: screen.map { restingFrame(on: $0) } ?? panel.frame, on: screen)
             publishBirdFrame()
             birdFollowsMode()

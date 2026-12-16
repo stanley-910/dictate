@@ -288,6 +288,31 @@ final class RecordingBird {
         }
     }
 
+    /// The screen with input focus: the one holding most of the frontmost app's front
+    /// window. Window positions need no Screen Recording. Nil if there is none.
+    static func focusedScreen() -> NSScreen? {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return nil }
+        // Front to back: the first ordinary window of the frontmost app is the one in focus.
+        for w in list where (w[kCGWindowOwnerPID as String] as? Int32) == pid && (w[kCGWindowLayer as String] as? Int) == 0 {
+            guard let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b),
+                  r.width > 40, r.height > 40 else { continue }
+            return screen(holdingMostOf: r)
+        }
+        return nil
+    }
+
+    /// The screen holding most of `cgRect` (global display coordinates, origin top left).
+    static func screen(holdingMostOf cgRect: CGRect) -> NSScreen? {
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        let r = CGRect(x: cgRect.minX, y: top - cgRect.maxY, width: cgRect.width, height: cgRect.height)
+        return NSScreen.screens.max { a, b in
+            let x = a.frame.intersection(r), y = b.frame.intersection(r)
+            return (x.isNull ? 0 : x.width * x.height) < (y.isNull ? 0 : y.width * y.height)
+        }.flatMap { $0.frame.intersects(r) ? $0 : nil }
+    }
+
     /// Forgets a dragged spot, as a new `indicatorPosition` does for the pill.
     static func forgetHome() {
         savedSpot = nil

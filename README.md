@@ -336,8 +336,8 @@ recordings and history, the signing certificate and the downloaded source.
   for more or less waveform; its height, corners and text stay as set. The
   width is kept too, and a double-click on a side puts it back.
 - `pillBird` (default true) shows the hummingbird instead of the pill while
-  you record. It opens where the pill would sit on the screen with the
-  pointer and stays there, flapping slowly and faster as you talk, bobbing
+  you record. It opens where the pill would sit on the screen you are
+  typing on (the pointer's, if no window has focus) and stays there, flapping slowly and faster as you talk, bobbing
   and tilting a little, facing the side of the screen with more room. It is
   white in dark mode and black in light mode. A short waveform shows
   just above it while you talk, no pill around it. Its heart bursts out
