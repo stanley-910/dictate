@@ -87,13 +87,13 @@ enum BirdMotion {
     /// `level` (0...1): a lub-dub, a little bigger when you talk.
     static func heartGrow(_ t: Double, level: Double) -> Double {
         // The first beat, as it bursts out: it swells past its size and settles back.
-        let first = 0.3 * exp(-pow((t - openBeat - 0.15) / 0.09, 2))
+        let first = 0.4 * exp(-pow((t - openBeat - 0.15) / 0.09, 2))
         // Then the lub-dub, starting after it.
         let beat = t - openBeat - 0.45
         guard beat > 0 else { return 1 + first }
         let u = beat.truncatingRemainder(dividingBy: 0.86) / 0.86
         func g(_ c: Double) -> Double { exp(-pow((u - c) / 0.06, 2)) }
-        return 1 + first + 0.16 * (g(0) + g(1) + 0.6 * g(0.22)) + 0.05 * (min(1, max(0, level)) * 3).rounded()
+        return 1 + first + 0.26 * (g(0) + g(1) + 0.6 * g(0.22)) + 0.05 * (min(1, max(0, level)) * 3).rounded()
     }
 
     // MARK: flight

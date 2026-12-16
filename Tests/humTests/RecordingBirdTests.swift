@@ -266,6 +266,28 @@ struct RecordingBirdTests {
     @Test(arguments: [(0.0, "0:00"), (9.6, "0:09"), (75, "1:15")])
     func clock(_ s: Double, _ text: String) { #expect(BirdMotion.clock(s) == text) }
 
+    /// Renders the heart through one beat, to see it pulse: HUM_HEART_BEAT=/tmp/beat.png swift test --filter heartBeatStrip
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_HEART_BEAT"] != nil))
+    @MainActor func heartBeatStrip() throws {
+        let cell = BirdView.size, scale: CGFloat = 4, frames = 8
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(cell.width * scale) * frames, pixelsHigh: Int(cell.height * scale),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor(white: 0.95, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: CGFloat(rep.pixelsWide), height: CGFloat(rep.pixelsHigh)).fill()
+        let start = BirdMotion.openBeat + 0.45
+        for f in 0..<frames {
+            let v = BirdView(frame: NSRect(origin: .zero, size: cell))
+            v.white = false
+            v.show(phi: 0, amp: 0, face: 1, heart: BirdMotion.heartGrow(start + Double(f) * 0.86 / Double(frames), level: 0), waves: [], clock: "")
+            let img = NSImage(size: cell, flipped: true) { r in v.draw(r); return true }
+            img.draw(in: NSRect(x: CGFloat(f) * cell.width * scale, y: 0, width: cell.width * scale, height: cell.height * scale))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HUM_HEART_BEAT"]!))
+    }
+
     /// Renders single birds for the design canvas: HUM_BIRD_STATES=/tmp/dir swift test --filter birdStates
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HUM_BIRD_STATES"] != nil))
     @MainActor func birdStates() throws {

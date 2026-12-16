@@ -399,7 +399,9 @@ final class BirdView: NSView {
         return NSSize(width: (b.width + margin * 2).rounded(.up), height: (b.height + clockHeight + margin * 2).rounded(.up))
     }
     /// The heart beats in this many sizes, so each is drawn once per pose.
-    private static let heartSteps = 8
+    private static let heartSteps = 10
+    /// The most the heart grows on a beat, as a share of its size: steps run up to it.
+    private static let heartRange = 0.5
 
     private var phi = 0.0, amp = 0.0
     private var face: CGFloat = 1
@@ -451,7 +453,7 @@ final class BirdView: NSView {
         heartStage = heartReveal <= 0 ? -1 : min(10, Int((heartReveal * 10).rounded(.down)))
         // The tilt is drawn in half degrees: finer than that does not show.
         self.tilt = (tilt * 2).rounded() / 2
-        let heartStep = heart.map { Int((($0 - 1) / 0.3 * Double(BirdView.heartSteps)).rounded()) } ?? -1
+        let heartStep = heart.map { Int((($0 - 1) / BirdView.heartRange * Double(BirdView.heartSteps)).rounded()) } ?? -1
         let key = [poseID, Int(face), Int(self.tilt * 2), heartStep, heartStage, showClock ? clock.hashValue : 0]
         guard key != shownKey || !waves.isEmpty else { return }
         shownKey = key
@@ -549,20 +551,22 @@ final class BirdView: NSView {
         if let grow = heart, heartStage >= 0 {
             // The heart lights the body's dots round it, growing in place; the near
             // wing is drawn after, so it covers the heart when it is in front.
-            let beat = min(BirdView.heartSteps, max(0, Int(((grow - 1) / 0.3 * Double(BirdView.heartSteps)).rounded())))
+            let beat = min(BirdView.heartSteps, max(0, Int(((grow - 1) / BirdView.heartRange * Double(BirdView.heartSteps)).rounded())))
             let grown = heartStage, step = beat + grown * 16
             let path = p.hearts[step] ?? {
-                let g = 1 + 0.3 * CGFloat(beat) / CGFloat(BirdView.heartSteps), s = CGFloat(RecordingBird.screen.scale)
+                let g = 1 + CGFloat(BirdView.heartRange) * CGFloat(beat) / CGFloat(BirdView.heartSteps), s = CGFloat(RecordingBird.screen.scale)
                 let hx = BirdDots.heart.x, hy = BirdDots.heart.y + p.bob
                 // Growing in: the dot at the centre first, then out to the full heart.
                 let nearest = p.heartDots.first.map { hypot(p.dots[$0].x - hx, p.dots[$0].y - hy) } ?? 0
-                let full = BirdDots.heartRadius * (1 + 0.5 * (g - 1))
+                // A beat spreads the heart out over the dots round it, a ring or so: the dots are
+                // already near full size, so growing them alone would hardly show.
+                let full = BirdDots.heartRadius * (1 + 1.1 * (g - 1))
                 let reach = max(nearest + 0.01, full * CGFloat(grown) / 10)
                 let path = NSBezierPath()
                 for i in p.heartDots {
                     let d = p.dots[i]
                     guard hypot(d.x - hx, d.y - hy) < reach else { break }
-                    let r = min(0.62 / s, max(d.r, 0.42 / s) * g)
+                    let r = min(0.7 / s, max(d.r, 0.42 / s) * (1 + 0.5 * (g - 1)))
                     path.appendOval(in: NSRect(x: d.x - r, y: d.y - r, width: r * 2, height: r * 2))
                 }
                 p.hearts[step] = path
