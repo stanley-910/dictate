@@ -421,7 +421,7 @@ struct Config: Codable {
         try (encoder.encode(JSONValue.object(object)) + Data("\n".utf8)).write(to: url, options: .atomic)
     }
 
-    /// Dictionary, replacements, homophones, quotes, paths, code notation, punctuation, Oxford comma, units, then layout, in that order.
+    /// Stray commas, dictionary, replacements, homophones, quotes, paths, code notation, punctuation, Oxford comma, units, then layout, in that order.
     /// A spoken "paste" comes out as `ClipboardHistory.placeholder`.
     func postProcess(_ raw: String) -> String {
         transcript(raw).text
@@ -437,6 +437,7 @@ struct Config: Codable {
             if next != out { rules.append(rule) }
             out = next
         }
+        run("strayCommas") { Punctuation.strayCommas($0) }
         run("paste") { ClipboardHistory.mark($0) }
         run("casing", casing == .lower) { $0.lowercased() }
         run("dictionary") { Dictionary.apply($0, terms: Dictionary.terms(dictionary), threshold: dictionaryThreshold) }

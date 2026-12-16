@@ -47,4 +47,35 @@ struct PunctuationTests {
     @Test func codeNotationGoesFirst() {
         #expect(Config().postProcess("Call std double colon vector.") == "Call std::vector.")
     }
+
+    /// From history: a filler the model dropped left its commas behind.
+    @Test(arguments: [
+        ("Does that make sense? Also,, I don't know if this is like a system setting.",
+         "Does that make sense? Also, I don't know if this is like a system setting."),
+        ("Single signal here? Also,. Why does reuptake happen?", "Single signal here? Also. Why does reuptake happen?"),
+        ("Show, like, uh,. Something to show.", "Show, like, uh. Something to show."),
+        ("So, , we start.", "So, we start."),
+        ("Is it ready, ?", "Is it ready?"),
+        ("Wait,!", "Wait!"),
+        ("She said \"fine,.\" Then left.", "She said \"fine.\" Then left."),
+    ])
+    func strayCommas(_ said: String, _ typed: String) {
+        #expect(Punctuation.strayCommas(said) == typed)
+        #expect(Config().postProcess(said) == typed)
+    }
+
+    @Test(arguments: [
+        "Nothing natural about it, i.e., the sound.",
+        "I got there at 11 p.m., so I stayed.",
+        "And then,... nothing.",
+        "Get a review on Codex, !6.2",
+        "Apples, pears and plums.",
+    ])
+    func commasKept(_ said: String) {
+        #expect(Punctuation.strayCommas(said) == said)
+    }
+
+    @Test func strayCommasNamedInRules() {
+        #expect(Config().transcript("Also,, I agree.").rules == ["strayCommas"])
+    }
 }

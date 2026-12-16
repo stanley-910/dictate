@@ -24,6 +24,20 @@ enum Punctuation {
     /// Words that mention "colon" rather than say it, when a sentence ends after it: "I said colon."
     private static let mentions: Set<String> = ["said", "say", "says", "saying", "called", "word"]
 
+    /// A filler the model leaves out can leave its commas behind: "Also, um, I
+    /// think" -> "Also,, I think", "Also, um. Why" -> "Also,. Why". Doubled
+    /// commas become one, and a comma before a mark that ends a sentence goes;
+    /// a ",..." trail-off and a mark that starts a word ("!6.2") stay.
+    private static let doubled = try! NSRegularExpression(pattern: #",(?:[ ]*,)+"#)
+    private static let beforeEnd = try! NSRegularExpression(pattern: #",[ ]*([.?!])(?=$|[\s"')\]])"#)
+
+    static func strayCommas(_ text: String) -> String {
+        var out = doubled.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: ",")
+        out = beforeEnd.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: "$1")
+        return out
+    }
+
     static func apply(_ text: String) -> String {
         var text = ratios(text)
         for m in wrapped.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
