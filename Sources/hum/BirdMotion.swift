@@ -37,44 +37,33 @@ enum BirdMotion {
         return Double(u) / 4294967296 - 0.5
     }
 
-    /// A wave through the body: the coral flush at the stop, or the ice waves while it decodes.
+    /// A coral flush out through the body, from the heart: one as the take starts and
+    /// one as it stops.
     struct Wave: Equatable {
-        enum Kind { case flush, decode }
-        let kind: Kind
-        /// Seconds since this wave set out.
+        /// Seconds since it set out.
         let age: Double
     }
 
-    /// Seconds a unit of `arrival` takes: the flush is a click, about 0.3 s to the
-    /// wingtips; a decode wave about 0.4 s, so one runs in an ordinary 0.4-0.8 s decode.
-    static let flushPace = 0.24, decodePace = 0.32
-    /// A decode wave sets out this often, and the first this long after the stop.
-    static let decodePeriod = 0.5, decodeDelay = 0.15
-    /// How long the flush shows at all.
+    /// Seconds a unit of `arrival` takes: the flush is a click, about 0.3 s to the wingtips.
+    static let flushPace = 0.24
+    /// How long a flush shows at all.
     static let flushSeconds = 0.6
 
-    /// The waves showing `elapsed` seconds after the stop: the flush, then decode
-    /// waves, one after another, while it transcribes.
-    static func waves(sinceStop elapsed: Double, decoding: Bool) -> [Wave] {
-        var out: [Wave] = []
-        if elapsed < flushSeconds { out.append(Wave(kind: .flush, age: elapsed)) }
-        if decoding, elapsed >= decodeDelay {
-            out.append(Wave(kind: .decode, age: (elapsed - decodeDelay).truncatingRemainder(dividingBy: decodePeriod)))
-        }
-        return out
+    /// The flushes showing `sinceStart` seconds into the take and `sinceStop` after its
+    /// stop (nil: not stopped).
+    static func waves(sinceStart: Double, sinceStop: Double?) -> [Wave] {
+        [sinceStart, sinceStop].compactMap { $0 }.filter { $0 >= 0 && $0 < flushSeconds }.map { Wave(age: $0) }
     }
 
     /// How brightly a dot reached at `arrival` shows in `wave`: 0 (not lit), or
     /// 1, 2 or 3, brightest first. It lights as the wave reaches it, then lets go;
     /// the flush fades as it travels out.
     static func band(arrival: Double, wave: Wave) -> Int {
-        let pace = wave.kind == .flush ? flushPace : decodePace
-        // The flush starts with the heart already lit: the stop is a click.
-        let age = wave.age / pace - arrival + (wave.kind == .flush ? 0.12 : 0)
+        // It starts with the heart already lit: a click.
+        let age = wave.age / flushPace - arrival + 0.12
         guard age >= 0 else { return 0 }
-        let life = wave.kind == .flush ? 0.34 : 0.22
-        var v = age < 0.08 ? 0.4 + 0.6 * age / 0.08 : exp(-(age - 0.08) / life)
-        if wave.kind == .flush { v *= 1 - 0.45 * min(1, arrival / 1.4) }
+        var v = age < 0.08 ? 0.4 + 0.6 * age / 0.08 : exp(-(age - 0.08) / 0.34)
+        v *= 1 - 0.45 * min(1, arrival / 1.4)
         return v > 0.62 ? 1 : v > 0.32 ? 2 : v > 0.1 ? 3 : 0
     }
 

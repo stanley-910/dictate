@@ -41,25 +41,26 @@ struct RecordingBirdTests {
         #expect(head.max()! < tips.min()!, "the head before the wingtips")
     }
 
-    /// A click: the flush is through the body in about a third of a second, and a
-    /// decode wave fits an ordinary 0.4-0.8 s decode.
+    /// A click: the flush is through the body in about a third of a second.
     @Test func wavesAreQuick() {
         let latest = rest.map { BirdMotion.arrival($0, bob: 0) }.max()!
         #expect(latest * BirdMotion.flushPace < 0.4)
-        #expect(latest * BirdMotion.decodePace + BirdMotion.decodeDelay < 0.65)
-        let lit = { (age: Double) in rest.filter { BirdMotion.band(arrival: BirdMotion.arrival($0, bob: 0), wave: .init(kind: .flush, age: age)) > 0 }.count }
+        let lit = { (age: Double) in rest.filter { BirdMotion.band(arrival: BirdMotion.arrival($0, bob: 0), wave: .init(age: age)) > 0 }.count }
         #expect(lit(0) > 0, "the heart lights at the stop")
         #expect(lit(BirdMotion.flushSeconds) == 0, "and the flush is gone by its end")
     }
 
+    /// One flush as the take starts, one as it stops, and none in between.
     @Test(arguments: [
-        (0.0, true, [BirdMotion.Wave.Kind.flush]),
-        (0.3, true, [.flush, .decode]),
-        (1.0, true, [.decode]),
-        (1.0, false, []),
-    ])
-    func wavesAfterTheStop(_ elapsed: Double, _ decoding: Bool, _ kinds: [BirdMotion.Wave.Kind]) {
-        #expect(BirdMotion.waves(sinceStop: elapsed, decoding: decoding).map(\.kind) == kinds)
+        (0.0, nil, [0.0]),
+        (0.3, nil, [0.3]),
+        (5.0, nil, []),
+        (9.0, 0.2, [0.2]),
+        (9.0, 1.0, []),
+        (0.4, 0.1, [0.4, 0.1]),
+    ] as [(Double, Double?, [Double])])
+    func oneFlushAtStartAndStop(_ start: Double, _ stop: Double?, _ ages: [Double]) {
+        #expect(BirdMotion.waves(sinceStart: start, sinceStop: stop).map(\.age) == ages)
     }
 
     @Test func heartBeats() {
@@ -233,7 +234,7 @@ struct RecordingBirdTests {
                 let v = BirdView(frame: NSRect(origin: .zero, size: cell))
                 v.appearance = NSAppearance(named: .aqua)
                 v.show(phi: BirdFlight.phases[k], amp: 0.7, face: k % 2 == 0 ? 1 : -1, tilt: CGFloat(k - 2) * 4, heart: row == 0 ? 1.1 : nil,
-                       waves: row == 0 ? [] : [.init(kind: .flush, age: Double(k) * 0.06), .init(kind: .decode, age: Double(k) * 0.07)], clock: "0:1\(k)")
+                       waves: row == 0 ? [] : [.init(age: Double(k) * 0.06)], clock: "0:1\(k)")
                 let img = NSImage(size: cell, flipped: true) { r in v.draw(r); return true }
                 img.draw(in: NSRect(x: CGFloat(k) * cell.width * scale, y: CGFloat(1 - row) * cell.height * scale, width: cell.width * scale, height: cell.height * scale))
             }

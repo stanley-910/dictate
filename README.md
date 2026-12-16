@@ -346,10 +346,10 @@ recordings and history, the signing certificate and the downloaded source.
   pill: a rewind, as above. The pill also shows above it when it has
   something to say (a cancel armed, the limit near, no input). Tap the bird
   to stop; drag it to move its zone, which it keeps until
-  `indicatorPosition` changes. At the stop the coral flushes out from the
-  heart through the body, the head first and the wingtips last, and ice
-  waves follow it while the text decodes; when the text lands the bird fades
-  out. With Reduce Motion it stays put and the waves do not show.
+  `indicatorPosition` changes. As the take starts and again at the stop the
+  coral flushes once out from the heart through the body, the head first
+  and the wingtips last; when the text lands the bird fades out. With
+  Reduce Motion it stays put and the flush does not show.
 - `pillKeyHints` (default true) shows a small capsule by the pill while
   recording with the stop key and Escape (⌃␣ transcribe, ⎋ cancel by
   default), its corners matching the pill's;

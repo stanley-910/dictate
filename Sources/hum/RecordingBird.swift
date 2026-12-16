@@ -4,8 +4,8 @@ import AppKit
 /// pops up in its zone where the pill would sit, its heart beating coral with the
 /// time under it, and hovers about. Tap it to stop; scroll on it to rewind (the
 /// pill shows above it for that, `Indicator`); drag it to move its zone. At the
-/// stop the coral flushes out through the body and ice waves follow while it
-/// decodes; when the text lands it fades out.
+/// start and at the stop the coral flushes out once through the body; when the
+/// text lands it fades out.
 final class RecordingBird {
     enum State { case recording, transcribing, done }
 
@@ -191,7 +191,7 @@ final class RecordingBird {
         driver.step(dt, level: voice, mode: mode)
         view.show(phi: driver.phi, amp: driver.shownAmp, face: h.face, tilt: still ? 0 : h.tilt,
                   heart: state == .recording ? (still ? 1 : BirdMotion.heartGrow(t, level: voice)) : nil,
-                  waves: still ? [] : stoppedAt.map { BirdMotion.waves(sinceStop: now.timeIntervalSince($0), decoding: state == .transcribing) } ?? [],
+                  waves: still ? [] : BirdMotion.waves(sinceStart: t, sinceStop: stoppedAt.map { now.timeIntervalSince($0) }),
                   clock: view.frozenClock ?? BirdMotion.clock(now.timeIntervalSince(takeStart)))
         // It bobs: a slow rise and fall as it hovers, and a lift on each downstroke.
         let bob = still ? 0 : 3.5 * sin(t * 2 * .pi / 1.7) + 2.5 * driver.shownAmp * sin(driver.phi)
@@ -426,7 +426,7 @@ final class BirdView: NSView {
             ctx.saveGState()
             toView(ctx)
             for wave in waves {
-                let colour = wave.kind == .flush ? PillStyle.coral : PillStyle.ice
+                let colour = PillStyle.coral
                 let bands = [NSBezierPath(), NSBezierPath(), NSBezierPath()]
                 for (i, d) in p.dots.enumerated() {
                     let b = BirdMotion.band(arrival: p.arrivals[i], wave: wave)
