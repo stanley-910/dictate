@@ -271,8 +271,8 @@ final class WelcomeTour: NSObject, NSWindowDelegate {
 }
 
 /// Gaz's speech bubble: a rounded body whose bottom corner sweeps out into a
-/// tail that ends just short of his head. A drawn line with a soft shadow; it
-/// grows out of the tail tip and its words flow in one after another.
+/// tail that ends just short of his head, outlined in his dots. It screens in
+/// out of the tail tip and its words come in one after another, evenly.
 final class SpeechBubble {
     static let maxTextWidth: CGFloat = 220
     /// Room round the text inside the body: across, and from the capitals' tops
@@ -325,7 +325,7 @@ final class SpeechBubble {
     }
 
     /// The panel's size for `text`: the body round the text, the tail beside
-    /// and below it, and a margin all round for the shadow.
+    /// and below it, and a margin all round.
     static func size(for text: String) -> NSSize {
         let t = textSize(for: text), m = BubbleView.margin
         return NSSize(width: t.width + 2 * padding.width + tail + 2 * m, height: t.height + 2 * padding.height + drop + 2 * m)
@@ -333,7 +333,7 @@ final class SpeechBubble {
 
     /// His chirp before his first line, on his own frames (12 a second): two beamed
     /// eighth notes pop out over his head, then a quarter note, each overshooting a
-    /// touch; they hang there rising on twos. The bubble grows from under them.
+    /// touch; they hang there rising on twos. The bubble screens in from under them.
     static let chirp: [BubbleView.Notes] = {
         typealias N = BubbleView.Notes
         var f: [N] = [0.5, 1.15, 1].map { N(eighths: $0) }
@@ -342,10 +342,10 @@ final class SpeechBubble {
         return f
     }()
 
-    /// How long it takes to grow out of the tail, and to shrink back into it.
-    static let growSeconds = 0.36, shrinkSeconds = 0.2
-    /// Words come in this far apart, each fading up and settling over `wordFade`.
-    static let wordStagger = 0.075, wordFade = 0.28
+    /// How long it takes to screen in out of the tail, and back into it.
+    static let growSeconds = 0.32, shrinkSeconds = 0.2
+    /// Words come in this far apart, each fading up over `wordFade`: an even pace.
+    static let wordStagger = 0.09, wordFade = 0.14
 
     /// Where the bubble is `t` seconds after it starts to say something:
     /// how far it has grown, Gaz's notes, and how long its words have been coming in.
@@ -363,26 +363,26 @@ final class SpeechBubble {
             return s
         }
         let g = (t - notesFor) / growSeconds
-        s.grow = BubbleView.easeOutBack(g)
+        s.grow = BubbleView.easeOut(g)
         if chirp {
             // His notes fade as the bubble grows out from under them.
             var n = SpeechBubble.chirp.last!
             n.alpha = 1 - BubbleView.easeOut(g / 0.6)
             s.notes = n
         }
-        // The words start as it settles.
-        s.textTime = t - notesFor - growSeconds * 0.7
+        // The words start once it is whole.
+        s.textTime = t - notesFor - growSeconds
         return s
     }
 
     /// Seconds until a line of `words` has all come in.
     static func duration(words: Int, chirp: Bool) -> Double {
-        (chirp ? Double(SpeechBubble.chirp.count) / BirdFlight.fps : 0) + growSeconds * 0.7
+        (chirp ? Double(SpeechBubble.chirp.count) / BirdFlight.fps : 0) + growSeconds
             + wordStagger * Double(max(0, words - 1)) + wordFade
     }
 
-    /// Says `text`: animated, it grows out of the tail tip (after his chirp, with
-    /// `chirp`) and the words flow in, drawn at the display's rate.
+    /// Says `text`: animated, it screens in out of the tail tip (after his chirp,
+    /// with `chirp`) and the words come in, drawn at the display's rate.
     func say(_ text: String, animated: Bool, chirp: Bool = false) {
         timer?.invalidate()
         let size = SpeechBubble.size(for: text)
@@ -424,7 +424,7 @@ final class SpeechBubble {
 
     func setWhite(_ white: Bool) { view.white = white }
 
-    /// Shrinks back into the tail tip and fades (only fades, with Reduce Motion).
+    /// Screens back into the tail tip and fades (only fades, with Reduce Motion).
     /// It finishes even if the tour lets go of it meanwhile.
     func hide() {
         timer?.invalidate()
@@ -450,8 +450,8 @@ final class SpeechBubble {
 }
 
 final class BubbleView: NSView {
-    /// Room round the bubble in its panel, for its shadow.
-    static let margin: CGFloat = 12
+    /// Room round the bubble in its panel.
+    static let margin: CGFloat = 6
     static let fontSize: CGFloat = 13.5
 
     var text = "" {
@@ -472,11 +472,6 @@ final class BubbleView: NSView {
 
     static func easeOut(_ t: Double) -> CGFloat { CGFloat(1 - pow(1 - min(1, max(0, t)), 3)) }
     static func easeIn(_ t: Double) -> CGFloat { CGFloat(pow(min(1, max(0, t)), 2)) }
-    /// Eases out past the end a touch and back: a soft pop.
-    static func easeOutBack(_ t: Double) -> CGFloat {
-        let x = min(1, max(0, t)), c1 = 1.4, c3 = c1 + 1
-        return CGFloat(1 + c3 * pow(x - 1, 3) + c1 * pow(x - 1, 2))
-    }
 
     /// Gaz's chirp over his head: each note's size (0 not there, 1 full), how far
     /// they have risen in dot rows, and how much they show.
@@ -542,8 +537,7 @@ final class BubbleView: NSView {
     static func wordCount(_ text: String) -> Int { text.split(separator: " ").count }
 
     /// `text` with its keys as keycaps, each word as far in as `time` (seconds
-    /// since the words began) has brought it: fading up and settling onto its
-    /// baseline, one after another.
+    /// since the words began) has brought it: fading up in place, one after another.
     static func attributed(_ text: String, time: Double, white: Bool = false) -> NSAttributedString {
         let para = NSMutableParagraphStyle()
         para.lineHeightMultiple = 1.08
@@ -551,7 +545,7 @@ final class BubbleView: NSView {
         let s = NSMutableAttributedString()
         var word = 0, spec: String?
         func shown() -> CGFloat {
-            time.isInfinite ? 1 : easeOut((time - SpeechBubble.wordStagger * Double(word)) / SpeechBubble.wordFade)
+            time.isInfinite ? 1 : CGFloat(min(1, max(0, (time - SpeechBubble.wordStagger * Double(word)) / SpeechBubble.wordFade)))
         }
         for c in text {
             if c == " " { word += 1 }
@@ -563,8 +557,7 @@ final class BubbleView: NSView {
             }
             if spec != nil { spec?.append(c); continue }
             let a = shown()
-            s.append(NSAttributedString(string: String(c), attributes: [
-                .foregroundColor: colour.withAlphaComponent(a), .baselineOffset: -2.5 * (1 - a)]))
+            s.append(NSAttributedString(string: String(c), attributes: [.foregroundColor: colour.withAlphaComponent(a)]))
         }
         s.addAttributes([.font: font, .paragraphStyle: para], range: NSRange(location: 0, length: s.length))
         return s
@@ -582,7 +575,7 @@ final class BubbleView: NSView {
             cg.restoreGState()
             return true
         }
-        a.bounds = NSRect(x: 0, y: ((font.capHeight - h) / 2).rounded() - 2.5 * (1 - alpha), width: size.width, height: h)
+        a.bounds = NSRect(x: 0, y: ((font.capHeight - h) / 2).rounded(), width: size.width, height: h)
         return a
     }
 
@@ -637,56 +630,68 @@ final class BubbleView: NSView {
         return p
     }
 
-    /// Dots on the grid whose centres fall inside `path`, radius `r`: his notes in his dots.
-    static func dots(in path: NSBezierPath, r: CGFloat) -> NSBezierPath {
-        let out = NSBezierPath(), g = pitch, b = path.bounds
+    /// Dots on the grid whose centres fall inside `path`, each with its size from
+    /// 0 to 1: full on the outline, shrinking to none `fade` cells in.
+    static func cells(in path: NSBezierPath, fade: Int) -> [(NSPoint, CGFloat)] {
+        let g = pitch, b = path.bounds
+        let ways: [(CGFloat, CGFloat)] = [(1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (-0.7, 0.7), (0.7, -0.7), (-0.7, -0.7)]
+        var out: [(NSPoint, CGFloat)] = []
         var y = (b.minY / g).rounded(.down) * g + g / 2
         while y < b.maxY {
             var x = (b.minX / g).rounded(.down) * g + g / 2
             while x < b.maxX {
-                if path.contains(NSPoint(x: x, y: y)) { out.appendOval(in: NSRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)) }
-                x += g
+                defer { x += g }
+                guard path.contains(NSPoint(x: x, y: y)) else { continue }
+                // Cells to the outline, the nearest of eight ways.
+                var n = 0
+                while n < fade, ways.allSatisfy({ path.contains(NSPoint(x: x + $0.0 * g * CGFloat(n + 1), y: y + $0.1 * g * CGFloat(n + 1))) }) { n += 1 }
+                let k = max(0, 1 - CGFloat(n) / CGFloat(fade))
+                if k > 0 { out.append((NSPoint(x: x, y: y), k)) }
             }
             y += g
         }
         return out
     }
 
+    /// Dots on the grid whose centres fall inside `path`, radius `r`: his notes in his dots.
+    static func dots(in path: NSBezierPath, r: CGFloat) -> NSBezierPath {
+        let out = NSBezierPath()
+        for (p, _) in cells(in: path, fade: 99) { out.appendOval(in: NSRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)) }
+        return out
+    }
+
+    /// The outline's dots, worked out once for a size and side.
+    private var outlineCells: (key: [CGFloat], cells: [(NSPoint, CGFloat)])?
+    /// How many cells in the dotted edge thins to nothing, and the dots' full size on
+    /// the grid: a light ring, so the words sit on clear ground.
+    static let edgeCells = 2, dotSize: CGFloat = 0.36
+
     override func draw(_ dirtyRect: NSRect) {
-        let m = BubbleView.margin
+        let m = BubbleView.margin, g = BubbleView.pitch
         let box = bounds.insetBy(dx: m, dy: m)
         let tip = NSPoint(x: tailLeft ? box.minX : box.maxX, y: box.minY)
         drawNotes(tip: tip)
         let grow = state.grow
-        guard grow > 0.01, let cg = NSGraphicsContext.current?.cgContext else { return }
-        let path = BubbleView.outline(in: NSRect(origin: .zero, size: box.size))
-        path.transform(using: tailLeft ? AffineTransform(translationByX: box.minX, byY: box.minY)
-            : AffineTransform(m11: -1, m12: 0, m21: 0, m22: 1, tX: box.maxX, tY: box.minY))
-
-        cg.saveGState()
-        defer { cg.restoreGState() }
-        // Growing, it scales out of the tail tip, over his head.
-        cg.translateBy(x: tip.x, y: tip.y)
-        cg.scaleBy(x: grow, y: grow)
-        cg.translateBy(x: -tip.x, y: -tip.y)
-        cg.setAlpha(min(1, grow * 1.5))
-
-        // A faint ground of the other tone, so the words read over anything, under a
-        // plain line in his ink, with a soft shadow beneath.
-        let ink = BubbleView.ink(white: white)
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(white ? 0.45 : 0.18)
-        shadow.shadowBlurRadius = 7
-        shadow.shadowOffset = NSSize(width: 0, height: -2)
-        shadow.set()
-        (white ? PillStyle.srgb(0x1C1C20).withAlphaComponent(0.72) : NSColor.white.withAlphaComponent(0.82)).setFill()
-        path.fill()
-        NSGraphicsContext.restoreGraphicsState()
-        ink.withAlphaComponent(white ? 0.85 : 0.8).setStroke()
-        path.lineWidth = 1.25
-        path.lineJoinStyle = .round
-        path.stroke()
+        guard grow > 0.01 else { return }
+        let key = [box.width, box.height, tailLeft ? 1 : 0]
+        if outlineCells?.key != key {
+            let path = BubbleView.outline(in: NSRect(origin: .zero, size: box.size))
+            path.transform(using: tailLeft ? AffineTransform(translationByX: box.minX, byY: box.minY)
+                : AffineTransform(m11: -1, m12: 0, m21: 0, m22: 1, tX: box.maxX, tY: box.minY))
+            outlineCells = (key, BubbleView.cells(in: path, fade: BubbleView.edgeCells))
+        }
+        // Screening in, it grows out of the tail tip over his head: a soft front of dots.
+        let front = 4 * g, reach = grow >= 1 ? CGFloat.infinity : grow * (hypot(box.width, box.height) + front)
+        let r = g * BubbleView.dotSize, dots = NSBezierPath()
+        for (p, k) in outlineCells?.cells ?? [] {
+            let f = reach.isInfinite ? 1 : min(1, max(0, (reach - hypot(p.x - tip.x, p.y - tip.y)) / front))
+            guard f > 0.12 else { continue }
+            let d = r * (k * f).squareRoot()
+            guard d >= g * 0.08 else { continue }
+            dots.appendOval(in: NSRect(x: p.x - d, y: p.y - d, width: 2 * d, height: 2 * d))
+        }
+        BubbleView.ink(white: white).setFill()
+        dots.fill()
 
         guard state.textTime > 0 else { return }
         let p = SpeechBubble.padding, t = SpeechBubble.tail
