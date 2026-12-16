@@ -76,8 +76,10 @@ final class RecordingBird {
     var alsoHovered: (() -> NSRect?)?
     private(set) var hovered = false
     var isShown: Bool { shown }
-    /// The bird at rest, from the far wingtip (1.0) to the beak tip (34.6), in dots.
-    static let span: CGFloat = 33.6, spanMid: CGFloat = 17.8
+    /// The waveform's reach over the bird at rest, in dots: from the far wingtip (1.0) to
+    /// a little past the beak tip (34.6), by `pastBeak`.
+    static let pastBeak: CGFloat = 3
+    static let span: CGFloat = 33.6 + pastBeak, spanMid: CGFloat = 17.8 + pastBeak / 2
     /// How far the middle of that span is from its window's, across, the way it faces.
     var spanOffset: CGFloat { (RecordingBird.spanMid - 18) * RecordingBird.unit * (hover?.face ?? 1) }
     /// Its colour now: the waveform shown with it is drawn the same.
@@ -245,7 +247,7 @@ final class RecordingBird {
         let voice = Double(min(1, max(0, level)))
         h.step(dt, pointer: mouse, onPill: onPill, box: RecordingBird.box)
         if still { h.pos = h.home; h.vel = .zero }
-        // Held under the pointer it keeps still: no drift, bob or tilt, only its wings.
+        // Held under the pointer it does not drift or lean; it still bobs and tilts a little.
         if h.holding { h.vel = .zero }
         hover = h
         updateHover(h.holding, now: now)
@@ -254,16 +256,14 @@ final class RecordingBird {
         driver.step(dt, level: state == .recording ? voice : 0, mode: still ? .idle : .flying)
         // The time shows only while you point at it.
         view.showClock = hovered
-        if !h.holding {
-            shownTilt = still ? 0 : h.tilt(t)
-            // It bobs a little: a slow rise and fall as it hovers, and a lift on each downstroke.
-            shownBob = still ? 0 : CGFloat(2.5 * sin(t * 2 * .pi / 1.7) + 1.5 * driver.shownAmp * sin(driver.phi))
-        }
+        shownTilt = still ? 0 : h.tilt(t)
+        // It bobs a little: a slow rise and fall as it hovers, and a lift on each downstroke.
+        shownBob = still ? 0 : CGFloat(2.5 * sin(t * 2 * .pi / 1.7) + 1.5 * driver.shownAmp * sin(driver.phi))
         // The clock is made once a second, not every frame.
         let secs = Int(now.timeIntervalSince(takeStart))
         if secs != clockSecond { clockSecond = secs; clockText = BirdMotion.clock(Double(secs)) }
         view.show(phi: driver.phi, amp: driver.shownAmp, face: h.face, tilt: shownTilt,
-                  heart: state == .recording ? (still ? 1 : BirdMotion.heartGrow(t, level: voice)) : nil,
+                  heart: state == .recording ? (still ? 1 : BirdMotion.heartGrow(t, level: voice, phi: driver.phi)) : nil,
                   heartReveal: still ? (t > BirdMotion.openBeat ? 1 : 0) : BirdMotion.heartReveal(t),
                   waves: still ? [] : BirdMotion.waves(sinceStop: stoppedAt.map { now.timeIntervalSince($0) }),
                   clock: view.frozenClock ?? clockText)

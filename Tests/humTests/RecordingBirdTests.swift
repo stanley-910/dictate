@@ -75,10 +75,10 @@ struct RecordingBirdTests {
 
     /// Its first beat is the strongest: it swells past its size as it bursts out and settles back.
     @Test func firstBeatIsStrong() {
-        let peak = BirdMotion.heartGrow(BirdMotion.openBeat + 0.15, level: 0)
+        let peak = BirdMotion.heartGrow(BirdMotion.openBeat + 0.15, level: 0, phi: 1)
         #expect(peak > 1.25)
-        #expect(BirdMotion.heartGrow(BirdMotion.openBeat + 0.4, level: 0) < 1.05, "and settles back")
-        let later = (0..<100).map { BirdMotion.heartGrow(2 + Double($0) * 0.01, level: 0) }.max()!
+        #expect(BirdMotion.heartGrow(BirdMotion.openBeat + 0.4, level: 0, phi: 1) < 1.05, "and settles back")
+        let later = (0..<100).map { BirdMotion.heartGrow(2, level: 0, phi: Double($0) / 100 * 2 * .pi) }.max()!
         #expect(later < peak, "stronger than the beats after it")
     }
 
@@ -99,10 +99,22 @@ struct RecordingBirdTests {
         #expect(loud > quiet, "and faster as you talk")
     }
 
-    @Test func heartBeats() {
-        let start = BirdMotion.openBeat + 0.45
-        #expect(BirdMotion.heartGrow(start, level: 0) > BirdMotion.heartGrow(start + 0.5, level: 0), "a beat, then rest")
-        #expect(BirdMotion.heartGrow(start + 0.5, level: 1) > BirdMotion.heartGrow(start + 0.5, level: 0), "bigger when you talk")
+    /// Once a wingbeat, while the near wing is off the heart: never under it.
+    @Test func heartBeatsWhereItShows() {
+        let t = 3.0
+        func grow(_ u: Double) -> Double { BirdMotion.heartGrow(t, level: 0, phi: u * 2 * .pi) }
+        #expect(grow(BirdMotion.lub) > 1.25, "a clear beat")
+        #expect(grow(BirdMotion.dub) > 1.15, "and its echo")
+        #expect(grow(0.5) < 1.01, "nothing while the wing is down over it")
+        #expect(grow(0.5) == BirdMotion.heartGrow(t, level: 0, phi: 0.3 * 2 * .pi))
+        #expect(BirdMotion.heartGrow(t, level: 1, phi: .pi) > grow(0.5), "bigger when you talk")
+        // Where it beats, the near wing is not in front of the heart.
+        for u in [BirdMotion.lub, BirdMotion.dub] {
+            let key = BirdFlight.key(u * 2 * .pi)
+            let dots = BirdFlight.dots(phi: BirdFlight.phases[key], amp: 0.6, screen: RecordingBird.screen)
+            let near = dots.filter { $0.part == .near && hypot($0.x - BirdDots.heart.x, $0.y - BirdDots.heart.y) < BirdDots.heartRadius }
+            #expect(near.isEmpty, "key \(key): the heart is in the open")
+        }
     }
 
     private let home = CGPoint(x: 600, y: 80)
@@ -198,12 +210,14 @@ struct RecordingBirdTests {
         #expect(Indicator.scrubTrack(resting: Indicator.bareWidth) == Indicator.scrubTrack(resting: PillStyle.size.width))
     }
 
-    /// The waveform over the bird spans it, wingtip to beak.
+    /// The waveform over the bird spans it, wingtip to a little past the beak.
     @Test func waveformSpansTheBird() {
         let rest = BirdFlight.pose(key: 0, amp: 0)
         let left = rest.map { $0.0 - $0.2 }.min()!, right = rest.map { $0.0 + $0.2 }.max()!
-        #expect(abs((right - left) - RecordingBird.span) < 0.6)
-        #expect(abs((right + left) / 2 - RecordingBird.spanMid) < 0.3)
+        // From the far wingtip to a little past the beak.
+        let start = RecordingBird.spanMid - RecordingBird.span / 2, end = RecordingBird.spanMid + RecordingBird.span / 2
+        #expect(abs(start - left) < 0.3, "it starts at the wingtip")
+        #expect(abs(end - (right + RecordingBird.pastBeak)) < 0.3, "and ends a little past the beak")
         #expect(abs(Indicator.bareWidth - 2 * PillStyle.rightInset - RecordingBird.span * RecordingBird.unit) < 0.01)
     }
 
@@ -280,7 +294,7 @@ struct RecordingBirdTests {
         for f in 0..<frames {
             let v = BirdView(frame: NSRect(origin: .zero, size: cell))
             v.white = false
-            v.show(phi: 0, amp: 0, face: 1, heart: BirdMotion.heartGrow(start + Double(f) * 0.86 / Double(frames), level: 0), waves: [], clock: "")
+            v.show(phi: 0, amp: 0, face: 1, heart: BirdMotion.heartGrow(start, level: 0, phi: (0.78 + 0.2 * Double(f) / Double(frames)) * 2 * .pi), waves: [], clock: "")
             let img = NSImage(size: cell, flipped: true) { r in v.draw(r); return true }
             img.draw(in: NSRect(x: CGFloat(f) * cell.width * scale, y: 0, width: cell.width * scale, height: cell.height * scale))
         }

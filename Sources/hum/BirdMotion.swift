@@ -85,16 +85,22 @@ enum BirdMotion {
 
     /// How much the heart's dots grow `t` seconds into a take with the voice at
     /// `level` (0...1): a lub-dub, a little bigger when you talk.
-    static func heartGrow(_ t: Double, level: Double) -> Double {
+    /// `phi`: the wingbeat's phase. After the first beat the lub-dub comes once a
+    /// wingbeat, quick, while the near wing is swept back off the heart, so it is never
+    /// hidden under the wing: in the wingbeat's last stretch, between the wing spread
+    /// back (1.6 pi) and the top.
+    static func heartGrow(_ t: Double, level: Double, phi: Double) -> Double {
         // The first beat, as it bursts out: it swells past its size and settles back.
         let first = 0.4 * exp(-pow((t - openBeat - 0.15) / 0.09, 2))
-        // Then the lub-dub, starting after it.
-        let beat = t - openBeat - 0.45
-        guard beat > 0 else { return 1 + first }
-        let u = beat.truncatingRemainder(dividingBy: 0.86) / 0.86
-        func g(_ c: Double) -> Double { exp(-pow((u - c) / 0.06, 2)) }
-        return 1 + first + 0.26 * (g(0) + g(1) + 0.6 * g(0.22)) + 0.05 * (min(1, max(0, level)) * 3).rounded()
+        let voice = 0.05 * (min(1, max(0, level)) * 3).rounded()
+        guard t > openBeat + 0.45 else { return 1 + first + voice }
+        let u = (phi / (2 * .pi)).truncatingRemainder(dividingBy: 1)
+        func g(_ c: Double, _ w: Double) -> Double { exp(-pow((u - c) / w, 2)) }
+        return 1 + first + 0.3 * (g(lub, 0.035) + 0.6 * g(dub, 0.03)) + voice
     }
+    /// Where in the wingbeat (0 top, 1 the next top) the lub and the dub land: both while
+    /// the heart is in the open.
+    static let lub = 0.84, dub = 0.94
 
     // MARK: flight
 
