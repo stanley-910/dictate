@@ -4,7 +4,7 @@ import AppKit
 /// appearance, with the three lessons along the top, a field for the words
 /// to land in (in the last lesson, the waveform patterns to pick from), and
 /// Skip and Next below.
-final class PracticeView: NSView {
+final class PracticeView: NSView, NSTextViewDelegate {
     static let size = NSSize(width: 440, height: 232)
     static let graphite = PillStyle.srgb(0x1C1C20)
     /// Where the lesson strip, the field and the buttons sit (y up).
@@ -62,6 +62,7 @@ final class PracticeView: NSView {
         skip.frame = NSRect(x: 14, y: 14, width: 112, height: 30)
         next.frame = NSRect(x: PracticeView.size.width - 20 - 84, y: 14, width: 84, height: 30)
         next.keyEquivalent = "\r"
+        text.delegate = self
         addSubview(skip)
         addSubview(next)
     }
@@ -127,6 +128,13 @@ final class PracticeView: NSView {
         s.draw(at: NSPoint(x: f.maxX - 14 - w, y: base + font.descender))
         take.colour.setFill()
         PracticeView.cluster(center: NSPoint(x: f.maxX - 14 - w - 10, y: base + font.capHeight / 2), full: true).fill()
+    }
+
+    /// Return in the field presses Next while it shows, instead of starting a new line.
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.insertNewline(_:)), !next.isHidden else { return false }
+        next.performClick(nil)
+        return true
     }
 
     /// Talk · Rewind · Look, centred in the title bar: a small dot cluster

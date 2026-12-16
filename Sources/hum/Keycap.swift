@@ -42,7 +42,9 @@ enum Keycap {
 
     static func isHeld(_ key: Key) -> Bool {
         if let pretend = pretendHeld { return key.codes.contains(where: pretend.contains) }
-        return key.codes.contains { CGEventSource.keyState(.combinedSessionState, key: $0) }
+        // The keyboard's own state too: Hum's hotkey tap swallows a key like the hotkey's
+        // space before the session sees it go down.
+        return key.codes.contains { CGEventSource.keyState(.hidSystemState, key: $0) || CGEventSource.keyState(.combinedSessionState, key: $0) }
     }
 
     /// The cap's size at `height`: square for a symbol or a letter, wider for a word.
