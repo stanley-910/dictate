@@ -77,6 +77,9 @@ struct Config: Codable {
     /// A small capsule by the pill while recording, naming the keys that
     /// copy, send and cancel.
     var pillKeyHints: Bool = true
+    /// The hummingbird stands in for the pill while recording and decoding:
+    /// tap it to stop, scroll on it to rewind, drag it to move it.
+    var pillBird: Bool = true
     /// The pill's waveform: bars, halftone, silk, weave, steps, waterfall or mosaic.
     var pillWave: PillLook.Wave = .halftone
     /// The pill's corners: capsule, rounded or square.
@@ -333,6 +336,7 @@ struct Config: Codable {
         indicatorPosition = try c.decodeIfPresent(IndicatorPosition.self, forKey: .indicatorPosition) ?? d.indicatorPosition
         indicatorMargin = try c.decodeIfPresent(Double.self, forKey: .indicatorMargin) ?? d.indicatorMargin
         pillKeyHints = try c.decodeIfPresent(Bool.self, forKey: .pillKeyHints) ?? d.pillKeyHints
+        pillBird = try c.decodeIfPresent(Bool.self, forKey: .pillBird) ?? d.pillBird
         pillWave = (try? c.decodeIfPresent(PillLook.Wave.self, forKey: .pillWave)) ?? d.pillWave
         pillCorners = (try? c.decodeIfPresent(PillLook.Corners.self, forKey: .pillCorners)) ?? d.pillCorners
         pillTransparent = try c.decodeIfPresent(Bool.self, forKey: .pillTransparent) ?? d.pillTransparent

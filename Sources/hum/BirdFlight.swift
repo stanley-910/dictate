@@ -53,10 +53,9 @@ enum BirdFlight {
     private static let shape = Shape()
 
     private static let gw = 36, gh = 28
-    private typealias Grid = [[Double]]
+    typealias Grid = [[Double]]
 
     private struct Wing {
-        let grid: Grid
         /// Shoulder, and the unit axis from it to the tip at rest.
         let pivot: (Double, Double), axis: (Double, Double)
         let a0: Double, span: Double, length: Double, end: Double, lag: Double, bendScale: Double
@@ -64,29 +63,75 @@ enum BirdFlight {
         let taper: Double
     }
 
-    /// The rest bird cut in three: body, far wing (tip at the left), near wing (tip at the top).
-    private static let parts: (body: Grid, far: Wing, near: Wing, beak: [(CGFloat, CGFloat, CGFloat)]) = {
-        let empty = Grid(repeating: [Double](repeating: 0, count: gw), count: gh)
-        var body = empty, far = empty, near = empty
-        // The gap of faint dots from (10, 6.5) to (16, 11.5) splits the wings.
+    /// Which part of the rest bird the coarse cell centred on (x, y) belongs to. The gap
+    /// of faint dots from (10, 6.5) to (16, 11.5) splits the wings.
+    enum Part: UInt8 { case body, far, near, beak }
+    static func part(_ x: Double, _ y: Double) -> Part {
         func side(_ x: Double, _ y: Double) -> Double { (x - 10) * 5 - (y - 6.5) * 6 }
-        for (cx, cy, cr) in BirdDots.coarse {
-            let x = Double(cx), y = Double(cy)
-            let d = min(1, pow(Double(cr) / 0.58, 2)), gx = Int(x), gy = Int(y)
-            if y < 13.6 && x < 14.6 && side(x, y) < 0 {
-                far[gy][gx] = d
-            } else if y < 11.6 && x < 17.6 && side(x, y) >= 0 && !(x > 16.6 && y > 8.6) {
-                near[gy][gx] = d
-            } else {
-                body[gy][gx] = d
+        if y < 13.6 && x < 14.6 && side(x, y) < 0 { return .far }
+        if y < 11.6 && x < 17.6 && side(x, y) >= 0 && !(x > 16.6 && y > 8.6) { return .near }
+        return .body
+    }
+
+    /// The rest bird cut in three, screened `scale` cells to a dot: the body, the far wing
+    /// (tip at the left) and the near wing (tip at the top), as density grids.
+    struct Screen {
+        let scale: Int
+        let body: Grid, far: Grid, near: Grid
+
+        /// The menu bar's screen, one cell to a dot.
+        static let coarse: Screen = {
+            let empty = Grid(repeating: [Double](repeating: 0, count: gw), count: gh)
+            var body = empty, far = empty, near = empty
+            for (cx, cy, cr) in BirdDots.coarse {
+                let x = Double(cx), y = Double(cy)
+                let d = min(1, pow(Double(cr) / 0.58, 2)), gx = Int(x), gy = Int(y)
+                switch part(x, y) {
+                case .far: far[gy][gx] = d
+                case .near: near[gy][gx] = d
+                default: body[gy][gx] = d
+                }
             }
-        }
+            return Screen(scale: 1, body: body, far: far, near: near)
+        }()
+
+        /// The art at `BirdArt.scale` cells to a dot, for the larger recording bird. Each
+        /// cell takes the part of the coarse cell it sits in, and only cells under a coarse
+        /// dot are kept, so the outline and the split match the menu bar bird's; the beak
+        /// is the art's own, with the head.
+        static let fine: Screen = {
+            let s = BirdArt.scale, w = gw * s, h = gh * s
+            let empty = Grid(repeating: [Double](repeating: 0, count: w), count: h)
+            var body = empty, far = empty, near = empty
+            var inked = Set<Int>()
+            for (cx, cy, _) in BirdDots.coarse { inked.insert(Int(cx) * 100 + Int(cy)) }
+            for (j, row) in BirdArt.density.enumerated() {
+                let hex = Array(row.utf8), beak = Array(BirdArt.beak[j].utf8)
+                for i in 0..<BirdArt.cols {
+                    let v = Double(UInt8(String(decoding: hex[i * 2..<i * 2 + 2], as: UTF8.self), radix: 16) ?? 0) / 255
+                    guard v > 0 else { continue }
+                    let ci = i / s, cj = j / s
+                    if beak[i] == UInt8(ascii: "k") { body[j][i] = v; continue }
+                    guard inked.contains(ci * 100 + cj) else { continue }
+                    switch part(Double(ci) + 0.5, Double(cj) + 0.5) {
+                    case .far: far[j][i] = v
+                    case .near: near[j][i] = v
+                    default: body[j][i] = v
+                    }
+                }
+            }
+            return Screen(scale: s, body: body, far: far, near: near)
+        }()
+    }
+
+    /// The wings' shapes in motion, and the coarse screen's beak, laid out along its own line.
+    private static let parts: (far: Wing, near: Wing, beak: [(CGFloat, CGFloat, CGFloat)]) = {
         // The fine beak rides with the body as it is.
         let beak = BirdDots.fine
         func unit(_ x: Double, _ y: Double) -> (Double, Double) { let l = hypot(x, y); return (x / l, y / l) }
         let nAxis = unit(8.5 - 16.4, 1.5 - 10.6), nA0 = atan2(nAxis.1, nAxis.0)
         let nSpan = 186 * Double.pi / 180, nEnd = 1.35, nLen = 13.2
-        let nearWing = Wing(grid: near, pivot: (16.4, 10.6), axis: nAxis, a0: nA0, span: nSpan, length: nLen, end: nEnd,
+        let nearWing = Wing(pivot: (16.4, 10.6), axis: nAxis, a0: nA0, span: nSpan, length: nLen, end: nEnd,
                             lag: 0, bendScale: 1, taper: 0)
         // The far tip lands 1.5 dots behind the near one and 4.5 dots higher,
         // peeking up past the belly so the two wings read as separate curves.
@@ -98,15 +143,16 @@ enum BirdFlight {
         var fSpan = fA0 - atan2(dy, dx)
         while fSpan <= 0 { fSpan += 2 * .pi }
         // The far wing bows less than the near one, so the two track each other.
-        let farWing = Wing(grid: far, pivot: (15.2, 12.4), axis: fAxis, a0: fA0, span: fSpan / (1 + bend * 0.4),
+        let farWing = Wing(pivot: (15.2, 12.4), axis: fAxis, a0: fA0, span: fSpan / (1 + bend * 0.4),
                            length: 14, end: max(0.4, hypot(dx, dy) / 14), lag: 0.15, bendScale: 0.4, taper: 0.75)
-        return (body, farWing, nearWing, beak)
+        return (farWing, nearWing, beak)
     }()
 
-    private static func sample(_ g: Grid, _ x: Double, _ y: Double) -> Double {
-        let fx = x - 0.5, fy = y - 0.5, x0 = Int(fx.rounded(.down)), y0 = Int(fy.rounded(.down))
-        let tx = fx - Double(x0), ty = fy - Double(y0)
-        func at(_ i: Int, _ j: Int) -> Double { j >= 0 && j < gh && i >= 0 && i < gw ? g[j][i] : 0 }
+    /// The grid's density at (x, y) in dots, between cell centres; `scale` cells to a dot.
+    private static func sample(_ g: Grid, _ scale: Int, _ x: Double, _ y: Double) -> Double {
+        let sc = Double(scale), fx = x * sc - 0.5, fy = y * sc - 0.5, x0 = Int(fx.rounded(.down)), y0 = Int(fy.rounded(.down))
+        let tx = fx - Double(x0), ty = fy - Double(y0), w = gw * scale, h = gh * scale
+        func at(_ i: Int, _ j: Int) -> Double { j >= 0 && j < h && i >= 0 && i < w ? g[j][i] : 0 }
         return (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty
     }
 
@@ -184,7 +230,7 @@ enum BirdFlight {
     }
 
     /// How much of wing `w` covers the point (x, y) in stroke `s`.
-    private static func cover(_ w: Wing, _ s: Stroke, _ x: Double, _ y: Double) -> Double {
+    private static func cover(_ w: Wing, _ grid: Grid, _ scale: Int, _ s: Stroke, _ x: Double, _ y: Double) -> Double {
         let vx = x - w.pivot.0, vy = y - w.pivot.1
         let f = min(1.3, hypot(vx, vy) / (w.length * s.length)), ang = -(s.turn + s.bend * f * f)
         let c = cos(ang), sn = sin(ang)
@@ -193,37 +239,58 @@ enum BirdFlight {
         // Undo the foreshortening, the width, the elbow's flare and the tip's taper.
         let across = s.width * (1 + s.flare * max(0, 1 - f * 1.4)) * max(0.2, 1 - s.taper * max(0, (f - 0.45) / 0.55))
         let a = (rx * ux + ry * uy) / s.length, b = (-rx * uy + ry * ux) / across
-        return sample(w.grid, w.pivot.0 + a * ux - b * uy, w.pivot.1 + a * uy + b * ux) * (0.55 + 0.45 * s.width)
+        return sample(grid, scale, w.pivot.0 + a * ux - b * uy, w.pivot.1 + a * uy + b * ux) * (0.55 + 0.45 * s.width)
     }
 
     static func pose(phi: Double, amp: Double) -> [(CGFloat, CGFloat, CGFloat)] {
         guard amp > 0 else { return BirdDots.dots }
-        let (body, far, near, beak) = parts
+        var out = dots(phi: phi, amp: amp, screen: .coarse).map { ($0.x, $0.y, $0.r) }
+        // The body is drawn `bob` lower (it is sampled at y - bob), so the beak moves with it.
+        let bob = CGFloat(shape.bob * amp * -sin(phi))
+        for (x, y, r) in parts.beak { out.append((x, y + bob, r)) }
+        return out
+    }
+
+    /// A dot of a pose, in `BirdDots` units, and the part it shows.
+    struct Dot: Equatable {
+        let x: CGFloat, y: CGFloat, r: CGFloat
+        let part: Part
+    }
+
+    /// How far the body rises at phase `phi` and stroke size `amp`, in dots.
+    static func bob(phi: Double, amp: Double) -> Double { shape.bob * amp * -sin(phi) }
+
+    /// The pose at phase `phi` and stroke size `amp`, screened on `screen`'s grid: each
+    /// cell a dot sized by how much ink falls in it. The coarse screen's beak is not
+    /// among them (`pose` adds it); the fine screen's is, from the art.
+    static func dots(phi: Double, amp: Double, screen: Screen) -> [Dot] {
+        let (far, near, _) = parts
+        let s = screen.scale, sc = Double(s), w = gw * s, h = gh * s
         let bob = shape.bob * amp * -sin(phi)
         let fs = stroke(far, phi - far.lag * amp, amp), ns = stroke(near, phi, amp)
-        var nearCover = [[Double]](repeating: [Double](repeating: 0, count: gw), count: gh)
-        for y in 0..<gh { for x in 0..<gw { nearCover[y][x] = cover(near, ns, Double(x) + 0.5, Double(y) + 0.5 - bob) } }
-        var out: [(CGFloat, CGFloat, CGFloat)] = []
-        for y in 0..<gh {
-            for x in 0..<gw {
-                let cx = Double(x) + 0.5, cy = Double(y) + 0.5 - bob
-                let bd = sample(body, cx, cy), base = max(bd, cover(far, fs, cx, cy)), nv = nearCover[y][x]
+        var nearCover = [[Double]](repeating: [Double](repeating: 0, count: w), count: h)
+        for y in 0..<h { for x in 0..<w { nearCover[y][x] = cover(near, screen.near, s, ns, (Double(x) + 0.5) / sc, (Double(y) + 0.5) / sc - bob) } }
+        var out: [Dot] = []
+        for y in 0..<h {
+            for x in 0..<w {
+                let cx = (Double(x) + 0.5) / sc, cy = (Double(y) + 0.5) / sc - bob
+                let bd = sample(screen.body, s, cx, cy), fv = cover(far, screen.far, s, fs, cx, cy), base = max(bd, fv), nv = nearCover[y][x]
                 var d: Double
                 if ns.front {
                     // In front of the body: a lighter tone over it, and a thin gap round it.
                     var ring = 0.0
-                    for j in -1...1 where y + j >= 0 && y + j < gh {
-                        for i in -1...1 where x + i >= 0 && x + i < gw { ring = max(ring, nearCover[y + j][x + i]) }
+                    for j in -s...s where y + j >= 0 && y + j < h {
+                        for i in -s...s where x + i >= 0 && x + i < w { ring = max(ring, nearCover[y + j][x + i]) }
                     }
                     d = nv > 0.3 ? nv * (bd > 0.25 ? 0.62 : 0.9) : ring > 0.45 ? base * 0.12 : max(base, nv)
                 } else {
                     d = bd > 0.25 ? bd : max(base, nv) // behind: the body hides it
                 }
-                if d > 0.05 { out.append((CGFloat(cx), CGFloat(cy + bob), CGFloat(min(0.58, 0.58 * d.squareRoot())))) }
+                guard d > 0.05 else { continue }
+                let part: Part = ns.front && nv > 0.3 ? .near : bd > 0.25 ? .body : nv >= fv && nv > 0.05 ? .near : fv > bd ? .far : .body
+                out.append(Dot(x: CGFloat(cx), y: CGFloat(cy + bob), r: CGFloat(min(0.58, 0.58 * d.squareRoot()) / sc), part: part))
             }
         }
-        // The body above is drawn `bob` lower (it is sampled at y - bob), so the beak moves with it.
-        for (x, y, r) in beak { out.append((x, y + CGFloat(bob), r)) }
         return out
     }
 

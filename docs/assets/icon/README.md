@@ -10,6 +10,7 @@ turns it into dots.
 | `render.swift` | Draws those dots into the iconset PNGs at every size. |
 | `menubar.py` | The `coarse` and `fine` lists in `Sources/hum/BirdDots.swift`. Paste its output over them. |
 | `finegrid.py` | The menu bar bird's density grid at any scale (`python3 finegrid.py 2 out.json`), with each cell tagged body, far wing, near wing or beak. |
+| `birdart.py` | `Sources/hum/BirdArt.swift`: the art at twice the menu bar's screen, for the recording bird (`python3 birdart.py > ../../../Sources/hum/BirdArt.swift`). |
 
 ## The menu bar mapping
 

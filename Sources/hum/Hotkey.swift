@@ -8,6 +8,22 @@ struct Hotkey {
     var keyCode: CGKeyCode?
     /// Set when the hotkey is a single modifier key (e.g. "fn", "right_command").
     var loneModifierKeyCode: CGKeyCode?
+    /// The modifiers that are the hotkey's own, so say nothing about the delivery.
+    /// `tapped`: stopped by tapping the bird, with a lone modifier key perhaps still
+    /// held from starting the take; held, it is the hotkey's own too.
+    func ownFlags(tapped: Bool) -> CGEventFlags { tapped ? modifiers.union(loneModifierFlag) : modifiers }
+
+    /// The flag the lone modifier sets when held, if it is one.
+    var loneModifierFlag: CGEventFlags {
+        switch loneModifierKeyCode.map(Int.init) {
+        case kVK_Control, kVK_RightControl: .maskControl
+        case kVK_Shift, kVK_RightShift: .maskShift
+        case kVK_Option, kVK_RightOption: .maskAlternate
+        case kVK_Command, kVK_RightCommand: .maskCommand
+        case kVK_Function: .maskSecondaryFn
+        default: []
+        }
+    }
 
     static func parse(_ spec: String) -> Hotkey? {
         var hk = Hotkey()
@@ -102,6 +118,14 @@ final class HotkeyListener {
     /// read only thread-safe state (`ControlTapGate`).
     var controlTapTake: () -> Int? = { nil }
     private var controlTaps = ControlTaps()
+    /// Where Hum's own recording bird is, in global display coordinates (origin top
+    /// left): a click there is on Hum, not part of a shortcut. Set on main, read on the tap's thread.
+    var clickExempt: CGRect? {
+        get { exemptLock.lock(); defer { exemptLock.unlock() }; return exempt }
+        set { exemptLock.lock(); exempt = newValue; exemptLock.unlock() }
+    }
+    private var exempt: CGRect?
+    private let exemptLock = NSLock()
     /// A key that pastes the last transcript again; swallowed.
     var pasteLastKey: Hotkey?
     private var pasteLastDown = false
@@ -193,7 +217,9 @@ final class HotkeyListener {
         }
         if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
             controlTaps.reset()
-            chord()
+            // Tapping or dragging the bird while holding a push-to-talk key is not a
+            // shortcut: it must not throw the take away. It is still input, though.
+            if !(clickExempt.map { $0.contains(event.location) } ?? false) { chord() }
             inputCount += 1
             return Unmanaged.passUnretained(event)
         }

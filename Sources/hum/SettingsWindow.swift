@@ -305,6 +305,9 @@ struct GeneralPage: View {
                 } label: {
                     Described("Position", "Or drag the pill anywhere; it stays where you leave it.")
                 }
+                Toggle(isOn: model.toggle(\.pillBird, "pillBird")) {
+                    Described("Show the bird instead", "Tap it to stop, scroll on it to rewind, drag it to move it.")
+                }
                 Toggle(isOn: model.toggle(\.pillKeyHints, "pillKeyHints")) {
                     Described("Show key hints", "The keys that transcribe and cancel, by the pill.")
                 }

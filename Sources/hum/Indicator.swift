@@ -115,8 +115,33 @@ final class Indicator {
 
     /// Anchor used when the pill has not been dragged.
     var position: Config.IndicatorPosition = .bottom {
-        didSet { if position != oldValue { Indicator.savedOrigin = nil } }
+        didSet {
+            // The first value set is the configured one, not a change: spots dragged
+            // to before a restart are kept.
+            if position != oldValue && positionSet { Indicator.savedOrigin = nil; RecordingBird.forgetHome() }
+            positionSet = true
+        }
     }
+    private var positionSet = false
+
+    /// The bird stands in for the pill while recording (`pillBird`): the pill shows
+    /// above it only while the pointer is on it, a rewind is open, or it has
+    /// something to say (a cancel armed, the limit near, no input, nothing heard).
+    var birdEnabled = false
+    /// The bird was tapped: stop the recording.
+    var onBirdTap: (() -> Void)?
+    /// Where the bird is on screen (nil: not shown), for clicks on it not to count as a shortcut.
+    var onBirdFrame: ((NSRect?) -> Void)?
+    private var bird: RecordingBird?
+    /// The bird is this take's indicator: set at the show, so a setting changed
+    /// mid-take only takes effect at the next one.
+    private var birdOn = false
+    /// Whether the pill shows above the bird.
+    private var revealed = false
+    /// Counts shows, so a fade begun for one take does not hide the next one's pill.
+    private var showCount = 0
+    /// The pill is hidden under the bird: its own clock stops and the bird's moves its waveform.
+    private var underBird: Bool { birdOn && !revealed }
     var margin: CGFloat = 14
 
     init() {
@@ -146,8 +171,16 @@ final class Indicator {
         p.addChildWindow(hints.panel, ordered: .above)
         wave.onScroll = { [weak self] dx in self?.scrolled(dx) }
         wave.onHold = { [weak self] held in self?.held(held) }
+        // Over the bird, the pill's frame is part of where clicks are on Hum: kept up to date.
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: p, queue: .main) { [weak self] _ in
+                guard let self, self.birdOn, self.revealed else { return }
+                self.publishBirdFrame()
+            }
+        }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
-            guard let self, !self.placing, self.panel.alphaValue > 0 else { return }
+            // Above the bird the pill goes where the bird goes; its own spot is the pill's.
+            guard let self, !self.placing, !self.birdOn, self.panel.alphaValue > 0 else { return }
             // Saved as where a resting-width pill would sit, so a widened one comes back centred.
             let f = self.panel.frame
             Indicator.savedOrigin = NSPoint(x: f.midX - self.restingWidth / 2, y: f.minY)
@@ -184,6 +217,10 @@ final class Indicator {
 
     func show(_ mode: Mode) {
         endRewind(apply: false)
+        birdOn = birdEnabled
+        showCount += 1
+        if !birdOn, let bird { bird.hide(quick: true) }
+        revealed = false
         wave.reset()
         surface.highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         shown = true
@@ -192,6 +229,21 @@ final class Indicator {
         // A new mode enters itself; the same one starts its clock over here.
         if self.mode == mode { enter() } else { self.mode = mode }
         place()
+        if birdOn {
+            // The bird pops up where the pill would sit; the pill waits, hidden.
+            revealed = false
+            panel.alphaValue = 0
+            panel.orderOut(nil)
+            let b = bird ?? makeBird()
+            bird = b
+            b.takeStart = takeStart
+            b.show(anchor: panel.frame)
+            publishBirdFrame()
+            birdFollowsMode()
+            reschedule()
+            updateReveal()
+            return
+        }
         panel.orderFrontRegardless()
         updateHints()
         NSAnimationContext.runAnimationGroup { ctx in
@@ -203,8 +255,10 @@ final class Indicator {
     /// Feed a linear RMS level (0...1) from the audio thread or main.
     func push(level: Float) {
         wave.target = level
-        // A still pill has no timer; the first audible level starts it.
-        guard !framesRunning, WaveView.normalize(level) > 0 else { return }
+        if birdOn { bird?.level = WaveView.normalize(level) }
+        // A still pill has no timer; the first audible level starts it. Under the
+        // bird it has none: the bird's frames move its waveform.
+        guard !framesRunning, !underBird, WaveView.normalize(level) > 0 else { return }
         DispatchQueue.main.async { [weak self] in self?.reschedule() }
     }
 
@@ -218,13 +272,17 @@ final class Indicator {
     func hide() {
         endRewind(apply: false)
         shown = false
+        // Whatever this take showed, a bird still up goes.
+        bird?.hide(quick: mode == .pasted || mode == .sent)
+        revealed = false
         updateHints()
         stopTimer()
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.2
             panel.animator().alphaValue = 0
-        }, completionHandler: { [panel] in
-            if panel.alphaValue == 0 { panel.orderOut(nil) }
+        }, completionHandler: { [weak self, panel, count = showCount] in
+            guard self?.showCount == count, panel.alphaValue == 0 else { return }
+            panel.orderOut(nil)
         })
     }
 
@@ -256,6 +314,7 @@ final class Indicator {
         wave.since = since
         if mode == .transcribing || mode == .sendArmed { wave.startSweep() }
         changed(realign: true)
+        if birdOn && shown { birdFollowsMode(); updateReveal() }
         updateHints()
     }
 
@@ -280,8 +339,8 @@ final class Indicator {
 
     /// Widens the pill about its middle for a label that needs it, and back.
     private func fit() {
-        // Not under a rewind or mid-resize: those own the frame.
-        guard shown, !rewinding, !placing else { return }
+        // Not under a rewind or mid-resize: those own the frame. Nor hidden under the bird.
+        guard shown, !rewinding, !placing, !underBird else { return }
         let width = PillStyle.width(label: wave.labelWidth(at: Date()), resting: restingWidth)
         let old = panel.frame
         guard abs(width - old.width) > 0.5 else { return }
@@ -295,7 +354,7 @@ final class Indicator {
     /// Keeps the timer to what `PillClock.tick` wants now. `realign` restarts
     /// a countdown so it turns over on the second.
     private func reschedule(realign: Bool = false) {
-        guard shown else { return stopTimer() }
+        guard shown, !underBird else { return stopTimer() }
         let want = PillClock.tick(mode, elapsed: clockElapsed(), moving: wave.moving,
                                   remaining: endsAt?.timeIntervalSinceNow, reduceMotion: wave.reduceMotion)
         let live = timer?.isValid == true
@@ -354,6 +413,7 @@ final class Indicator {
             container.grips = false
             updateHints()
             rewindCount += 1
+            updateReveal()
             let count = rewindCount
             transcript?(pcm.count) { [weak self] words in
                 guard let self, self.rewindCount == count, self.wave.edit != nil else { return }
@@ -385,6 +445,7 @@ final class Indicator {
         // Placed again once the pill has shrunk back: see `resize`.
         if let frame = collapsedFrame { resize(to: frame.size) } else { updateHints() }
         if apply, edit.cut < edit.end { onRewind?(edit.cut, edit.end) }
+        updateReveal()
     }
 
     /// Grows or shrinks the pill about its middle and its bottom edge, kept on its screen.
@@ -407,6 +468,8 @@ final class Indicator {
             guard let self else { return }
             self.placing = false
             self.panel.invalidateShadow()
+            // Above the bird: placed again for its new size, where the bird is now.
+            if let bird = self.bird, self.birdOn { self.follow(bird.panel.frame) }
             // Back from a rewind: a label that changed meanwhile gets its width.
             if !self.rewinding { self.fit() }
             self.updateHints()
@@ -427,7 +490,7 @@ final class Indicator {
         case .reset:
             setRestingWidth(PillStyle.size.width, center: f.midX)
             PillWidth.saved = restingWidth
-            Indicator.savedOrigin = NSPoint(x: f.midX - restingWidth / 2, y: f.minY)
+            if !birdOn { Indicator.savedOrigin = NSPoint(x: f.midX - restingWidth / 2, y: f.minY) }
         case .began:
             dragStart = (restingWidth, x, f.midX)
         case .moved:
@@ -437,7 +500,7 @@ final class Indicator {
             guard dragStart != nil else { return }
             dragStart = nil
             PillWidth.saved = restingWidth
-            Indicator.savedOrigin = NSPoint(x: f.midX - restingWidth / 2, y: f.minY)
+            if !birdOn { Indicator.savedOrigin = NSPoint(x: f.midX - restingWidth / 2, y: f.minY) }
         }
     }
 
@@ -459,12 +522,18 @@ final class Indicator {
     /// or over it when the pill sits too low for them.
     private func updateHints() {
         let wanted = shown && !rewinding && collapsedFrame == nil && !keyHints.isEmpty && [.recording, .armed, .ending, .micIssue].contains(mode)
+            && (!birdOn || revealed)
         if wanted {
             let pill = panel.frame
             let size = hints.size
             let visible = (panel.screen ?? NSScreen.main)?.visibleFrame ?? pill
-            let below = pill.minY - KeyHints.gap - size.height
-            let y = below >= visible.minY ? below : pill.maxY + KeyHints.gap
+            let below = pill.minY - KeyHints.gap - size.height, above = pill.maxY + KeyHints.gap
+            var y = below >= visible.minY ? below : above
+            // Over the bird, the hints go on the far side of the pill, off the bird.
+            if birdOn, let bird = bird?.panel.frame {
+                let pillAbove = pill.midY > bird.midY
+                y = pillAbove ? (above + size.height <= visible.maxY ? above : below) : (below >= visible.minY ? below : above)
+            }
             hints.panel.setFrame(NSRect(x: (pill.midX - size.width / 2).rounded(), y: y, width: size.width, height: size.height),
                                  display: true)
             if hints.panel.alphaValue < 1 {
@@ -479,6 +548,99 @@ final class Indicator {
                 hints.panel.animator().alphaValue = 0
             }
         }
+    }
+
+    // MARK: Bird
+
+    private func makeBird() -> RecordingBird {
+        let b = RecordingBird()
+        b.onTap = { [weak self] in self?.onBirdTap?() }
+        // Scrolling on the bird is scrolling the waveform: a rewind, as on the pill.
+        b.onScroll = { [weak self] event in self?.wave.scrollWheel(with: event) }
+        b.onHover = { [weak self] _ in self?.updateReveal() }
+        b.onMove = { [weak self] frame in
+            if let frame { self?.follow(frame) }
+            self?.publishBirdFrame()
+        }
+        // Hidden, the pill's waveform still keeps up, on the bird's frames.
+        b.onFrame = { [weak self] in
+            guard let self, self.underBird, self.shown else { return }
+            _ = self.wave.tick()
+        }
+        b.alsoHovered = { [weak self] in self.flatMap { $0.revealed ? $0.panel.frame : nil } }
+        return b
+    }
+
+    /// The bird's look for the pill's mode: the text landing sends it off.
+    private func birdFollowsMode() {
+        guard let bird else { return }
+        switch mode {
+        case .recording, .armed, .ending, .micIssue: bird.state = .recording
+        case .transcribing, .sendArmed: bird.state = .transcribing
+        case .pasted, .sent: bird.hide(quick: true)
+        case .nothing, .silent, .copied: bird.state = .done
+        }
+    }
+
+    /// Modes whose words or colours the pill has to show, so it shows above the
+    /// bird: a cancel armed, the limit near, no input, nothing heard, a send waiting.
+    static func birdShowsPill(_ mode: Mode, hovered: Bool, rewinding: Bool) -> Bool {
+        if mode == .pasted || mode == .sent { return false }
+        return hovered || rewinding || [.armed, .ending, .micIssue, .nothing, .silent, .copied, .sendArmed].contains(mode)
+    }
+
+    /// Shows or hides the pill above the bird. Shown, it runs its own clock again.
+    private func updateReveal() {
+        guard birdOn, let bird else { return }
+        let want = shown && Indicator.birdShowsPill(mode, hovered: bird.hovered, rewinding: rewinding)
+        guard want != revealed else { return }
+        revealed = want
+        defer { publishBirdFrame() }
+        if want {
+            fit()
+            follow(bird.panel.frame)
+            wave.needsDisplay = true
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.12
+                panel.animator().alphaValue = 1
+            }
+        } else {
+            let count = showCount
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.15
+                panel.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                guard let self, !self.revealed, self.showCount == count else { return }
+                self.panel.orderOut(nil)
+            })
+        }
+        reschedule(realign: true)
+        updateHints()
+    }
+
+    /// Where clicks are on Hum's bird and the pill shown with it (nil: neither shows),
+    /// so a click there is not taken for part of a shortcut.
+    private func publishBirdFrame() {
+        guard birdOn, let bird, bird.isShown else { onBirdFrame?(nil); return }
+        onBirdFrame?(revealed ? bird.panel.frame.union(panel.frame) : bird.panel.frame)
+    }
+
+    /// Keeps the pill just above the bird (below it at the top of the screen).
+    private func follow(_ birdFrame: NSRect) {
+        guard birdOn, revealed, !placing else { return }
+        let f = panel.frame
+        let visible = (bird?.panel.screen ?? NSScreen.main)?.visibleFrame ?? birdFrame
+        var y = birdFrame.maxY - BirdView.margin + 2
+        if y + f.height > visible.maxY { y = birdFrame.minY - f.height }
+        let x = min(max(birdFrame.midX - f.width / 2, visible.minX), visible.maxX - f.width)
+        let origin = NSPoint(x: x.rounded(), y: y.rounded())
+        guard origin != f.origin else { return }
+        placing = true
+        panel.setFrameOrigin(origin)
+        placing = false
+        publishBirdFrame()
+        if !keyHints.isEmpty { updateHints() }
     }
 
     private func place() {

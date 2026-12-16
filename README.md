@@ -335,6 +335,20 @@ recordings and history, the signing certificate and the downloaded source.
   Drag either side of the pill to widen or narrow it (150 to 420 points)
   for more or less waveform; its height, corners and text stay as set. The
   width is kept too, and a double-click on a side puts it back.
+- `pillBird` (default true) shows the hummingbird instead of the pill while
+  you record. It pops up where the pill would sit and hovers in a small zone
+  there, its heart beating coral with the take's time under it, facing the
+  side of the screen with more room. Bring the pointer near and it flies over
+  to touch it with its beak for a moment, then goes back to hovering and
+  leaves the pointer be for a while. With the pointer on it, it holds still
+  and the pill shows above it, and scrolling on the bird is scrolling the
+  pill: a rewind, as above. The pill also shows above it when it has
+  something to say (a cancel armed, the limit near, no input). Tap the bird
+  to stop; drag it to move its zone, which it keeps until
+  `indicatorPosition` changes. At the stop the coral flushes out from the
+  heart through the body, the head first and the wingtips last, and ice
+  waves follow it while the text decodes; when the text lands the bird fades
+  out. With Reduce Motion it stays put and the waves do not show.
 - `pillKeyHints` (default true) shows a small capsule by the pill while
   recording with the stop key and Escape (⌃␣ transcribe, ⎋ cancel by
   default), its corners matching the pill's;

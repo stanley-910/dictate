@@ -167,8 +167,21 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         PillStyle.typeface = .init(config)
         indicator.look = PillLook(config)
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
+        indicator.birdEnabled = config.pillBird
         indicator.onRewind = { [weak self] cut, end in self?.rewind(from: cut, to: end) }
         indicator.transcript = { [dictation] end, completion in dictation.preview(upTo: end, completion: completion) }
+        // Tapping the bird stops the take, as the hotkey does.
+        indicator.onBirdTap = { [weak self] in
+            guard let self, self.recording else { return }
+            log("stopped by tapping the bird")
+            // Timed from the tap, not from the hotkey that started the take.
+            self.stopAndTranscribe(at: Date())
+        }
+        indicator.onBirdFrame = { [weak self] frame in
+            // Global display coordinates have their origin at the top left of the main screen.
+            let top = NSScreen.screens.first?.frame.maxY ?? 0
+            self?.listener?.clickExempt = frame.map { CGRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) }
+        }
         dictation.recorder.onInputIssue = { [weak self] reason in self?.inputIssue(reason) }
     }
 
@@ -373,6 +386,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         PillStyle.typeface = .init(config)
         indicator.look = PillLook(config)
         indicator.keyHints = config.pillKeyHints ? KeyHints.hints(config) : []
+        indicator.birdEnabled = config.pillBird
         settingsWindow.configChanged()
         if config.hotkey != old.hotkey || config.holdHotkey != old.holdHotkey || config.mode != old.mode
             || config.pasteLastHotkey != old.pasteLastHotkey {
@@ -662,9 +676,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         log("discarded: the hotkey was part of a shortcut")
     }
 
-    private func stopAndTranscribe() {
+    /// `at`: when the stop was asked for; the hotkey's last event if not given.
+    private func stopAndTranscribe(at: Date? = nil) {
         guard recording else { return }
-        let key = listener?.lastEventAt ?? Date()
+        let key = at ?? listener?.lastEventAt ?? Date()
         let entered = Date()
         // A rewind still open counts: stopping is letting it go.
         indicator.endRewind(apply: true)
@@ -679,7 +694,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             return
         }
         let target = NSWorkspace.shared.frontmostApplication
-        let ownFlags = activeHotkey < hotkeys.count ? hotkeys[activeHotkey].modifiers.intersection(deliveryFlags) : []
+        // A lone modifier that started the take is the hotkey's own too: held while the
+        // bird is tapped, it says nothing about the delivery.
+        let ownFlags = activeHotkey < hotkeys.count
+            ? hotkeys[activeHotkey].ownFlags(tapped: at != nil).intersection(deliveryFlags) : []
         let timing = StopTiming(key: key)
         timing.steps = "handled +\(timing.ms(entered)), mic closed +\(timing.ms(micClosed))"
         if let start = startKeyAt, let ready = dictation.recorder.firstAudioAt, ready >= start {
