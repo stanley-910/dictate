@@ -955,7 +955,9 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             // The app's profile, if it has one: its own rules, spacing and sends.
             let app = target?.bundleIdentifier
             let cfg = config.withMenuPicks.forApp(app)
-            let transcript = cfg.reprocess(decoded, for: app)
+            // From the global config: `reprocess` adds the profile itself, so its
+            // replacements and dictionary run once, not twice.
+            let transcript = config.withMenuPicks.reprocess(decoded, for: app)
             var text = transcript.text
             if text.isEmpty {
                 // Silence, or speech too quiet for the gate: say so rather

@@ -117,6 +117,16 @@ struct WritingModeTests {
         #expect(clip.map { $0.count > before.count / 3 + 6 * 16_000 } == true)
     }
 
+    /// A profile's replacements run once: `reprocess` adds the profile to the
+    /// global config itself, so it must be given the global one.
+    @Test func profileReplacementsRunOnce() throws {
+        let profile = try JSONDecoder().decode(Config.Profile.self, from: #"{"replacements": [{"from": "ok", "to": "ok ok"}]}"#.data(using: .utf8)!)
+        var c = Config()
+        c.profiles = ["com.example.app": profile]
+        let decoded = c.transcript("it is ok")
+        #expect(c.reprocess(decoded, for: "com.example.app").text == "it is ok ok")
+    }
+
     @Test func badValueIsRefused() {
         #expect(throws: (any Error).self) { try JSONDecoder().decode(Config.self, from: #"{"writingMode": "yes"}"#.data(using: .utf8)!) }
     }
