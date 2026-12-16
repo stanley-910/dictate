@@ -50,17 +50,35 @@ struct RecordingBirdTests {
         #expect(lit(BirdMotion.flushSeconds) == 0, "and the flush is gone by its end")
     }
 
-    /// One flush as the take starts, one as it stops, and none in between.
-    @Test(arguments: [
-        (0.0, nil, [0.0]),
-        (0.3, nil, [0.3]),
-        (5.0, nil, []),
-        (9.0, 0.2, [0.2]),
-        (9.0, 1.0, []),
-        (0.4, 0.1, [0.4, 0.1]),
-    ] as [(Double, Double?, [Double])])
-    func oneFlushAtStartAndStop(_ start: Double, _ stop: Double?, _ ages: [Double]) {
-        #expect(BirdMotion.waves(sinceStart: start, sinceStop: stop).map(\.age) == ages)
+    /// One flush as the take stops, none before.
+    @Test(arguments: [(nil, []), (0.0, [0.0]), (0.2, [0.2]), (1.0, [])] as [(Double?, [Double])])
+    func oneFlushAtTheStop(_ stop: Double?, _ ages: [Double]) {
+        #expect(BirdMotion.waves(sinceStop: stop).map(\.age) == ages)
+    }
+
+    /// The heart grows in: none at first, then from its centre to full.
+    @Test func heartGrowsIn() {
+        #expect(BirdMotion.heartReveal(0) == 0)
+        #expect(BirdMotion.heartReveal(0.1) > 0 && BirdMotion.heartReveal(0.1) < 0.2)
+        #expect(BirdMotion.heartReveal(0.3) < BirdMotion.heartReveal(0.4))
+        #expect(BirdMotion.heartReveal(0.6) == 1)
+    }
+
+    /// Always in the air: it flaps slowly when you say nothing, and faster as you talk.
+    @Test func fliesAndFlapsFasterWithTheVoice() {
+        func strokes(_ level: Double) -> Double {
+            var d = BirdFlight.Driver(), turns = 0.0, last = 0.0
+            for _ in 0..<Int(4 * BirdFlight.fps) {
+                d.step(1 / BirdFlight.fps, level: level, mode: .flying)
+                if d.phi < last { turns += 1 }
+                last = d.phi
+            }
+            #expect(d.shownAmp > 0.4, "a full flap, quiet or not")
+            return turns
+        }
+        let quiet = strokes(0), loud = strokes(0.8)
+        #expect(quiet >= 2, "it flaps while you say nothing")
+        #expect(loud > quiet, "and faster as you talk")
     }
 
     @Test func heartBeats() {
@@ -68,128 +86,78 @@ struct RecordingBirdTests {
         #expect(BirdMotion.heartGrow(0.5, level: 1) > BirdMotion.heartGrow(0.5, level: 0), "bigger when you talk")
     }
 
-    private let zone = CGRect(x: 400, y: 20, width: 352, height: 143)
-    private let room = CGRect(x: 0, y: 0, width: 1440, height: 900)
-    private let beak = CGVector(dx: 36, dy: 8)
+    private let home = CGPoint(x: 600, y: 80)
     private let box = CGSize(width: 79, height: 62)
-    private let footprint = CGSize(width: 79, height: 90)
 
-    /// Flies `seconds`, checking it stays in its zone every frame.
-    private func fly(_ h: inout BirdMotion.Hover, from: Double, seconds: Double, pointer: CGPoint?, onPill: Bool = false,
-                     zone: CGRect? = nil, frame: Double = 1 / 30) {
-        let z = zone ?? self.zone, inner = z.insetBy(dx: footprint.width / 2 - 0.5, dy: footprint.height / 2 - 0.5)
-        var t = from
-        while t < from + seconds {
-            h.step(frame, t: t, zone: z, room: room, pointer: pointer, onPill: onPill, beak: beak, box: box, footprint: footprint)
-            #expect(inner.contains(h.pos), "inside its zone at \(t)")
+    /// Steps `seconds`, returning the furthest it got from home.
+    @discardableResult
+    private func hover(_ h: inout BirdMotion.Hover, seconds: Double, pointer: CGPoint?, onPill: Bool = false, frame: Double = 1 / 30) -> CGFloat {
+        var far: CGFloat = 0, t = 0.0
+        while t < seconds {
+            h.step(frame, pointer: pointer, onPill: onPill, box: box)
+            far = max(far, hypot(h.pos.x - h.home.x, h.pos.y - h.home.y))
             t += frame
         }
+        return far
     }
 
-    /// With the pointer in its zone it swoops round to it, beak first, follows it a
-    /// couple of seconds, then leaves it be, and does not settle under it.
-    @Test func visitsThePointerThenLeavesItBe() {
-        var h = BirdMotion.Hover(pos: CGPoint(x: zone.minX + 60, y: zone.midY))
-        let pointer = CGPoint(x: zone.maxX - 40, y: zone.midY + 20)
-        // On a curve: it strays off the straight line to the pointer on the way.
-        let start = h.pos, line = CGVector(dx: pointer.x - start.x, dy: pointer.y - start.y), len = hypot(line.dx, line.dy)
-        var off: CGFloat = 0, t = 0.0
-        while t < 1.2 {
-            fly(&h, from: t, seconds: 1 / 30, pointer: pointer)
-            off = max(off, abs((h.pos.x - start.x) * line.dy - (h.pos.y - start.y) * line.dx) / len)
-            t += 1 / 30
-        }
-        #expect(off > 8, "swoops round (\(off) pt off the line)")
-        #expect(h.visiting)
-        #expect(h.face == 1, "facing the pointer")
-        let tip = CGPoint(x: h.pos.x + beak.dx * h.face, y: h.pos.y + beak.dy)
-        #expect(hypot(tip.x - pointer.x, tip.y - pointer.y) < 12, "its beak by the pointer")
-        // It follows a moving pointer.
-        let moved = CGPoint(x: pointer.x - 120, y: pointer.y)
-        fly(&h, from: 1.2, seconds: 0.8, pointer: moved)
-        #expect(h.face == -1 || hypot(h.pos.x + beak.dx * h.face - moved.x, h.pos.y + beak.dy - moved.y) < 20, "it went after it")
-        fly(&h, from: 2.0, seconds: 3.5, pointer: moved)
-        #expect(!h.visiting, "it has had its fill")
-        var held = 0.0
-        t = 5.5
-        while t < 7.5 {
-            fly(&h, from: t, seconds: 0.1, pointer: moved)
-            if h.holding { held += 0.1 }
-            t += 0.1
-        }
-        #expect(held < 0.5, "and does not settle under a pointer sitting still (held \(held) s)")
+    /// It stays in its spot: with the pointer away it does not move at all.
+    @Test func staysInItsSpot() {
+        var h = BirdMotion.Hover(home: home)
+        #expect(hover(&h, seconds: 5, pointer: CGPoint(x: 0, y: 900)) < 0.01)
+        #expect(hover(&h, seconds: 5, pointer: nil) < 0.01)
     }
 
-    /// Held under the pointer it keeps the way it was facing, even on the side with less room.
-    @Test func keepsItsFacingWhileHeld() {
-        let z = CGRect(x: 1000, y: 20, width: 352, height: 143)
-        var h = BirdMotion.Hover(pos: CGPoint(x: z.midX, y: z.midY))
-        h.face = 1
-        fly(&h, from: 0, seconds: 1 / 30, pointer: CGPoint(x: h.pos.x + 1, y: h.pos.y), zone: z)
-        fly(&h, from: 0.03, seconds: 2, pointer: CGPoint(x: h.pos.x + 1, y: h.pos.y), zone: z)
-        #expect(h.holding)
-        #expect(h.face == 1)
-    }
-
-    /// It leans into its flight.
-    @Test func tiltsWithItsFlight() {
-        var h = BirdMotion.Hover(pos: .zero)
-        h.face = 1
-        h.vel = CGVector(dx: 150, dy: 0)
-        #expect(h.tilt > 5)
-        h.vel = .zero
-        #expect(h.tilt == 0)
+    /// Near the pointer it leans toward it a little, like aim assist, and back when it goes:
+    /// never away from it, never further than a few points, no jumps.
+    @Test func leansALittleTowardThePointer() {
+        var h = BirdMotion.Hover(home: home)
+        let pointer = CGPoint(x: home.x + 90, y: home.y + 20)
+        let far = hover(&h, seconds: 2, pointer: pointer)
+        #expect(far <= BirdMotion.Hover.most + 0.5, "a few points at most (\(far))")
+        #expect(h.pos.x > home.x + 5, "toward the pointer")
+        #expect(abs(h.vel.dx) < 200, "no jump")
+        hover(&h, seconds: 2, pointer: CGPoint(x: 0, y: 900))
+        #expect(hypot(h.pos.x - home.x, h.pos.y - home.y) < 0.5, "and back when it goes")
     }
 
     /// The pointer moved onto it: it holds still, so it can be tapped or scrolled.
     @Test func holdsStillUnderThePointer() {
-        var h = BirdMotion.Hover(pos: CGPoint(x: zone.midX, y: zone.midY))
-        fly(&h, from: 0, seconds: 0.5, pointer: CGPoint(x: 0, y: 900))
-        fly(&h, from: 0.5, seconds: 1 / 30, pointer: CGPoint(x: h.pos.x + 1, y: h.pos.y))
+        var h = BirdMotion.Hover(home: home)
+        hover(&h, seconds: 1 / 30, pointer: CGPoint(x: home.x + 1, y: home.y))
+        hover(&h, seconds: 0.5, pointer: CGPoint(x: home.x + 2, y: home.y))
         let at = h.pos
-        fly(&h, from: 0.53, seconds: 2, pointer: CGPoint(x: at.x, y: at.y))
+        hover(&h, seconds: 2, pointer: CGPoint(x: home.x + 2, y: home.y))
         #expect(h.holding)
-        #expect(hypot(h.pos.x - at.x, h.pos.y - at.y) < 3)
+        #expect(hypot(h.pos.x - at.x, h.pos.y - at.y) < 0.5)
         // On the pill above it counts too.
-        fly(&h, from: 2.6, seconds: 1, pointer: CGPoint(x: at.x, y: at.y + 200), onPill: true)
+        hover(&h, seconds: 1, pointer: CGPoint(x: home.x, y: home.y + 200), onPill: true)
         #expect(h.holding)
     }
 
     /// Popping up under a pointer that sits still does not hold it there.
     @Test func appearingUnderAStillPointerDoesNotHold() {
-        let at = CGPoint(x: zone.midX, y: zone.midY)
-        var h = BirdMotion.Hover(pos: at, pointer: at)
-        fly(&h, from: 0, seconds: 0.5, pointer: at)
+        var h = BirdMotion.Hover(home: home, pointer: home)
+        hover(&h, seconds: 0.5, pointer: home)
         #expect(!h.holding)
     }
 
-    /// Tapping the bird while still holding a lone push-to-talk modifier: that key is the
-    /// hotkey's own, so it does not pick a send.
-    @Test(arguments: [("right_control", CGEventFlags.maskControl), ("right_option", .maskAlternate), ("right_command", .maskCommand)])
-    func tapStopKeepsTheHoldKeyOwn(_ spec: String, _ flag: CGEventFlags) throws {
-        let key = try #require(Hotkey.parse(spec))
-        #expect(key.ownFlags(tapped: true).contains(flag))
-        #expect(!key.ownFlags(tapped: false).contains(flag), "a key stop is as before")
-        let combo = try #require(Hotkey.parse("control+space"))
-        #expect(combo.ownFlags(tapped: true) == .maskControl)
+    /// It keeps the way it faces for the take, and tilts only a little.
+    @Test func keepsItsFacingAndTiltsALittle() {
+        var h = BirdMotion.Hover(home: home)
+        h.face = -1
+        hover(&h, seconds: 2, pointer: CGPoint(x: home.x + 60, y: home.y))
+        #expect(h.face == -1)
+        for t in stride(from: 0.0, to: 3, by: 0.1) { #expect(abs(h.tilt(t)) <= 6) }
     }
 
-    @Test func staysInItsZone() {
-        var h = BirdMotion.Hover(pos: CGPoint(x: zone.midX, y: zone.midY))
-        for (i, p) in [CGPoint(x: 0, y: 900), CGPoint(x: zone.maxX + 50, y: zone.midY), CGPoint(x: zone.minX + 5, y: zone.minY + 5), nil].enumerated() {
-            fly(&h, from: Double(i) * 20, seconds: 20, pointer: p)
-        }
-        // A long frame (the Mac waking, a busy main thread) does not throw it out either.
-        fly(&h, from: 100, seconds: 2, pointer: nil, frame: 0.5)
-    }
-
-    /// It faces the side of the screen with more room.
-    @Test(arguments: [(200.0, 1.0), (1240.0, -1.0)])
-    func facesTheOpenSide(_ x: Double, _ face: Double) {
-        let z = CGRect(x: x - 176, y: 20, width: 352, height: 143)
-        var h = BirdMotion.Hover(pos: CGPoint(x: z.midX, y: z.midY))
-        fly(&h, from: 0, seconds: 1, pointer: nil, zone: z)
-        #expect(h.face == CGFloat(face))
+    /// Black or white from what it appears over.
+    @Test(arguments: [
+        (true, true, nil, true), (true, false, 0.9, false),
+        (false, false, 0.2, true), (false, true, 0.8, false), (false, true, nil, true),
+    ] as [(Bool, Bool, Double?, Bool)])
+    func picksBlackOrWhite(_ window: Bool, _ dark: Bool, _ wallpaper: Double?, _ white: Bool) {
+        #expect(BirdBackdrop.white(windowUnder: window, systemDark: dark, wallpaper: wallpaper) == white)
     }
 
     @Test(arguments: [
@@ -233,8 +201,10 @@ struct RecordingBirdTests {
             for k in 0..<cols {
                 let v = BirdView(frame: NSRect(origin: .zero, size: cell))
                 v.appearance = NSAppearance(named: .aqua)
+                v.white = k >= cols / 2
+                v.showClock = true
                 v.show(phi: BirdFlight.phases[k], amp: 0.7, face: k % 2 == 0 ? 1 : -1, tilt: CGFloat(k - 2) * 4, heart: row == 0 ? 1.1 : nil,
-                       waves: row == 0 ? [] : [.init(age: Double(k) * 0.06)], clock: "0:1\(k)")
+                       heartReveal: row == 0 ? Double(k + 1) / 6 : 1, waves: row == 0 ? [] : [.init(age: Double(k) * 0.06)], clock: "0:1\(k)")
                 let img = NSImage(size: cell, flipped: true) { r in v.draw(r); return true }
                 img.draw(in: NSRect(x: CGFloat(k) * cell.width * scale, y: CGFloat(1 - row) * cell.height * scale, width: cell.width * scale, height: cell.height * scale))
             }

@@ -140,6 +140,9 @@ final class Indicator {
     private var revealed = false
     /// Counts shows, so a fade begun for one take does not hide the next one's pill.
     private var showCount = 0
+    /// Over the bird, pointed at while recording: just a short waveform, no glass, light or label.
+    private var bare = false
+    static let bareWidth: CGFloat = 96
     /// The pill is hidden under the bird: its own clock stops and the bird's moves its waveform.
     private var underBird: Bool { birdOn && !revealed }
     var margin: CGFloat = 14
@@ -237,7 +240,10 @@ final class Indicator {
             let b = bird ?? makeBird()
             bird = b
             b.takeStart = takeStart
-            b.show(anchor: panel.frame)
+            // On the screen with the pointer, where the pill would rest there.
+            let mouse = NSEvent.mouseLocation
+            let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+            b.show(anchor: screen.map { restingFrame(on: $0) } ?? panel.frame, on: screen)
             publishBirdFrame()
             birdFollowsMode()
             reschedule()
@@ -341,7 +347,7 @@ final class Indicator {
     private func fit() {
         // Not under a rewind or mid-resize: those own the frame. Nor hidden under the bird.
         guard shown, !rewinding, !placing, !underBird else { return }
-        let width = PillStyle.width(label: wave.labelWidth(at: Date()), resting: restingWidth)
+        let width = bare ? Indicator.bareWidth : PillStyle.width(label: wave.labelWidth(at: Date()), resting: restingWidth)
         let old = panel.frame
         guard abs(width - old.width) > 0.5 else { return }
         placing = true
@@ -522,7 +528,7 @@ final class Indicator {
     /// or over it when the pill sits too low for them.
     private func updateHints() {
         let wanted = shown && !rewinding && collapsedFrame == nil && !keyHints.isEmpty && [.recording, .armed, .ending, .micIssue].contains(mode)
-            && (!birdOn || revealed)
+            && (!birdOn || revealed) && !bare
         if wanted {
             let pill = panel.frame
             let size = hints.size
@@ -593,7 +599,7 @@ final class Indicator {
     private func updateReveal() {
         guard birdOn, let bird else { return }
         let want = shown && Indicator.birdShowsPill(mode, hovered: bird.hovered, rewinding: rewinding)
-        guard want != revealed else { return }
+        guard want != revealed else { return updateBare() }
         revealed = want
         defer { publishBirdFrame() }
         if want {
@@ -616,6 +622,21 @@ final class Indicator {
             })
         }
         reschedule(realign: true)
+        updateBare()
+        updateHints()
+    }
+
+    /// Bare while it is only pointed at; the full pill for a rewind or a message.
+    private func updateBare() {
+        let want = birdOn && revealed && !rewinding && mode == .recording
+        guard want != bare else { return }
+        bare = want
+        surface.bare = want
+        wave.bare = want
+        if let bird { wave.bareInk = bird.ink }
+        wave.needsDisplay = true
+        fit()
+        if let bird { follow(bird.panel.frame) }
         updateHints()
     }
 
@@ -631,7 +652,8 @@ final class Indicator {
         guard birdOn, revealed, !placing else { return }
         let f = panel.frame
         let visible = (bird?.panel.screen ?? NSScreen.main)?.visibleFrame ?? birdFrame
-        var y = birdFrame.maxY - BirdView.margin + 2
+        // Right above the bird: bare, the waveform's own height in the pill's sits on its head.
+        var y = birdFrame.maxY - BirdView.margin + (bare ? -6 : 2)
         if y + f.height > visible.maxY { y = birdFrame.minY - f.height }
         let x = min(max(birdFrame.midX - f.width / 2, visible.minX), visible.maxX - f.width)
         let origin = NSPoint(x: x.rounded(), y: y.rounded())
@@ -656,6 +678,12 @@ final class Indicator {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let screen else { return }
+        let r = restingFrame(on: screen)
+        panel.setFrameOrigin(NSPoint(x: r.minX - extra, y: r.minY))
+    }
+
+    /// Where a resting pill sits on `screen` by `position` and `margin`.
+    private func restingFrame(on screen: NSScreen) -> NSRect {
         let f = screen.visibleFrame
         let w = restingWidth, h = Indicator.size.height, m = margin
         let x: CGFloat, y: CGFloat
@@ -667,7 +695,7 @@ final class Indicator {
         case .bottomLeft:  x = f.minX + m;      y = f.minY + m
         case .bottomRight: x = f.maxX - w - m;  y = f.minY + m
         }
-        panel.setFrameOrigin(NSPoint(x: x - extra, y: y))
+        return NSRect(x: x, y: y, width: w, height: h)
     }
 }
 
@@ -1053,14 +1081,22 @@ final class WaveView: NSView {
         return min(1, max(0, (db + 50) / 40))
     }
 
+    /// Just the waveform, in `bareInk`: no light, no label, over the recording bird.
+    var bare = false
+    var bareInk = NSColor.white
+
     override func draw(_ dirtyRect: NSRect) {
         if let edit { return draw(edit) }
         let now = frozenNow ?? Date()
         let elapsed = now.timeIntervalSince(since)
         let tone = PillStyle.tone(mode, look)
+        let mid = bounds.midY
+        if bare {
+            if look.wave == .bars { drawBars(from: 2, mid: mid, color: bareInk, elapsed: elapsed) } else { drawStrip(from: 2, mid: mid, color: bareInk, elapsed: elapsed) }
+            return
+        }
         // A paste fills green into the decode's grey (`landed`).
         let barColor = mode == .pasted || mode == .sent ? PillStyle.tone(.transcribing, look).bars : tone.bars
-        let mid = bounds.midY
         drawLight(tone.light, at: NSPoint(x: PillStyle.lightX, y: mid))
 
         // A label sits right of the light; the bars give way to it from the left.

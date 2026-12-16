@@ -1,9 +1,11 @@
 import AppKit
 
 /// The hummingbird that stands in for the pill while you record (`pillBird`): it
-/// pops up in its zone where the pill would sit, its heart beating coral with the
-/// time under it, and hovers about. Tap it to stop; scroll on it to rewind (the
-/// pill shows above it for that, `Indicator`); drag it to move its zone. At the
+/// pops up where the pill would sit on the screen with the pointer, its heart
+/// beating coral with the time under it, and hovers there, bobbing a little and
+/// leaning toward the pointer when it comes near. Black or white, from what it
+/// appears over (`BirdBackdrop`). Tap it to stop; scroll on it to rewind (the pill
+/// shows above it for that, `Indicator`); drag it to move it. At the
 /// start and at the stop the coral flushes out once through the body; when the
 /// text lands it fades out.
 final class RecordingBird {
@@ -14,9 +16,9 @@ final class RecordingBird {
     static var box: CGSize { CGSize(width: 36 * unit, height: 28 * unit) }
     /// All it shows, the clock under it included.
     static var footprint: CGSize { CGSize(width: box.width, height: box.height + 2 * BirdView.clockHeight) }
-    /// Its zone, in birds: about five across and two and a third high.
-    static var zoneSize: CGSize { CGSize(width: 160 * unit, height: 65 * unit) }
-    private static let homeKey = "recordingBirdHome"
+    /// Where it was dragged to, as a share of its screen's width and height, so it
+    /// keeps that spot on whichever screen it opens on.
+    private static let spotKey = "recordingBirdSpot"
 
     let panel: NSPanel
     private let view: BirdView
@@ -25,8 +27,8 @@ final class RecordingBird {
     private var t = 0.0
     private var driver = BirdFlight.Driver()
     private var hover: BirdMotion.Hover?
-    private var zone = CGRect.zero
     private var room = CGRect.zero
+    private var screen: NSScreen?
     private var shown = false
     private var hoverOffAt: Date?
     private var stoppedAt: Date?
@@ -59,6 +61,8 @@ final class RecordingBird {
     var alsoHovered: (() -> NSRect?)?
     private(set) var hovered = false
     var isShown: Bool { shown }
+    /// Its colour now: the waveform shown with it is drawn the same.
+    var ink: NSColor { view.ink }
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -91,20 +95,23 @@ final class RecordingBird {
         if let screens { NotificationCenter.default.removeObserver(screens) }
     }
 
-    /// Pops up in its zone: the one it was dragged to if that is still on a screen,
-    /// else about `anchor`, where the pill would sit.
-    func show(anchor: NSRect) {
-        let centre: CGPoint
-        if let saved = RecordingBird.savedHome, NSScreen.screens.contains(where: { $0.visibleFrame.contains(saved) }) {
-            centre = saved
+    /// Pops up on `screen` (the one with the pointer): where it was dragged to, as a
+    /// share of the screen, else about `anchor`, where the pill would sit there.
+    func show(anchor: NSRect, on screen: NSScreen?) {
+        self.screen = screen
+        room = screen?.visibleFrame ?? CGRect(origin: .zero, size: CGSize(width: 1440, height: 900))
+        let home: CGPoint
+        if let f = RecordingBird.savedSpot {
+            home = CGPoint(x: room.minX + f.x * room.width, y: room.minY + f.y * room.height)
         } else {
-            centre = CGPoint(x: anchor.midX, y: anchor.minY + RecordingBird.zoneSize.height / 2)
+            home = CGPoint(x: anchor.midX, y: anchor.minY + RecordingBird.footprint.height / 2)
         }
-        settle(around: centre, screenAt: anchor.width > 0 && RecordingBird.savedHome == nil ? CGPoint(x: anchor.midX, y: anchor.midY) : centre)
+        var h = BirdMotion.Hover(home: keptOnScreen(home), pointer: NSEvent.mouseLocation)
+        h.face = h.home.x > room.midX ? -1 : 1
         // From a little below, so it rises as it pops in.
-        var h = BirdMotion.Hover(pos: CGPoint(x: zone.midX, y: zone.midY - 14), pointer: NSEvent.mouseLocation)
-        h.face = zone.midX > room.midX ? -1 : 1
+        h.pos.y -= 14
         hover = h
+        pickColour()
         driver = BirdFlight.Driver()
         state = .recording
         stoppedAt = nil
@@ -123,23 +130,30 @@ final class RecordingBird {
         }
         if screens == nil {
             screens = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-                guard let self, self.shown else { return }
-                self.settle(around: CGPoint(x: self.zone.midX, y: self.zone.midY), screenAt: CGPoint(x: self.zone.midX, y: self.zone.midY))
+                guard let self, self.shown, var h = self.hover else { return }
+                self.room = self.screen?.visibleFrame ?? self.room
+                h.home = self.keptOnScreen(h.home)
+                self.hover = h
             }
         }
         startTimer()
     }
 
-    /// Puts the zone about `centre` on the screen under `screenAt` (or the nearest), kept on it.
-    private func settle(around centre: CGPoint, screenAt: CGPoint) {
-        let screen = NSScreen.screens.first { $0.frame.contains(screenAt) }
-            ?? NSScreen.screens.min { distance($0.frame, screenAt) < distance($1.frame, screenAt) } ?? NSScreen.main
-        room = screen?.visibleFrame ?? CGRect(origin: .zero, size: CGSize(width: 1440, height: 900))
-        zone = BirdMotion.zone(centre: centre, size: RecordingBird.zoneSize, screen: room)
+    /// `p` moved so all the bird shows stays on its screen.
+    private func keptOnScreen(_ p: CGPoint) -> CGPoint {
+        let f = RecordingBird.footprint, inner = room.insetBy(dx: min(room.width / 2, f.width / 2), dy: min(room.height / 2, f.height / 2))
+        return CGPoint(x: min(inner.maxX, max(inner.minX, p.x)), y: min(inner.maxY, max(inner.minY, p.y)))
     }
 
-    private func distance(_ r: CGRect, _ p: CGPoint) -> CGFloat {
-        hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY))
+    /// White over something dark, black over something light, from what is under its spot.
+    private func pickColour() {
+        guard let home = hover?.home else { return }
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let window = BirdBackdrop.windowUnder(home)
+        let wallpaper = window ? nil : screen.flatMap { s in
+            BirdBackdrop.wallpaper(at: home, on: s) { [weak self] in self?.pickColour() }
+        }
+        view.white = BirdBackdrop.white(windowUnder: window, systemDark: dark, wallpaper: wallpaper)
     }
 
     /// 30 frames a second while it flies; with Reduce Motion it stays put and only its clock moves.
@@ -180,21 +194,22 @@ final class RecordingBird {
         let mouse = NSEvent.mouseLocation
         let onPill = alsoHovered?().map { $0.contains(mouse) } ?? false
         let voice = Double(min(1, max(0, level)))
-        let u = RecordingBird.unit
-        h.step(dt, t: t, zone: zone, room: room, pointer: mouse, onPill: onPill,
-               beak: CGVector(dx: (34.3 - 18) * u, dy: (14 - 10.2) * u), box: RecordingBird.box, footprint: RecordingBird.footprint)
-        if still { h.pos = CGPoint(x: zone.midX, y: zone.midY); h.vel = .zero }
+        h.step(dt, pointer: mouse, onPill: onPill, box: RecordingBird.box)
+        if still { h.pos = h.home; h.vel = .zero }
         hover = h
         updateHover(h.holding, now: now)
 
-        let mode: BirdFlight.Driver.Mode = still ? .idle : state == .recording ? .listening : state == .transcribing ? .transcribing : .idle
-        driver.step(dt, level: voice, mode: mode)
-        view.show(phi: driver.phi, amp: driver.shownAmp, face: h.face, tilt: still ? 0 : h.tilt,
+        // Always flying: a slow, steady flap, faster as you talk.
+        driver.step(dt, level: state == .recording ? voice : 0, mode: still ? .idle : .flying)
+        // The time shows only while you point at it.
+        view.showClock = hovered
+        view.show(phi: driver.phi, amp: driver.shownAmp, face: h.face, tilt: still ? 0 : h.tilt(t),
                   heart: state == .recording ? (still ? 1 : BirdMotion.heartGrow(t, level: voice)) : nil,
-                  waves: still ? [] : BirdMotion.waves(sinceStart: t, sinceStop: stoppedAt.map { now.timeIntervalSince($0) }),
+                  heartReveal: still ? 1 : BirdMotion.heartReveal(t),
+                  waves: still ? [] : BirdMotion.waves(sinceStop: stoppedAt.map { now.timeIntervalSince($0) }),
                   clock: view.frozenClock ?? BirdMotion.clock(now.timeIntervalSince(takeStart)))
-        // It bobs: a slow rise and fall as it hovers, and a lift on each downstroke.
-        let bob = still ? 0 : 3.5 * sin(t * 2 * .pi / 1.7) + 2.5 * driver.shownAmp * sin(driver.phi)
+        // It bobs a little: a slow rise and fall as it hovers, and a lift on each downstroke.
+        let bob = still ? 0 : 2.5 * sin(t * 2 * .pi / 1.7) + 1.5 * driver.shownAmp * sin(driver.phi)
         place(CGPoint(x: h.pos.x, y: h.pos.y + CGFloat(bob)))
         onFrame?()
     }
@@ -219,41 +234,47 @@ final class RecordingBird {
         }
     }
 
-    /// Dragged: the bird and its zone move with the pointer, straight away.
+    /// Dragged: the bird moves with the pointer, straight away.
     private func dragged(_ d: CGVector) {
         guard var h = hover else { return }
-        zone = zone.offsetBy(dx: d.dx, dy: d.dy)
+        h.home.x += d.dx; h.home.y += d.dy
         h.pos.x += d.dx; h.pos.y += d.dy
         h.vel = .zero
         hover = h
         place(h.pos)
     }
 
-    /// Let go: the zone lands on the screen it was dropped on, kept on it, and is remembered.
+    /// Let go: it stays where it was dropped, on that screen, and opens at the same
+    /// spot on whichever screen it opens on next.
     private func dragEnded() {
         guard var h = hover else { return }
-        let centre = CGPoint(x: zone.midX, y: zone.midY)
-        settle(around: centre, screenAt: h.pos)
-        let inner = zone.insetBy(dx: RecordingBird.footprint.width / 2, dy: RecordingBird.footprint.height / 2)
-        h.pos = CGPoint(x: min(inner.maxX, max(inner.minX, h.pos.x)), y: min(inner.maxY, max(inner.minY, h.pos.y)))
+        screen = NSScreen.screens.first { $0.frame.contains(h.home) } ?? screen
+        room = screen?.visibleFrame ?? room
+        h.home = keptOnScreen(h.home)
+        h.pos = h.home
         hover = h
         place(h.pos)
-        RecordingBird.savedHome = CGPoint(x: zone.midX, y: zone.midY)
+        RecordingBird.savedSpot = CGPoint(x: (h.home.x - room.minX) / room.width, y: (h.home.y - room.minY) / room.height)
+        pickColour()
     }
 
-    private static var savedHome: CGPoint? {
+    private static var savedSpot: CGPoint? {
         get {
-            guard let a = UserDefaults.standard.array(forKey: homeKey) as? [Double], a.count == 2 else { return nil }
+            guard let a = UserDefaults.standard.array(forKey: spotKey) as? [Double], a.count == 2,
+                  (0...1).contains(a[0]), (0...1).contains(a[1]) else { return nil }
             return CGPoint(x: a[0], y: a[1])
         }
         set {
-            if let p = newValue { UserDefaults.standard.set([p.x, p.y], forKey: homeKey) }
-            else { UserDefaults.standard.removeObject(forKey: homeKey) }
+            if let p = newValue { UserDefaults.standard.set([Double(p.x), Double(p.y)], forKey: spotKey) }
+            else { UserDefaults.standard.removeObject(forKey: spotKey) }
         }
     }
 
-    /// Forgets a dragged zone, as a new `indicatorPosition` does for the pill.
-    static func forgetHome() { savedHome = nil }
+    /// Forgets a dragged spot, as a new `indicatorPosition` does for the pill.
+    static func forgetHome() {
+        savedSpot = nil
+        UserDefaults.standard.removeObject(forKey: "recordingBirdHome")
+    }
 }
 
 /// Draws the bird on the fine screen, its heart and waves over it, and the clock
@@ -273,9 +294,11 @@ final class BirdView: NSView {
     private var face: CGFloat = 1
     private var tilt: CGFloat = 0
     private var heart: Double?
+    private var heartReveal = 1.0
     private var waves: [BirdMotion.Wave] = []
     private var clock = "0:00"
     var frozenClock: String?
+    var showClock = false
     var state: RecordingBird.State = .recording
 
     /// Returns whether the tap did anything (it stops a recording only).
@@ -307,12 +330,15 @@ final class BirdView: NSView {
     private var shownKey: [Int] = []
 
     /// What to show; it redraws only if that changed (or waves are running).
-    func show(phi: Double, amp: Double, face: CGFloat, tilt: CGFloat = 0, heart: Double?, waves: [BirdMotion.Wave], clock: String) {
+    func show(phi: Double, amp: Double, face: CGFloat, tilt: CGFloat = 0, heart: Double?, heartReveal: Double = 1,
+              waves: [BirdMotion.Wave], clock: String) {
         self.phi = phi; self.amp = amp; self.face = face; self.heart = heart; self.waves = waves; self.clock = clock
+        // Grown in by tenths: finer than that does not show.
+        self.heartReveal = (heartReveal * 10).rounded() / 10
         // The tilt is drawn in half degrees: finer than that does not show.
         self.tilt = (tilt * 2).rounded() / 2
         let heartStep = heart.map { Int((($0 - 1) / 0.3 * Double(BirdView.heartSteps)).rounded()) } ?? -1
-        let key = [poseID, Int(face), Int(self.tilt * 2), heartStep, clock.hashValue]
+        let key = [poseID, Int(face), Int(self.tilt * 2), heartStep, Int(self.heartReveal * 10), showClock ? clock.hashValue : 0]
         guard key != shownKey || !waves.isEmpty else { return }
         shownKey = key
         needsDisplay = true
@@ -324,9 +350,11 @@ final class BirdView: NSView {
         return key * 16 + step
     }
 
-    /// White dots, with a soft shadow under them.
-    private let ink = NSColor(white: 0.97, alpha: 1)
-    private let shade = NSColor.black.withAlphaComponent(0.45)
+    /// White dots over something dark, black over something light (`BirdBackdrop`),
+    /// with a soft shadow under them.
+    var white = true { didSet { if white != oldValue { forget() } } }
+    var ink: NSColor { white ? NSColor(white: 0.97, alpha: 1) : NSColor(calibratedRed: 0.114, green: 0.114, blue: 0.122, alpha: 1) }
+    private var shade: NSColor { NSColor.black.withAlphaComponent(white ? 0.45 : 0.2) }
 
     override func viewDidChangeEffectiveAppearance() { forget() }
     override func viewDidChangeBackingProperties() { forget() }
@@ -349,7 +377,9 @@ final class BirdView: NSView {
         let behind = NSBezierPath(), near = NSBezierPath()
         for d in dots { (d.part == .near ? near : behind).appendOval(in: NSRect(x: d.x - d.r, y: d.y - d.r, width: d.r * 2, height: d.r * 2)) }
         let hx = BirdDots.heart.x, hy = BirdDots.heart.y + bob
+        // Nearest the heart's centre first, so it can grow in from there.
         let heartDots = dots.indices.filter { dots[$0].part == .body && hypot(dots[$0].x - hx, dots[$0].y - hy) < BirdDots.heartRadius * 1.2 }
+            .sorted { hypot(dots[$0].x - hx, dots[$0].y - hy) < hypot(dots[$1].x - hx, dots[$1].y - hy) }
         let p = Pose(dots: dots, behind: render(behind), near: render(near),
                      arrivals: dots.map { BirdMotion.arrival($0, bob: Double(bob)) }, heartDots: heartDots, bob: bob)
         poses[id] = p
@@ -398,17 +428,22 @@ final class BirdView: NSView {
             ctx.translateBy(x: -pivot.x, y: -pivot.y)
         }
         p.behind.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        if let grow = heart {
+        if let grow = heart, heartReveal > 0 {
             // The heart lights the body's dots round it, growing in place; the near
             // wing is drawn after, so it covers the heart when it is in front.
-            let step = min(BirdView.heartSteps, max(0, Int(((grow - 1) / 0.3 * Double(BirdView.heartSteps)).rounded())))
+            let beat = min(BirdView.heartSteps, max(0, Int(((grow - 1) / 0.3 * Double(BirdView.heartSteps)).rounded())))
+            let grown = Int(heartReveal * 10), step = beat + grown * 16
             let path = p.hearts[step] ?? {
-                let g = 1 + 0.3 * CGFloat(step) / CGFloat(BirdView.heartSteps), s = CGFloat(BirdArt.scale)
-                let hx = BirdDots.heart.x, hy = BirdDots.heart.y + p.bob, reach = BirdDots.heartRadius * (1 + 0.5 * (g - 1))
+                let g = 1 + 0.3 * CGFloat(beat) / CGFloat(BirdView.heartSteps), s = CGFloat(BirdArt.scale)
+                let hx = BirdDots.heart.x, hy = BirdDots.heart.y + p.bob
+                // Growing in: the dot at the centre first, then out to the full heart.
+                let nearest = p.heartDots.first.map { hypot(p.dots[$0].x - hx, p.dots[$0].y - hy) } ?? 0
+                let full = BirdDots.heartRadius * (1 + 0.5 * (g - 1))
+                let reach = max(nearest + 0.01, full * CGFloat(grown) / 10)
                 let path = NSBezierPath()
                 for i in p.heartDots {
                     let d = p.dots[i]
-                    guard hypot(d.x - hx, d.y - hy) < reach else { continue }
+                    guard hypot(d.x - hx, d.y - hy) < reach else { break }
                     let r = min(0.62 / s, max(d.r, 0.42 / s) * g)
                     path.appendOval(in: NSRect(x: d.x - r, y: d.y - r, width: r * 2, height: r * 2))
                 }
@@ -441,6 +476,7 @@ final class BirdView: NSView {
         }
         ctx.restoreGState()
 
+        guard showClock else { return }
         if clockText?.0 != clock {
             let shadow = NSShadow()
             shadow.shadowColor = shade

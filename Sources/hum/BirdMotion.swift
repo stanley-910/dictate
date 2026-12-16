@@ -49,10 +49,17 @@ enum BirdMotion {
     /// How long a flush shows at all.
     static let flushSeconds = 0.6
 
-    /// The flushes showing `sinceStart` seconds into the take and `sinceStop` after its
-    /// stop (nil: not stopped).
-    static func waves(sinceStart: Double, sinceStop: Double?) -> [Wave] {
-        [sinceStart, sinceStop].compactMap { $0 }.filter { $0 >= 0 && $0 < flushSeconds }.map { Wave(age: $0) }
+    /// The flush showing `sinceStop` seconds after the stop (nil: not stopped).
+    static func waves(sinceStop: Double?) -> [Wave] {
+        sinceStop.flatMap { $0 >= 0 && $0 < flushSeconds ? [Wave(age: $0)] : nil } ?? []
+    }
+
+    /// How far the heart has grown in, `t` seconds after the bird appears: none at
+    /// first, then one dot at its centre, growing out to the full heart.
+    static func heartReveal(_ t: Double) -> Double {
+        guard t > 0.08 else { return 0 }
+        let a = min(1, (t - 0.08) / 0.4)
+        return 1 - pow(1 - a, 2)
     }
 
     /// How brightly a dot reached at `arrival` shows in `wave`: 0 (not lit), or
@@ -79,120 +86,64 @@ enum BirdMotion {
 
     // MARK: flight
 
-    /// Where the bird flies, in screen points (y up), its centre `pos`. It wanders
-    /// its zone; when the pointer comes into or near the zone it swoops round to it and
-    /// holds its beak by it for a couple of seconds, following as it moves, then goes
-    /// back to wandering and keeps clear of the pointer for a few seconds. When the pointer comes onto it (not when it drifts under a pointer that
-    /// is sitting still) it holds still, so it can be tapped or scrolled.
+    /// Where the bird is, in screen points (y up), its centre `pos`. It stays in one
+    /// spot, `home`. When the pointer comes near it leans toward it a few points, as
+    /// aim assist does, and settles back when it goes: no flights, no jumps. When the
+    /// pointer comes onto it (not when it sits still where the bird appeared) it
+    /// holds still, so it can be tapped or scrolled.
     struct Hover {
+        var home: CGPoint
         var pos: CGPoint
         var vel = CGVector.zero
-        /// 1 facing right (as drawn), -1 facing left.
+        /// 1 facing right (as drawn), -1 facing left: set when it appears, kept for the take.
         var face: CGFloat = 1
-        /// When the current visit to the pointer began, and when the beak got there.
-        private(set) var visitStart: Double?
-        private(set) var arrivedAt: Double?
-        /// No visits before this, and it keeps clear of the pointer till then.
-        private(set) var calmUntil: Double = 0
         /// Holding still because the pointer is on it.
         private(set) var holding = false
         private var lastPointer: CGPoint?
 
-        /// The pointer counts as near anywhere in the zone, or this far out from it.
-        static let notice: CGFloat = 90
-        /// A visit lasts this long once the beak is there, and no longer than `visitMost` all told.
-        static let fill = 2.5, visitMost = 5.0
-        /// After a visit the pointer is left alone this long.
-        static let calm = 3.0
-        /// Which way it swoops in to the pointer: it comes round on a curve, not straight.
-        private var swoop: CGFloat = 1
-
-        /// Its tilt in degrees, nose down positive: it leans into its flight and lifts
-        /// its nose to climb.
-        var tilt: CGFloat { min(14, max(-14, vel.dx * face * 0.06 - vel.dy * 0.03)) }
+        /// The pointer draws it within this of its body's edge.
+        static let reach: CGFloat = 70
+        /// It leans this share of the way toward the pointer, and never more than `most` points.
+        static let pullShare: CGFloat = 0.15, most: CGFloat = 12
 
         /// `pointer`: where it is as the bird appears; a pointer that is already there
         /// and stays still does not hold it.
-        init(pos: CGPoint, pointer: CGPoint? = nil) { self.pos = pos; lastPointer = pointer }
-
-        var visiting: Bool { visitStart != nil }
+        init(home: CGPoint, pointer: CGPoint? = nil) { self.home = home; pos = home; lastPointer = pointer }
 
         /// The bird's body, without the beak's or the wings' reach: the part that holds it still.
         static func body(_ pos: CGPoint, box: CGSize) -> CGRect {
             CGRect(x: pos.x - box.width * 0.28, y: pos.y - box.height / 2, width: box.width * 0.56, height: box.height)
         }
 
-        /// `pointer`: where it is, nil off screen. `onPill`: it is on the pill shown above
-        /// the bird, which counts as on the bird. `beak`: the beak tip from the centre,
-        /// facing right. `box`: the bird's box; `footprint`: all it shows, clock
-        /// included, kept in the zone. `room`: the screen's visible frame, to face the
-        /// side with more of it.
-        mutating func step(_ dt: Double, t: Double, zone: CGRect, room: CGRect, pointer: CGPoint?, onPill: Bool = false,
-                           beak: CGVector, box: CGSize, footprint: CGSize) {
-            let inner = zone.insetBy(dx: min(zone.width / 2, footprint.width / 2), dy: min(zone.height / 2, footprint.height / 2))
-            func clamp(_ p: CGPoint) -> CGPoint {
-                CGPoint(x: min(inner.maxX, max(inner.minX, p.x)), y: min(inner.maxY, max(inner.minY, p.y)))
-            }
+        /// Where it leans to with the pointer at `p`: toward it, a little, if it is near.
+        static func lean(home: CGPoint, pointer p: CGPoint?, box: CGSize) -> CGPoint {
+            guard let p else { return home }
+            let area = body(home, box: box).insetBy(dx: -reach, dy: -reach)
+            guard area.contains(p) else { return home }
+            let dx = (p.x - home.x) * pullShare, dy = (p.y - home.y) * pullShare, d = hypot(dx, dy)
+            let k = d > most ? most / d : 1
+            return CGPoint(x: home.x + dx * k, y: home.y + dy * k)
+        }
+
+        /// Its tilt in degrees, nose down positive: a slow sway, and a lean into any drift.
+        func tilt(_ t: Double) -> CGFloat {
+            min(6, max(-6, 2.5 * CGFloat(sin(t * 2 * .pi / 2.3)) + vel.dx * face * 0.08 - vel.dy * 0.04))
+        }
+
+        /// `onPill`: the pointer is on the pill shown above the bird, which counts as on it.
+        mutating func step(_ dt: Double, pointer: CGPoint?, onPill: Bool = false, box: CGSize) {
             let moved: Bool
             if let p = pointer { moved = lastPointer.map { hypot(p.x - $0.x, p.y - $0.y) > 0.5 } ?? true } else { moved = false }
             lastPointer = pointer
             let onBody = pointer.map { Hover.body(pos, box: box).contains($0) } ?? false
             if onPill || (onBody && (holding || moved)) { holding = true } else if !onBody { holding = false }
-
-            var target = CGPoint(x: zone.midX + 0.3 * inner.width * CGFloat(sin(t * 2 * .pi / 9.5)),
-                                 y: zone.midY + 0.35 * inner.height * CGFloat(sin(t * 2 * .pi / 6.1)))
-            var pull = 3.2, damping = 0.8
-            // Wandering, it faces the side of the screen with more room, so it never faces
-            // the wall; held under the pointer it keeps the way it faces.
-            if !holding && visitStart == nil {
-                if pos.x > room.midX + 40 { face = -1 } else if pos.x < room.midX - 40 { face = 1 }
-            }
-
-            if let p = pointer, !holding {
-                let near = zone.insetBy(dx: -Hover.notice, dy: -Hover.notice).contains(p)
-                if visitStart == nil, near, t >= calmUntil {
-                    visitStart = t; arrivedAt = nil
-                    swoop = p.y >= pos.y ? 1 : -1
-                }
-                if let start = visitStart {
-                    let done = (arrivedAt.map { t - $0 > Hover.fill } ?? false) || t - start > Hover.visitMost || !near
-                    if done {
-                        visitStart = nil; arrivedAt = nil; calmUntil = t + Hover.calm
-                    } else {
-                        if p.x > pos.x + 12 { face = 1 } else if p.x < pos.x - 12 { face = -1 }
-                        target = CGPoint(x: p.x - beak.dx * face - 3 * face, y: p.y - beak.dy)
-                        pull = 6
-                        let dx = target.x - pos.x, dy = target.y - pos.y, d = hypot(dx, dy)
-                        if arrivedAt == nil, d < 6 { arrivedAt = t }
-                        if d > 1 {
-                            // Swoops round to it: aims off to one side, less as it closes in.
-                            let off = min(d, 140) * 0.45 * swoop
-                            target.x += -dy / d * off
-                            target.y += dx / d * off
-                        }
-                    }
-                }
-                // Had its fill: wanders on, but not under the pointer.
-                if visitStart == nil, t < calmUntil, hypot(target.x - p.x, target.y - p.y) < 110 {
-                    target.x = p.x + (target.x >= p.x ? 1 : -1) * 110
-                    if clamp(target).x == clamp(p).x { target.x = p.x - (target.x - p.x) }
-                }
-            } else if visitStart != nil {
-                visitStart = nil; arrivedAt = nil; calmUntil = t + Hover.calm
-            }
-            if holding {
-                target = pos
-                pull = 12
-                damping = 1
-            }
-            target = clamp(target)
-            let k = pull, h = CGFloat(min(dt, 0.1))
-            // A little under-damped: it overshoots and comes round, as a bird does.
-            vel.dx += CGFloat(k * k) * (target.x - pos.x) * h - CGFloat(2 * k * damping) * vel.dx * h
-            vel.dy += CGFloat(k * k) * (target.y - pos.y) * h - CGFloat(2 * k * damping) * vel.dy * h
+            let target = holding ? pos : Hover.lean(home: home, pointer: pointer, box: box)
+            // A soft, critically damped spring: it eases over and back, never overshoots.
+            let k = 5.0, h = CGFloat(min(dt, 0.1))
+            vel.dx += CGFloat(k * k) * (target.x - pos.x) * h - CGFloat(2 * k) * vel.dx * h
+            vel.dy += CGFloat(k * k) * (target.y - pos.y) * h - CGFloat(2 * k) * vel.dy * h
             pos.x += vel.dx * h
             pos.y += vel.dy * h
-            pos = clamp(pos)
         }
     }
 

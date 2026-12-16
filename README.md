@@ -336,20 +336,23 @@ recordings and history, the signing certificate and the downloaded source.
   for more or less waveform; its height, corners and text stay as set. The
   width is kept too, and a double-click on a side puts it back.
 - `pillBird` (default true) shows the hummingbird instead of the pill while
-  you record. It pops up where the pill would sit and hovers in a small zone
-  there, bobbing and leaning into its flight, its heart beating coral with
-  the take's time under it, facing the side of the screen with more room.
-  It is drawn in white dots with a soft shadow. Bring the pointer into or near its zone and it swoops
-  round to touch it with its beak, following it a couple of seconds, then
-  goes back to hovering and leaves the pointer be for a few seconds. With the pointer on it, it holds still
-  and the pill shows above it, and scrolling on the bird is scrolling the
-  pill: a rewind, as above. The pill also shows above it when it has
+  you record. It opens where the pill would sit on the screen with the
+  pointer and stays there, flapping slowly and faster as you talk, bobbing
+  and tilting a little, facing the side of the screen with more room. It is
+  black or white for what it opens over: with an app's window under it, as
+  the system's light or dark mode; over the desktop, from the wallpaper
+  there (Hum cannot see more without Screen Recording). Its heart grows in
+  from one dot as it opens and beats coral while you talk. Bring the pointer
+  near and it leans toward it a few points. Point at it and it holds still,
+  with the take's time under it and a short waveform just above it, no pill
+  around it; scrolling on the bird is scrolling that waveform: a rewind, as
+  above, in the full pill. The full pill also shows above it when it has
   something to say (a cancel armed, the limit near, no input). Tap the bird
-  to stop; drag it to move its zone, which it keeps until
-  `indicatorPosition` changes. As the take starts and again at the stop the
-  coral flushes once out from the heart through the body, the head first
-  and the wingtips last; when the text lands the bird fades out. With
-  Reduce Motion it stays put and the flush does not show.
+  to stop; drag it to move it, and it opens at that spot on whichever screen
+  it opens on, until `indicatorPosition` changes. At the stop the coral
+  flushes once out from the heart through the body, the head first and the
+  wingtips last; when the text lands the bird fades out. With Reduce Motion
+  it stays still and the flush does not show.
 - `pillKeyHints` (default true) shows a small capsule by the pill while
   recording with the stop key and Escape (⌃␣ transcribe, ⎋ cancel by
   default), its corners matching the pill's;

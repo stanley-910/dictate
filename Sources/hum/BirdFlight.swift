@@ -299,7 +299,9 @@ enum BirdFlight {
     /// Turns the voice into a stroke: talking beats the full stroke, faster
     /// as it gets louder; quiet hovers; and a stop finishes the stroke and lands on the icon pose.
     struct Driver {
-        enum Mode { case idle, listening, transcribing }
+        /// `flying`: the recording bird, which is always in the air: a slow, steady
+        /// flap, faster as the voice gets louder.
+        enum Mode { case idle, listening, transcribing, flying }
 
         private(set) var phi = 0.0, amp = 0.0
         private var env = 0.0, hz = 0.0, kick = 0.0, previous = Mode.idle
@@ -319,6 +321,8 @@ enum BirdFlight {
                 if v > 0 { tAmp = 0.7; tHz = 1.1 + 1.3 * v } else { tAmp = 0.16; tHz = 0.7 }
                 tAmp = max(tAmp, kick * 0.7); tHz = max(tHz, kick * 1.6)
             case .transcribing: tAmp = 0.22; tHz = 1.0
+            case .flying:
+                tAmp = 0.6; tHz = 0.85 + 0.9 * max(0, (env - 0.06) / 0.94)
             case .idle: break
             }
             let k = 1 - exp(-dt / 0.12)

@@ -43,11 +43,20 @@ final class PillSurface: NSView {
             wave.look = look
             wave.needsDisplay = true
             // Fully opaque: the blur behind would never show, so it is not run.
-            blur.isHidden = standIn || !look.transparent
+            blur.isHidden = bare || standIn || !look.transparent
             updateMask()
         }
     }
     private let standIn: Bool
+
+    /// Just the waveform, with no glass behind it: over the recording bird.
+    var bare = false {
+        didSet {
+            guard bare != oldValue else { return }
+            glass.isHidden = bare
+            blur.isHidden = bare || standIn || !look.transparent
+        }
+    }
 
     /// "Increase contrast": a denser tint and a firmer rim.
     var highContrast = false {
