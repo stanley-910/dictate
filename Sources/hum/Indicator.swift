@@ -533,8 +533,13 @@ final class Indicator {
             frame.origin.y = min(max(frame.minY, screen.minY), screen.maxY - size.height)
         }
         placing = true
+        let opening = rewinding
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = wave.reduceMotion ? 0 : 0.15
+            // Opening, it eases out to its width with the take unrolling in it; closing, it
+            // eases in and out as the rewind fades.
+            ctx.duration = wave.reduceMotion ? 0 : opening ? WaveView.openSeconds : WaveView.closeSeconds + 0.04
+            ctx.timingFunction = opening ? CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+                : CAMediaTimingFunction(controlPoints: 0.45, 0, 0.25, 1)
             panel.animator().setFrame(frame, display: true)
         }, completionHandler: { [weak self] in
             guard let self else { return }
@@ -1077,9 +1082,42 @@ final class WaveView: NSView {
     /// or all let go.
     var onHold: ((Bool) -> Void)?
     /// The rewind in progress.
-    var edit: Edit?
+    var edit: Edit? {
+        didSet {
+            // Closed: it fades over the waveform coming back, as the pill narrows.
+            if edit == nil, let old = oldValue, !reduceMotion { closing = (old, Date()) }
+            if edit != nil { closing = nil }
+        }
+    }
+    /// A rewind just closed, fading out, and when it closed.
+    private var closing: (edit: Edit, at: Date)?
+
+    /// The rewind opens over this long: the take unrolls leftward from its newest end.
+    static let openSeconds: TimeInterval = 0.34
+    /// Its words come in one after another from the end, each fading in over `wordFade`.
+    static let wordStagger: TimeInterval = 0.03, wordFade: TimeInterval = 0.22
+    /// Closed, it fades out over this long.
+    static let closeSeconds: TimeInterval = 0.22
+
+    /// Eases out: quick at first, settling gently.
+    static func easeOut(_ t: Double) -> CGFloat { CGFloat(1 - pow(1 - min(1, max(0, t)), 3)) }
+
+    /// Whether the rewind is still opening, its words still coming in or a closed one fading.
+    private func animating(_ now: Date) -> Bool {
+        if let edit {
+            if now.timeIntervalSince(edit.openedAt) < WaveView.openSeconds { return true }
+            if let at = edit.wordsAt, let n = edit.words?.count,
+               now.timeIntervalSince(at) < WaveView.wordFade + WaveView.wordStagger * Double(n) { return true }
+            return false
+        }
+        return closing.map { now.timeIntervalSince($0.at) < WaveView.closeSeconds } ?? false
+    }
 
     struct Edit {
+        /// When it opened, for the take unrolling in.
+        var openedAt = Date()
+        /// When its words arrived, for them coming in one by one.
+        var wordsAt: Date?
         /// Level of each bar of the take, 0...1.
         let bars: [Float]
         let stops: [Int]
@@ -1094,6 +1132,7 @@ final class WaveView: NSView {
         /// The words said, once transcribed (`Rewind.place`).
         var words: [Rewind.Word]? {
             didSet {
+                if words != nil, oldValue == nil { wordsAt = Date() }
                 caption = words.map { words in
                     let attributes: [NSAttributedString.Key: Any] = [.font: WaveView.captionFont]
                     return Rewind.Caption(words, widths: words.map { ceil(($0.text as NSString).size(withAttributes: attributes).width * 2) / 2 },
@@ -1257,8 +1296,9 @@ final class WaveView: NSView {
         case .pasted, .sent:
             guard moving else { return false }
         }
-        // Mid-rewind the take is drawn instead; the waveform carries on unseen.
-        if edit == nil { needsDisplay = true }
+        // Mid-rewind the take is drawn instead; the waveform carries on unseen. While it
+        // opens, its words come in or it fades out closing, it is drawn every frame.
+        if edit == nil || animating(Date()) { needsDisplay = true }
         return true
     }
 
@@ -1358,7 +1398,39 @@ final class WaveView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if let edit { return draw(edit) }
+        if let edit { return drawOpening(edit) }
+        drawLive()
+        // A rewind just closed fades out over the waveform coming back.
+        if let c = closing, let cg = NSGraphicsContext.current?.cgContext {
+            let t = Date().timeIntervalSince(c.at) / WaveView.closeSeconds
+            guard t < 1 else { closing = nil; return }
+            cg.saveGState()
+            cg.setAlpha(1 - WaveView.easeOut(t))
+            cg.beginTransparencyLayer(auxiliaryInfo: nil)
+            draw(c.edit)
+            cg.endTransparencyLayer()
+            cg.restoreGState()
+        }
+    }
+
+    /// The rewind, unrolling leftward from the take's newest end as it opens: the
+    /// part not yet reached is cleared, with a soft edge.
+    private func drawOpening(_ edit: Edit) {
+        let t = Date().timeIntervalSince(edit.openedAt) / WaveView.openSeconds
+        // A still render (`frozenNow`) shows it open.
+        guard t < 1, !reduceMotion, frozenNow == nil, let cg = NSGraphicsContext.current?.cgContext else { return draw(edit) }
+        cg.beginTransparencyLayer(auxiliaryInfo: nil)
+        draw(edit)
+        let soft: CGFloat = 36
+        let edge = bounds.maxX - (bounds.width + soft) * WaveView.easeOut(t)
+        cg.setBlendMode(.destinationOut)
+        NSColor.black.setFill()
+        NSRect(x: bounds.minX, y: bounds.minY, width: max(0, edge - bounds.minX), height: bounds.height).fill(using: .destinationOut)
+        NSGradient(starting: .black, ending: .clear)?.draw(in: NSRect(x: edge, y: bounds.minY, width: soft, height: bounds.height), angle: 0)
+        cg.endTransparencyLayer()
+    }
+
+    private func drawLive() {
         let now = frozenNow ?? Date()
         let elapsed = now.timeIntervalSince(since)
         let tone = PillStyle.tone(mode, look)
@@ -2071,12 +2143,17 @@ final class WaveView: NSView {
         cg.beginTransparencyLayer(auxiliaryInfo: nil)
         // Made once a draw, not once a word.
         let keptStyle = textAttributes(font, keptText), asideStyle = textAttributes(font, setAsideText)
+        let since = frozenNow == nil ? edit.wordsAt.map { Date().timeIntervalSince($0) } ?? .infinity : .infinity
         for (i, word) in words.enumerated() {
             let x = origin + caption.starts[i]
             guard x + caption.widths[i] > left else { continue }
             guard x < right else { break }
-            NSAttributedString(string: word.text, attributes: i < kept ? keptStyle : asideStyle)
-                .draw(at: NSPoint(x: x, y: y))
+            // In one after another from the end, the words nearest the line first.
+            let a = reduceMotion ? 1 : WaveView.easeOut((since - WaveView.wordStagger * Double(words.count - 1 - i)) / WaveView.wordFade)
+            guard a > 0 else { continue }
+            var style = i < kept ? keptStyle : asideStyle
+            if a < 1, let c = style[.foregroundColor] as? NSColor { style[.foregroundColor] = c.withAlphaComponent(c.alphaComponent * a) }
+            NSAttributedString(string: word.text, attributes: style).draw(at: NSPoint(x: x, y: y))
         }
         // Words running off either end fade out rather than being clipped.
         let fade: CGFloat = 28
