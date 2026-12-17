@@ -1017,8 +1017,8 @@ struct RecordingsPage: View {
             PageTitle(model.page.title)
             Section {
                 LabeledContent("Recordings to keep") {
-                    StopField(value: Double(c.keepRecordings), spec: StopField.Spec(stops: [0, 5, 10, 20, 50, 100], integer: true) {
-                        $0 == 0 ? "None" : "Last \(Int($0))"
+                    StopField(value: Double(c.keepRecordings), spec: StopField.Spec(stops: [0, 1, 5, 10, 20, 50, 100], integer: true) {
+                        $0 == 0 ? "None" : $0 == 1 ? "Last take" : "Last \(Int($0))"
                     }) { model.set("keepRecordings", $0.rounded()) }
                     .titleAligned()
                 }

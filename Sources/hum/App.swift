@@ -22,6 +22,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private let styleMenu = NSMenu(title: "Style")
     private let appearanceMenu = NSMenu(title: "Appearance")
     private let accessibilityMenu = NSMenu(title: "Accessibility")
+    private let setupWindow = SetupWindow()
     private let mainMenu = NSMenu()
     private let statusLine = MenuStatusView()
     private let fillersItem = NSMenuItem(title: "Remove Fillers", action: nil, keyEquivalent: "")
@@ -263,7 +264,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         if let take = Recovery.interrupted() {
             log("recording \(take.id) was interrupted (\(Int(take.seconds)) s kept); it is in Recordings")
         }
-        requestPermissions()
+        if FileManager.default.fileExists(atPath: Config.setupDue.path) { showSetup() } else { requestPermissions() }
         startListening()
         ClipboardHistory.shared.start()
         configModified = Config.modified
@@ -515,21 +516,27 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         }
         listener = l
         setIdleIcon()
-        askScreenRecordingOnce()
         let hold = config.holdHotkey.map { ", hold \($0)" } ?? ""
         log("ready: \(config.hotkey) (\(config.mode.rawValue))\(hold), model \(config.modelURL.lastPathComponent)")
     }
     private var warnedAboutAccessibility = false
 
-    /// A new install asks for Screen Recording once, after Accessibility, so the
-    /// bird can match the background (the installer says why first).
-    private func askScreenRecordingOnce() {
-        let marker = Config.screenRecordingAsk
-        guard FileManager.default.fileExists(atPath: marker.path) else { return }
-        try? FileManager.default.removeItem(at: marker)
-        guard config.pillBird, config.indicator, config.birdMatchesBackground, !BirdBackdrop.allowed else { return }
-        log("asking for Screen Recording, for Match the background")
-        BirdBackdrop.ask()
+    /// A new install's setup window: permissions and what is kept. It opens at
+    /// each launch, at the step last reached, until Done.
+    private func showSetup() {
+        let marker = Config.setupDue
+        let saved = (try? String(contentsOf: marker, encoding: .utf8)).flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        let step = saved.flatMap(SetupModel.Step.init(rawValue:)) ?? .welcome
+        setupWindow.onStep = { try? Data(String($0.rawValue).utf8).write(to: marker, options: .atomic) }
+        setupWindow.onFinish = {
+            try? FileManager.default.removeItem(at: marker)
+            log("setup finished")
+        }
+        setupWindow.onClose = { [weak self] in
+            if self?.settingsWindow.isOpen != true { NSApp.setActivationPolicy(.accessory) }
+        }
+        log("setup opened at \(step)")
+        MainActor.assumeIsolated { setupWindow.show(settings: settingsWindow.model, at: step) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -37,26 +37,24 @@ source to `~/.local/share/hum/src`, then asks a few questions:
   macOS may ask for your login password).
 
 Then it builds and installs `~/Applications/Hum.app`, puts the `hum`
-command on your PATH, opens the Accessibility settings and waits while you
-allow it, and has you dictate a first sentence into the terminal to check it
-all works.
+command on your PATH, and opens Hum, which shows a setup window:
 
-It also asks once for **Screen Recording**, which is optional. While you
-record, a small bird shows by your cursor, and with Screen Recording it turns
-black or white to stand out against what is under it. Hum reads only the few
-pixels under the bird, about once a second, and never saves a picture or
-sends anything. Skip it and the bird follows light and dark mode; Settings ›
-Appearance › Match the background turns it off.
+- **Permissions.** Microphone and Accessibility are needed; Screen Recording
+  is optional, for looks: the recording bird and its waveform turn black or
+  white to stand out from what is behind them. Hum looks only at a small
+  patch around the bird, about once a second, and never saves or sends a
+  picture. Each Open Settings button opens the right list in System Settings
+  and copies Hum's path; drag the bird from the window into the list, or
+  click + and paste the path. Rows turn to Allowed as you switch them on.
+- **Your data.** Check for updates (once a day, the only network call Hum
+  makes) and Keep your last take, both on.
 
-A new install then opens a short tour: Gaz, the recording bird, talks in
-a speech bubble beside a small Try Hum window and has you dictate into it,
-cancel one take and learn the rewind, with Next and Skip the rest as you go.
-Menu bar › Welcome Tour, or `hum tour`, shows it again. During the tour
-the recording bird is shown whatever Settings › General › While recording
-says, standing where Gaz was.
+The installer then has you dictate a first sentence into the terminal to
+check it all works. The setup window opens at each launch until you finish it.
 
-A new install starts with no recordings or transcript history kept (turn
-them on in Settings › Recordings), fillers removed, and a few examples to learn
+A new install keeps only its last take (the audio, what the model heard and
+what Hum wrote, replaced by the next take) and no transcript history; more of
+either in Settings › Recordings. It starts with fillers removed, and a few examples to learn
 from: "Kubernetes" in the dictionary, and two replacements, a plain one
 (Excalibur → Excalidraw) and a regular expression (`\bwink(?:y|ie)? face\b`
 → `;)`). An existing config is never changed.
@@ -101,12 +99,13 @@ open ~/Applications/Hum.app
 
 ### First launch
 
-First launch asks for Accessibility (hotkey tap and Cmd-V) and Microphone.
+Hum needs Accessibility (hotkey tap and Cmd-V) and Microphone; a new install's
+setup window asks for both.
 Both grants are keyed to the `hum-dev` signature (`dictate-dev` on installs from before the rename), so rebuilds keep them.
 Until Accessibility is granted the menu bar dot is dimmed; the app retries
 every 2 s, so no restart is needed. No config file is required: opened with
 none, Hum writes the new-install settings above (`hum config starter` does
-the same) and asks once for Screen Recording after Accessibility.
+the same) and opens the setup window.
 
 ### Updates
 

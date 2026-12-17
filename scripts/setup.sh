@@ -426,43 +426,19 @@ wait_log() {
 step "Permissions"
 hk="$(hotkey_name "$hotkey")"
 if [ "$INTERACTIVE" = 0 ]; then
-  dim "Open Hum and approve Microphone and Accessibility when macOS asks."
+  dim "Open Hum and finish its setup window: Microphone and Accessibility."
 elif wait_log " ready: " 5; then
   ok "Accessibility already allowed"
 else
-  note "macOS asks two things now. Allow both; hum does nothing without them:"
-  note "  ${B}Microphone${N}     to hear you."
-  note "  ${B}Accessibility${N}  to see the hotkey and type the text where your cursor is."
-  note "For Accessibility, macOS opens System Settings: turn on ${B}Hum${N} in the list."
-  note "${D}If Hum is already there and on, turn it off and on again (an older build is remembered).${N}"
-  sleep 2
-  if ! new_log | grep -q " ready: "; then
-    open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" 2>/dev/null || true
-  fi
+  note "Hum opens a setup window. Allow ${B}Microphone${N} and ${B}Accessibility${N} there;"
+  note "hum does nothing without them. Screen Recording is optional."
   dim "Waiting… (press Enter to skip)"
   if wait_log " ready: " 600; then ok "Accessibility allowed"
-  else warn "Not allowed yet. hum keeps checking; turn on Hum under Privacy & Security > Accessibility."; fi
-fi
-if [ "$INTERACTIVE" = 1 ] && new_log | grep -q "asking for Screen Recording"; then
-  note "One more, and optional: ${B}Screen Recording${N}."
-  note "While you record, a small bird shows by your cursor. With Screen Recording, it turns"
-  note "black or white to stand out against what is under it. Hum reads only the few pixels"
-  note "under the bird, about once a second; it never saves a picture or sends anything."
-  note "Turn on ${B}Hum${N} in the list System Settings opened. If macOS asks to quit and reopen Hum, let it."
-  note "${D}Skip it and the bird follows light and dark mode; Settings › Appearance › Match the background turns it off.${N}"
-fi
-if new_log | grep -q "microphone access denied"; then
-  warn "Microphone access was denied."
-  note "Turn on Hum under System Settings > Privacy & Security > Microphone."
-  open "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone" 2>/dev/null || true
+  else warn "Not allowed yet. Finish the setup window, or turn on Hum under Privacy & Security > Accessibility."; fi
 fi
 
 step "Try it"
-if [ "$INTERACTIVE" = 1 ] && wait_log "welcome tour started" 5; then
-  # A new install: Gaz, the bird, runs the first try in a small window of his own.
-  note "A short tour has opened: ${B}Gaz${N}, the bird, walks you through a first dictation."
-  note "Run ${B}hum tour${N} to see it again."
-elif [ "$INTERACTIVE" = 1 ] && new_log | grep -q " ready: "; then
+if [ "$INTERACTIVE" = 1 ] && new_log | grep -q " ready: "; then
   note "Press ${B}$hk${N}, say a sentence, then press ${B}$hk${N} again."
   note "The menu bar dot turns red while it listens. The text is typed here, at the prompt below."
   dim "(press Enter to skip)"

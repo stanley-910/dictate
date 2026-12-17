@@ -6,7 +6,7 @@ import Testing
 @MainActor struct NewInstallTests {
     static func paths() -> (config: URL, marker: URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("new-install-\(UUID())")
-        return (dir.appendingPathComponent("hum/config.json"), dir.appendingPathComponent("state/ask-screen-recording"))
+        return (dir.appendingPathComponent("hum/config.json"), dir.appendingPathComponent("state/setup-due"))
     }
 
     @Test func defaults() {
@@ -34,17 +34,17 @@ import Testing
     @Test func starterIsWrittenOnceAndOnlyWhenNew() throws {
         let (url, marker) = Self.paths()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent().deletingLastPathComponent()) }
-        #expect(Config.writeStarterIfNew(at: url, askMarker: marker))
+        #expect(Config.writeStarterIfNew(at: url, setupMarker: marker))
         #expect(FileManager.default.fileExists(atPath: marker.path))
         let c = try JSONDecoder().decode(Config.self, from: Data(contentsOf: url))
-        #expect(c.keepRecordings == 0 && !c.history && c.dictionary == ["Kubernetes"])
+        #expect(c.keepRecordings == 1 && !c.history && c.dictionary == ["Kubernetes"])
         #expect(c.postProcess("I drew it in Excalibur") .hasSuffix("Excalidraw"))
         #expect(c.postProcess("nice one winky face").hasSuffix(";)"))
         #expect(c.cheatSheet.contains("winky face"))
-        // Already there: left alone, and no ask.
+        // Already there: left alone, and no setup.
         try FileManager.default.removeItem(at: marker)
         try Data(#"{"history": true}"#.utf8).write(to: url)
-        #expect(!Config.writeStarterIfNew(at: url, askMarker: marker))
+        #expect(!Config.writeStarterIfNew(at: url, setupMarker: marker))
         #expect(!FileManager.default.fileExists(atPath: marker.path))
         #expect(try JSONDecoder().decode(Config.self, from: Data(contentsOf: url)).history)
     }

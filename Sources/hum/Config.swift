@@ -420,12 +420,12 @@ struct Config: Codable {
         profiles = Profile.table { try c.decodeIfPresent([String: Profile.Lenient].self, forKey: .profiles) }
     }
 
-    /// What a new install's config starts with, beyond the defaults: no recordings
-    /// or history kept until you turn them on, and a few examples to learn the
+    /// What a new install's config starts with, beyond the defaults: only the last
+    /// take kept (setup's Keep your last take), no history, and a few examples to learn the
     /// word rules from. Written only when there is no config yet, so an update
     /// never changes what an existing setup keeps.
     static let starter: [String: JSONValue] = [
-        "keepRecordings": .number(0),
+        "keepRecordings": .number(1),
         "history": .bool(false),
         "dictionary": .array([.string("Kubernetes")]),
         "replacements": .array([
@@ -437,9 +437,9 @@ struct Config: Codable {
     ]
 
     /// Writes `starter` when there is no config file yet; true when it did. A new
-    /// install also gets asked once for Screen Recording (`asksScreenRecording`).
+    /// install also gets the setup window (`setupDue`).
     @discardableResult
-    static func writeStarterIfNew(at file: URL = path, askMarker: URL? = Config.screenRecordingAsk) -> Bool {
+    static func writeStarterIfNew(at file: URL = path, setupMarker: URL? = Config.setupDue) -> Bool {
         let url = file.resolvingSymlinksInPath()
         guard !FileManager.default.fileExists(atPath: url.path) else { return false }
         do {
@@ -450,16 +450,16 @@ struct Config: Codable {
         } catch {
             return false
         }
-        if let askMarker {
-            try? FileManager.default.createDirectory(at: askMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
-            FileManager.default.createFile(atPath: askMarker.path, contents: nil)
+        if let setupMarker {
+            try? FileManager.default.createDirectory(at: setupMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: setupMarker.path, contents: nil)
         }
         return true
     }
 
-    /// Left by `writeStarterIfNew`: the app asks for Screen Recording once, for
-    /// Match the background, then removes it. Existing setups are never asked unprompted.
-    static var screenRecordingAsk: URL { Setup.logURL.deletingLastPathComponent().appendingPathComponent("ask-screen-recording") }
+    /// Left by `writeStarterIfNew`: the app opens the setup window at each launch
+    /// until it is finished, holding the step to open at. Existing setups never get it.
+    static var setupDue: URL { Setup.logURL.deletingLastPathComponent().appendingPathComponent("setup-due") }
 
     static var path: URL {
         let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]
