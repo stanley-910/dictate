@@ -791,11 +791,7 @@ struct DictionaryPage: View {
                         }
                     }
                 }
-                HStack {
-                    TextField("New word", text: $model.newWord, prompt: Text("Add a word"))
-                        .onSubmit { model.addWord(model.newWord); model.newWord = "" }
-                    Button("Add") { model.addWord(model.newWord); model.newWord = "" }.disabled(model.newWord.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
+                WordEntry(model: model, drafts: model.drafts)
                 LabeledContent {
                     HStack {
                         Text("Loose").font(.caption).foregroundStyle(.secondary)
@@ -825,15 +821,7 @@ struct DictionaryPage: View {
                                     .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
                             }
                     }
-                    TableRow {
-                        TextField("Recognizes", text: $model.replaceFrom, prompt: Text("Recognizes…")).labelsHidden().textFieldStyle(.plain)
-                    } right: {
-                        TextField("Replace with", text: $model.replaceTo, prompt: Text("Replace with…")).labelsHidden().textFieldStyle(.plain)
-                            .onSubmit { model.addReplacement(from: model.replaceFrom, to: model.replaceTo); model.replaceFrom = ""; model.replaceTo = "" }
-                    } action: {
-                        Button { model.addReplacement(from: model.replaceFrom, to: model.replaceTo); model.replaceFrom = ""; model.replaceTo = "" } label: { Image(systemName: "plus") }
-                            .buttonStyle(.borderless).disabled(model.replaceFrom.trimmingCharacters(in: .whitespaces).isEmpty).help("Add")
-                    }
+                    ReplacementEntry(model: model, drafts: model.drafts)
                 }
             }
             Section {
@@ -853,15 +841,7 @@ struct DictionaryPage: View {
                                     .buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove")
                             }
                     }
-                    TableRow {
-                        TextField("Phrase", text: $model.newPhrase, prompt: Text("Add a phrase…")).labelsHidden().textFieldStyle(.plain)
-                            .onSubmit { model.addPhrase(model.newPhrase); model.newPhrase = "" }
-                    } right: {
-                        Text(model.newPhrase.isEmpty ? "" : model.result(model.newPhrase)).foregroundStyle(.secondary)
-                    } action: {
-                        Button { model.addPhrase(model.newPhrase); model.newPhrase = "" } label: { Image(systemName: "plus") }
-                            .buttonStyle(.borderless).disabled(model.newPhrase.trimmingCharacters(in: .whitespaces).isEmpty).help("Add")
-                    }
+                    PhraseEntry(model: model, drafts: model.drafts)
                 }
             } header: {
                 Text("Cheat sheet").id("cheat")
@@ -888,6 +868,66 @@ struct DictionaryPage: View {
             }
         }
     }
+}
+
+// The Dictionary page's fields, each watching only what is typed into it.
+
+struct WordEntry: View {
+    let model: SettingsModel
+    @ObservedObject var drafts: Drafts
+
+    var body: some View {
+        HStack {
+            TextField("New word", text: $drafts.word, prompt: Text("Add a word"))
+                .onSubmit(add)
+            Button("Add", action: add).disabled(drafts.word.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
+
+    private func add() { model.addWord(drafts.word); drafts.word = "" }
+}
+
+struct ReplacementEntry: View {
+    let model: SettingsModel
+    @ObservedObject var drafts: Drafts
+
+    var body: some View {
+        TableRow {
+            TextField("Recognizes", text: $drafts.replaceFrom, prompt: Text("Recognizes…")).labelsHidden().textFieldStyle(.plain)
+        } right: {
+            TextField("Replace with", text: $drafts.replaceTo, prompt: Text("Replace with…")).labelsHidden().textFieldStyle(.plain)
+                .onSubmit(add)
+        } action: {
+            Button(action: add) { Image(systemName: "plus") }
+                .buttonStyle(.borderless).disabled(drafts.replaceFrom.trimmingCharacters(in: .whitespaces).isEmpty).help("Add")
+        }
+    }
+
+    private func add() {
+        model.addReplacement(from: drafts.replaceFrom, to: drafts.replaceTo)
+        drafts.replaceFrom = ""
+        drafts.replaceTo = ""
+    }
+}
+
+struct PhraseEntry: View {
+    /// Watched too: its preview follows the settings as they change.
+    @ObservedObject var model: SettingsModel
+    @ObservedObject var drafts: Drafts
+
+    var body: some View {
+        TableRow {
+            TextField("Phrase", text: $drafts.phrase, prompt: Text("Add a phrase…")).labelsHidden().textFieldStyle(.plain)
+                .onSubmit(add)
+        } right: {
+            Text(drafts.phrase.isEmpty ? "" : model.result(drafts.phrase)).foregroundStyle(.secondary)
+        } action: {
+            Button(action: add) { Image(systemName: "plus") }
+                .buttonStyle(.borderless).disabled(drafts.phrase.trimmingCharacters(in: .whitespaces).isEmpty).help("Add")
+        }
+    }
+
+    private func add() { model.addPhrase(drafts.phrase); drafts.phrase = "" }
 }
 
 /// One row of a two-column table: equal columns split by a hairline that runs

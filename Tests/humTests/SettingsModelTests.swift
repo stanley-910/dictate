@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Testing
 @testable import hum
@@ -25,6 +26,22 @@ struct SettingsModelTests {
               case .object = o["modifiers"] else { Issue.record("\(o)"); return }
         #expect(m.config.sounds == false)
         #expect(m.problem == nil)
+    }
+
+    /// What a phrase gives is worked out once, and again when the settings change.
+    @Test func aPhrasesResultFollowsTheSettings() throws {
+        let (m, _) = try model(#"{"replacements": []}"#)
+        #expect(m.result("say moi") == m.result("say moi"))
+        #expect(!m.result("say moi").contains("mwah"))
+        m.addReplacement(from: "moi", to: "mwah")
+        #expect(m.result("say moi").contains("mwah"))
+        // Typing goes to its own object, not the model the whole page watches.
+        var pageRedraws = 0
+        let watch = m.objectWillChange.sink { pageRedraws += 1 }
+        m.drafts.word = "mwah"
+        m.drafts.phrase = "say moi"
+        #expect(pageRedraws == 0)
+        watch.cancel()
     }
 
     @Test func aRefusedValueLeavesTheFile() throws {

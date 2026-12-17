@@ -33,10 +33,9 @@ final class SettingsModel: ObservableObject {
     @Published var devices: [AudioInputDevice] = []
     @Published var previewState: PillPreview.State = .recording
     @Published var confirmRemove: Model?
-    @Published var newWord = ""
-    @Published var replaceFrom = ""
-    @Published var replaceTo = ""
-    @Published var newPhrase = ""
+    /// What is being typed into the Dictionary page's fields: its own object,
+    /// so a keystroke redraws the row it is typed in, not the whole page.
+    let drafts = Drafts()
     @Published var thresholdDraft: Double?
     @Published var takes: [Recovery.Take] = []
     @Published var updateStatus = ""
@@ -47,7 +46,9 @@ final class SettingsModel: ObservableObject {
     @Published var downloading: [String: Double] = [:]
     @Published var downloadError: String?
     /// Push to talk given its own key, before one is typed.
-    @Published private(set) var config: Config
+    @Published private(set) var config: Config {
+        didSet { results = nil; shorthandCache = nil }
+    }
     /// The last write that was refused, shown under the page title.
     @Published var problem: String?
     let actions: Actions
@@ -343,21 +344,33 @@ final class SettingsModel: ObservableObject {
         set("cheatSheet", strings: cheatSheet + [p])
     }
 
-    /// What dictation would make of `phrase` with the current settings.
-    func result(_ phrase: String) -> String { config.withMenuPicks.postProcess(phrase) }
+    /// What dictation would make of `phrase` with the current settings. Each
+    /// phrase is worked out once until the settings or the menu's style change:
+    /// the page redraws on every keystroke, and the rules are slow to run.
+    func result(_ phrase: String) -> String {
+        let picked = config.withMenuPicks, style = SettingsModel.style(picked)
+        if results?.style != style { results = (style, [:]) }
+        if let known = results?.texts[phrase] { return known }
+        let text = picked.postProcess(phrase)
+        results?.texts[phrase] = text
+        return text
+    }
+    private var results: (style: String, texts: [String: String])?
+
+    /// What the menu bar's style changes of the settings.
+    private static func style(_ c: Config) -> String { "\(c.casing)|\(c.endPeriod)" }
 
     /// The built-in shorthands, grouped, with what saying each gives now.
     /// Each example run through the rules, worked out again only when the
     /// config changes: the page redraws on every keystroke and slider step.
     var shorthands: [(String, [(String, String)])] {
-        let picked = config.withMenuPicks
-        let key = (try? JSONEncoder().encode(picked)) ?? Data()
+        let picked = config.withMenuPicks, key = SettingsModel.style(picked)
         if let cached = shorthandCache, cached.key == key { return cached.rows }
         let rows = picked.shorthandRows()
         shorthandCache = (key, rows)
         return rows
     }
-    private var shorthandCache: (key: Data, rows: [(String, [(String, String)])])?
+    private var shorthandCache: (key: String, rows: [(String, [(String, String)])])?
 
     // MARK: Dictionary
 
@@ -386,4 +399,12 @@ final class SettingsModel: ObservableObject {
         guard let data = try? JSONEncoder().encode(r), let value = try? JSONDecoder().decode(JSONValue.self, from: data) else { return }
         set("replacements", value)
     }
+}
+
+/// What is being typed on the Dictionary page, before it is added.
+final class Drafts: ObservableObject {
+    @Published var word = ""
+    @Published var replaceFrom = ""
+    @Published var replaceTo = ""
+    @Published var phrase = ""
 }
