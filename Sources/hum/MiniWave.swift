@@ -19,7 +19,10 @@ final class MiniWave: NSView {
     private var phase: CGFloat = 0
     private var timer: Timer?
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 7 + 6 + CGFloat(MiniWave.bars) * 4.2, height: 16) }
+    override var intrinsicContentSize: NSSize {
+        let bars: CGFloat = CGFloat(MiniWave.bars) * 4.2
+        return NSSize(width: 13 + bars, height: 16)
+    }
 
     /// Bar heights (share of the tallest) for `status` at `phase`, with `level`.
     static func heights(_ status: MenuStatus, phase: CGFloat, level: Float, previous: [CGFloat]) -> [CGFloat] {

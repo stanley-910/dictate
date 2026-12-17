@@ -608,7 +608,10 @@ final class BirdView: NSView {
         heartStage = heartReveal <= 0 ? -1 : min(10, Int((heartReveal * 10).rounded(.down)))
         // The tilt is drawn in half degrees: finer than that does not show.
         self.tilt = (tilt * 2).rounded() / 2
-        let heartStep = heart.map { Int((($0 - 1) / BirdView.heartRange * Double(BirdView.heartSteps)).rounded()) } ?? -1
+        let heartStep: Int = heart.map { (h: Double) -> Int in
+            let share: Double = (h - 1) / BirdView.heartRange
+            return Int((share * Double(BirdView.heartSteps)).rounded())
+        } ?? -1
         let fade = CGFloat(PillClock.frame / BirdView.clockFade)
         clockAlpha = min(1, max(0, clockAlpha + (showClock ? fade : -fade)))
         let key = [poseID, Int(face), Int(self.tilt * 2), heartStep, heartStage]

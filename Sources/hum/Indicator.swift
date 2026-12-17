@@ -1470,7 +1470,14 @@ final class WaveView: NSView {
         view.look = look
         view.bare = true
         view.bareInk = .black
-        view.preview(levels: (0..<40).map { i in Float(0.45 + 0.3 * sin(Double(i) * 0.9) + 0.2 * sin(Double(i) * 2.1)) }, level: 0.5)
+        // Typed step by step: one long literal expression is too slow for older compilers.
+        let levels: [Float] = (0..<40).map { (i: Int) -> Float in
+            let x = Double(i)
+            let slow: Double = 0.3 * sin(x * 0.9)
+            let fast: Double = 0.2 * sin(x * 2.1)
+            return Float(0.45 + slow + fast)
+        }
+        view.preview(levels: levels, level: 0.5)
         // Drawn now, on main, into bitmaps at 1x and 2x: the image keeps no view.
         let image = NSImage(size: size)
         for scale in [1, 2] as [CGFloat] {
