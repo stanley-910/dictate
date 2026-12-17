@@ -1276,7 +1276,12 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
         editItem.submenu = edit
         let main = NSMenu()
-        main.addItem(NSMenuItem(title: "Hum", action: nil, keyEquivalent: ""))
+        // The app menu while a window of Hum's is in front: ⌘Q quits from there too.
+        let app = NSMenu(title: "Hum")
+        app.addItem(withTitle: "Quit Hum", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let appItem = NSMenuItem(title: "Hum", action: nil, keyEquivalent: "")
+        appItem.submenu = app
+        main.addItem(appItem)
         main.addItem(editItem)
         NSApp.mainMenu = main
     }
