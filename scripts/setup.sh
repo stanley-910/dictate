@@ -41,7 +41,7 @@ INTERACTIVE=0
 if [ -z "${HUM_YES:-}" ] && { : </dev/tty; } 2>/dev/null; then INTERACTIVE=1; fi
 
 STEP=0
-STEPS=8
+STEPS=7
 step() { STEP=$((STEP + 1)); printf '\n%s[%d/%d] %s%s\n' "$B" "$STEP" "$STEPS" "$1" "$N"; }
 note() { printf '      %s\n' "$*"; }
 dim() { printf '      %s%s%s\n' "$D" "$*" "$N"; }
