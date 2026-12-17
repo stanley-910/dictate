@@ -63,6 +63,8 @@ enum Permission: String, CaseIterable, Identifiable {
     /// Sent to System Settings: shows how to switch Hum on there.
     @Published var sent: Set<Permission> = []
     let settings: SettingsModel
+    /// After Done, once the shortcut is pressed there.
+    @Published var tutorial: TutorialModel?
     var finish: () -> Void = {}
     /// Each step reached, to reopen there if Hum quits first.
     var reached: (Step) -> Void = { _ in }
@@ -134,6 +136,52 @@ final class SetupWindow: NSObject, NSWindowDelegate {
 
     var isOpen: Bool { window?.isVisible == true }
 
+    /// The tutorial's live lesson, if the window is in front on one.
+    @MainActor var liveTutorial: TutorialModel? {
+        guard let window, window.isVisible, NSApp.isActive, let t = model?.tutorial, t.live else { return nil }
+        return t
+    }
+
+    /// A shortcut press in front on Done opens the tutorial; on a live lesson it
+    /// is that lesson's take. nil: the take is an ordinary one.
+    @MainActor func tutorialTake(cancelConfirmSeconds: Double) -> TutorialModel? {
+        guard let window, window.isVisible, NSApp.isActive, let model else { return nil }
+        if model.tutorial == nil, model.step == .done {
+            let t = TutorialModel(hotkey: model.settings.config.hotkey, cancelConfirmSeconds: cancelConfirmSeconds)
+            t.finish = { [weak model] in model?.finish() }
+            withAnimation(.easeOut(duration: 0.15)) { model.tutorial = t }
+            onTutorial()
+        }
+        return liveTutorial
+    }
+
+    /// Opened the tutorial.
+    var onTutorial: () -> Void = {}
+
+    /// The tutorial showing in the window, live lesson or not.
+    @MainActor var shownTutorial: TutorialModel? { window == nil ? nil : model?.tutorial }
+
+    /// The tutorial from its first lesson, setup's steps skipped: from the menu.
+    @MainActor func showTutorial(settings: SettingsModel, cancelConfirmSeconds: Double) {
+        show(settings: settings, at: .done)
+        guard let model else { return }
+        let t = TutorialModel(hotkey: model.settings.config.hotkey, cancelConfirmSeconds: cancelConfirmSeconds)
+        t.finish = { [weak model] in model?.finish() }
+        model.tutorial = t
+    }
+
+    /// Where on screen the pill's centre goes: the slot at the window's foot,
+    /// centred across it. Before the slot is laid out (the press that opens the
+    /// tutorial), where it will be.
+    @MainActor var pillSpot: NSPoint? {
+        guard let window else { return nil }
+        let f = window.frame
+        if let t = model?.tutorial, let content = window.contentView, t.slot != .zero {
+            return NSPoint(x: f.midX, y: f.minY + content.bounds.height - t.slot.midY)
+        }
+        return NSPoint(x: f.midX, y: f.minY + TutorialView.pillFromBottom)
+    }
+
     @MainActor func show(settings: SettingsModel, at step: SetupModel.Step = .welcome) {
         if window == nil {
             let m = SetupModel(step: step, settings: settings)
@@ -174,6 +222,10 @@ struct SetupView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let t = model.tutorial {
+                TutorialView(model: t, look: PillLook(model.settings.config))
+                    .transition(.opacity)
+            } else {
             Group {
                 switch model.step {
                 case .welcome: SetupWelcome()
@@ -185,11 +237,14 @@ struct SetupView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .transition(.opacity)
             SetupFooter(model: model)
+            }
         }
         .frame(minWidth: Self.size.width, maxWidth: .infinity, minHeight: Self.size.height, maxHeight: .infinity)
         .background(theme.window)
         .toggleStyle(FlipToggleStyle())
         .tint(theme.on)
+        // No blue ring round the focused button: Return still presses the default one.
+        .focusEffectDisabled()
         .ignoresSafeArea()
     }
 }
@@ -263,9 +318,9 @@ struct SetupHero: View {
             }
             .frame(height: 72)
             .accessibilityHidden(true)
-            Text(title).font(.system(size: 26, weight: .semibold))
+            Text(title).font(.system(size: 20, weight: .semibold))
             Text(line)
-                .font(.system(size: 14))
+                .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -401,9 +456,8 @@ struct SetupDone: View {
     var body: some View {
         VStack(spacing: 22) {
             Spacer()
-            SetupHero(title: "You're all set", line: "Press your shortcut to start talking, and again to put your words in.", flying: true)
+            SetupHero(title: "You're all set", line: "Press your shortcut to try it here.", flying: true)
             Keycaps(keys: ShortcutRecorder.parts(hotkey))
-                .scaleEffect(1.3)
             Spacer()
         }
     }
@@ -422,7 +476,7 @@ struct GazImage: View {
 }
 
 /// Gaz flying as the recording bird does: the same held poses, the slow steady
-/// stroke of a quiet take with its rise and fall, and the same slow sway, drawn
+/// stroke of a quiet take with its rise and fall, no sway, drawn
 /// at 24 frames a second. No heart. Still under Reduce Motion.
 struct FlyingGaz: View {
     @Environment(\.accessibilityReduceMotion) private var still
@@ -439,15 +493,18 @@ struct FlyingGaz: View {
 
     private func frame(at t: Double) -> some View {
         let f = Self.pose(at: t, still: still)
-        return GazImage(image: MenuBarIcon.bird(f.frame)).rotationEffect(.degrees(f.tilt))
+        return GazImage(image: MenuBarIcon.bird(f.frame)).offset(y: f.bob)
     }
 
-    /// The pose and tilt (degrees, nose down positive) at time `t` in seconds.
-    static func pose(at t: Double, still: Bool) -> (frame: MenuBarIcon.Frame, tilt: Double) {
+    /// The pose and bob (points, down positive) at time `t` in seconds, held
+    /// for a whole frame. He does not tilt.
+    static func pose(at t: Double, still: Bool) -> (frame: MenuBarIcon.Frame, bob: Double) {
         if still { return (MenuBarIcon.Frame(), 0) }
+        // On the frame: tilt and bob step with the wings, not between them.
+        let t = (t * fps).rounded(.down) / fps
         let phi = (t * beatHz * 2 * .pi).truncatingRemainder(dividingBy: 2 * .pi)
-        // The recording bird's sway (`BirdMotion.Hover.tilt`, no drift), in half degrees.
-        let tilt = (2.5 * sin(t * 2 * .pi / 2.3) * 2).rounded() / 2
-        return (MenuBarIcon.frame(phi: phi, amp: amp), tilt)
+        // A small bob: the recording bird's rise and fall and downstroke lift, at two fifths.
+        let bob = -(1.0 * sin(t * 2 * .pi / 1.7) + 0.6 * amp * sin(phi))
+        return (MenuBarIcon.frame(phi: phi, amp: amp), bob)
     }
 }

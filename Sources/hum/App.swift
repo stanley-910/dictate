@@ -129,6 +129,12 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     private var modifierUpAt: Date?
     /// Counts recordings, so a double tap of Control never spans two.
     private var takeNumber = 0
+    /// The tutorial lesson this take is for (nil: an ordinary take), and the one
+    /// whose text is on its way, which goes to it rather than being pasted.
+    private var tutorialRun: TutorialModel?
+    private var tutorialDelivery: TutorialModel?
+    /// The stop was letting go of a held key: push to talk.
+    private var stopHeld = false
     /// A send decided before its text was ready, handed to `Paster` and not
     /// yet through its Return: the pill keeps showing it as a send.
     private var sendLanding = false
@@ -550,8 +556,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         case .escape:
             if recording { escapePressed() }
         case .pressed(let i):
+            if i == 0 { MainActor.assumeIsolated { setupWindow.shownTutorial?.keyDown = true } }
             act(.press, key: i)
         case .released(let i, let clean):
+            if i == 0 { MainActor.assumeIsolated { setupWindow.shownTutorial?.keyDown = false } }
             act(.release(clean: clean), key: i)
         case .chorded(let i):
             act(.chord, key: i)
@@ -625,6 +633,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             pressStarted = event == .press
             startRecording()
         case .stop:
+            if case .release = event { stopHeld = true }
             stopAndTranscribe()
         case .discard:
             discard()
@@ -662,7 +671,18 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         _ = ClipboardHistory.shared.takePastedByHand()
         muted = false
         setIcon(.recording)
-        if config.indicator {
+        let cancelAfter = config.cancelConfirmAfterSeconds
+        tutorialRun = MainActor.assumeIsolated { setupWindow.tutorialTake(cancelConfirmSeconds: cancelAfter) }
+        // A tutorial take: the plain pill, never the bird, centred in the window's slot.
+        indicator.pinned = tutorialRun == nil ? nil
+            : MainActor.assumeIsolated { setupWindow.pillSpot } ?? NSPoint(x: NSScreen.main?.frame.midX ?? 0, y: NSScreen.main?.frame.midY ?? 0)
+        if let t = tutorialRun { MainActor.assumeIsolated { t.handle(.started) } }
+        // While the real pill is up the tutorial's still one steps aside, and comes back as it goes.
+        indicator.onShown = tutorialRun.map { t in { shown in MainActor.assumeIsolated { t.pillLive = shown } } }
+        // The tutorial shows the keys under the pill; the hints would cover them.
+        if tutorialRun != nil { indicator.keyHints = [] }
+        else if config.pillKeyHints { indicator.keyHints = KeyHints.hints(config, pushToTalk: activeHotkey > 0) }
+        if config.indicator || tutorialRun != nil {
             indicator.position = config.indicatorPosition
             indicator.margin = config.indicatorMargin
             indicator.show(.recording)
@@ -759,10 +779,18 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         cancelArmTimer?.invalidate()
     }
 
+    /// Tells the take's lesson how it ended, and lets the pill go from the window.
+    private func endTutorialTake(_ event: TutorialModel.Event) {
+        guard let t = tutorialRun else { return }
+        tutorialRun = nil
+        MainActor.assumeIsolated { t.handle(event) }
+    }
+
     /// The pill's rewind let go: takes back that stretch of the recording.
     private func rewind(from cut: Int, to end: Int, keeping kept: [Rewind.Word]?) {
         guard recording else { return }
         dictation.rewind(from: cut, to: end, keeping: kept)
+        if let t = tutorialRun { MainActor.assumeIsolated { t.handle(.rewound) } }
         log(String(format: "rewound %.1f s, to %.1f s", Double(end - cut) / Recorder.targetRate, Double(cut) / Recorder.targetRate))
     }
 
@@ -772,6 +800,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         stopTimers()
         _ = dictation.stop()
         recording = false
+        endTutorialTake(.cancelled)
         // Only when nothing else is left: an earlier take still decoding keeps the bird.
         if state == .idle { indicator.cancelled() }
         showState()
@@ -787,6 +816,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         stopTimers()
         _ = dictation.stop(discard: true)
         recording = false
+        endTutorialTake(.cancelled)
         showState()
         log("discarded: the hotkey was part of a shortcut")
     }
@@ -804,10 +834,15 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         let micClosed = Date()
         recording = false
         let stopFlags = listener?.lastFlags ?? []
+        let held = stopHeld
+        stopHeld = false
         if dictation.isTooShort(seconds) {
+            endTutorialTake(.cancelled)
             showState()
             return
         }
+        tutorialDelivery = tutorialRun
+        endTutorialTake(.stopped(held: held))
         let target = NSWorkspace.shared.frontmostApplication
         // A lone modifier that started the take is the hotkey's own too: held while the
         // bird is tapped, it says nothing about the delivery.
@@ -1042,6 +1077,10 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             // replacements and dictionary run once, not twice.
             let transcript = config.withMenuPicks.reprocess(decoded, for: app)
             var text = transcript.text
+            if text.isEmpty, let t = tutorialDelivery {
+                tutorialDelivery = nil
+                MainActor.assumeIsolated { t.handle(.pasted("")) }
+            }
             if text.isEmpty {
                 // Silence, or speech too quiet for the gate: say so rather
                 // than leave the user waiting for text that is not coming.
@@ -1054,6 +1093,16 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             // (a hold key, a delivery pick for it): only the stop's count.
             let held = HeldModifiers.forDelivery(stop: stopFlags, now: currentFlags, own: ownFlags, nextRecording: recording)
             let chosen = gate == nil ? cfg.delivery(config.delivery(for: held), for: app) : .paste
+            // A tutorial take: into the window's lesson, not pasted anywhere. It is a
+            // send if it would have been one: ⌃ (the stop key's own) held on past the stop.
+            if let t = tutorialDelivery {
+                tutorialDelivery = nil
+                let sends = chosen == .send || (gate != nil && !ownFlags.isDisjoint(with: currentFlags))
+                MainActor.assumeIsolated { t.handle(sends ? .sent(text) : .pasted(text)) }
+                land(sends ? .sent : .pasted, take: takeNumber, id: startLanding())
+                log(sends ? "tutorial take sent" : "tutorial take landed")
+                return
+            }
             let front = NSWorkspace.shared.frontmostApplication
             let delivery = PasteTarget.delivery(chosen, stoppedIn: target?.processIdentifier, frontNow: front?.processIdentifier)
             /// Into the history once it has landed: `at` is when the paste
@@ -1190,6 +1239,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 }
             }
         case (_, .failure(let error)):
+            if let t = tutorialDelivery { tutorialDelivery = nil; MainActor.assumeIsolated { t.handle(.pasted("")) } }
             log("transcribe failed: \(error)")
             beep()
         }
@@ -1247,6 +1297,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         _ = add("Recordings…", .recordings, #selector(showRecordingsWindow), key: "r")
         _ = add("Dictionary…", .dictionary, #selector(showDictionary), key: "d")
         _ = add("Cheat Sheet…", .cheatSheet, #selector(showCheatSheet))
+        _ = add("Tutorial…", .tutorial, #selector(showTutorial))
         _ = add("Copy Last Transcript", .copy, #selector(copyLastTranscript))
         menu.addItem(NSMenuItem.separator())
         _ = add("Settings…", .settings, #selector(showSettings), key: ",")
@@ -1667,6 +1718,18 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     @objc private func showCheatSheet() {
         settingsWindow.model.scrollTarget = "cheat"
         settingsWindow.show(.dictionary)
+    }
+
+    /// The tutorial again, from its first lesson.
+    @objc private func showTutorial() {
+        setupWindow.onStep = { _ in }
+        setupWindow.onFinish = { log("tutorial finished") }
+        setupWindow.onClose = { [weak self] in
+            if self?.settingsWindow.isOpen != true { NSApp.setActivationPolicy(.accessory) }
+        }
+        log("tutorial opened")
+        let cancelAfter = config.cancelConfirmAfterSeconds
+        MainActor.assumeIsolated { setupWindow.showTutorial(settings: settingsWindow.model, cancelConfirmSeconds: cancelAfter) }
     }
 
     @objc private func showShortcuts() {

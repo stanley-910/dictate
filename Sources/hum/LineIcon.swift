@@ -4,7 +4,7 @@ import CoreAudio
 /// The design's 16-unit line icons for the menu bar menu, drawn as template
 /// images so they follow the menu's light, dark and highlighted text.
 enum LineIcon: String, CaseIterable {
-    case update, microphone, style, fillers, mute, recordings, dictionary, cheatSheet, copy, settings, shortcuts, quit
+    case update, microphone, style, fillers, mute, recordings, dictionary, cheatSheet, tutorial, copy, settings, shortcuts, quit
     case appearance, accessibility
     case laptop, headphones, phone, externalMic
 
@@ -24,6 +24,7 @@ enum LineIcon: String, CaseIterable {
         case .recordings: [.circle(8, 8, 6), .circle(8, 8, 2.2, filled: true)]
         case .dictionary: [.path("M3 3.2A1.2 1.2 0 0 1 4.2 2H13v10.5H4.2A1.2 1.2 0 0 0 3 13.7z"), .path("M3 13.7A1.2 1.2 0 0 0 4.2 14.9H13")]
         case .cheatSheet: [.rect(2.5, 2.5, 11, 11, r: 2), .path("M5.2 6h5.6M5.2 8.5h5.6M5.2 11h3")]
+        case .tutorial: [.circle(8, 8, 6), .path("M6.6 5.5v5L10.6 8z")]
         case .copy: [.rect(5.5, 5.5, 8, 8, r: 1.5), .path("M10.5 3.5V3a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5")]
         case .settings:
             [.path("M13.05 6.74L14.62 6.95L14.62 9.05L13.05 9.26L12.46 10.68L13.42 11.94L11.94 13.42L10.68 12.46L9.26 13.05L9.05 14.62L6.95 14.62L6.74 13.05L5.32 12.46L4.06 13.42L2.58 11.94L3.54 10.68L2.95 9.26L1.38 9.05L1.38 6.95L2.95 6.74L3.54 5.32L2.58 4.06L4.06 2.58L5.32 3.54L6.74 2.95L6.95 1.38L9.05 1.38L9.26 2.95L10.68 3.54L11.94 2.58L13.42 4.06L12.46 5.32Z"),

@@ -140,6 +140,9 @@ final class Indicator {
     var birdClockAlways = false { didSet { bird?.clockAlways = birdClockAlways } }
     /// The mode as shown changed (nil: hidden), for the menu bar icon.
     var onMode: ((Mode?) -> Void)?
+    /// The pill came up (true) or started to go (false): the tutorial shows its
+    /// still pill in the gap.
+    var onShown: ((Bool) -> Void)?
     /// The bird was tapped: stop the recording.
     var onBirdTap: (() -> Void)?
     /// Where the bird is on screen (nil: not shown), for clicks on it not to count as a shortcut.
@@ -162,6 +165,9 @@ final class Indicator {
     /// above it, which the bird's frames move.
     private var onBirdsClock: Bool { birdOn && (!revealed || bare) }
     var margin: CGFloat = 14
+    /// The pill's centre on screen, fixed: the tutorial pins it in its window.
+    /// Set before the show; the bird stays away while it is set.
+    var pinned: NSPoint?
 
     init() {
         let p = NSPanel(
@@ -239,7 +245,7 @@ final class Indicator {
 
     func show(_ mode: Mode) {
         endRewind(apply: false)
-        birdOn = birdEnabled
+        birdOn = birdEnabled && pinned == nil
         showCount += 1
         if !birdOn, let bird { bird.hide(.landed); birdLine.hide() }
         revealed = false
@@ -276,6 +282,7 @@ final class Indicator {
         }
         panel.orderFrontRegardless()
         updateHints()
+        onShown?(true)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.15
             panel.animator().alphaValue = 1
@@ -303,6 +310,7 @@ final class Indicator {
         endRewind(apply: false)
         shown = false
         onMode?(nil)
+        onShown?(false)
         // Whatever this take showed, a bird still up goes.
         // Held green as the pill is (`pastedHold`), then gone; a send nods as it goes.
         bird?.hide(mode == .sent ? .nod : mode == .pasted ? .landed : .fade)
@@ -904,6 +912,10 @@ final class Indicator {
         defer { placing = false }
         // A label may have widened it; it stays centred on the resting spot.
         let extra = (panel.frame.width - restingWidth) / 2
+        if let pinned {
+            panel.setFrameOrigin(NSPoint(x: (pinned.x - panel.frame.width / 2).rounded(), y: (pinned.y - panel.frame.height / 2).rounded()))
+            return
+        }
         if let saved = Indicator.savedOrigin,
            NSScreen.screens.contains(where: { $0.visibleFrame.insetBy(dx: -Indicator.size.width / 2, dy: 0).contains(saved) }) {
             panel.setFrameOrigin(NSPoint(x: saved.x - extra, y: saved.y))

@@ -55,16 +55,16 @@ import Testing
         #expect(Permission.screenRecording.pane.absoluteString.hasSuffix("Privacy_ScreenCapture"))
     }
 
-    /// Done's Gaz flies on the recording bird's slow stroke and sways, and holds
+    /// Done's Gaz flies on the recording bird's slow stroke and bobs, without tilting, and holds
     /// still at rest under Reduce Motion.
     @Test func flyingGazMovesUnlessReduceMotion() {
         let rest = FlyingGaz.pose(at: 0.3, still: true)
-        #expect(rest.frame == MenuBarIcon.Frame() && rest.tilt == 0)
+        #expect(rest.frame == MenuBarIcon.Frame() && rest.bob == 0)
         let times = stride(from: 0.0, to: 2.4, by: 1 / FlyingGaz.fps)
         let poses = Set(times.map { FlyingGaz.pose(at: $0, still: false).frame })
-        let tilts = times.map { FlyingGaz.pose(at: $0, still: false).tilt }
         #expect(poses.count >= 4)
-        #expect(tilts.max()! <= 2.5 && tilts.min()! >= -2.5 && tilts.max()! > 1)
+        let bobs = times.map { FlyingGaz.pose(at: $0, still: false).bob }
+        #expect(bobs.max()! - bobs.min()! > 1 && bobs.max()! - bobs.min()! < 3.5)
         // One stroke a little over a second: the slow beat of a quiet take.
         #expect(abs(1 / FlyingGaz.beatHz - 1.18) < 0.01)
     }
