@@ -421,15 +421,17 @@ struct GazImage: View {
     }
 }
 
-/// Gaz hovering as he does while you record: a slow wingbeat that lifts and
-/// drops him, and the coral heart pulsing inside. Still under Reduce Motion.
+/// Gaz flying as the recording bird does: the same held poses, the slow steady
+/// stroke of a quiet take with its rise and fall, and the same slow sway, drawn
+/// at 24 frames a second. No heart. Still under Reduce Motion.
 struct FlyingGaz: View {
     @Environment(\.accessibilityReduceMotion) private var still
-    static let beatHz = 2.4, pulseHz = 1.1, amp = 0.55
+    /// The recording bird's stroke when nobody is talking (`BirdFlight.Driver`, flying).
+    static let beatHz = 0.85, amp = 0.6, fps = 24.0
 
     var body: some View {
         if still { frame(at: 0) } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            TimelineView(.animation(minimumInterval: 1 / Self.fps)) { context in
                 frame(at: context.date.timeIntervalSinceReferenceDate)
             }
         }
@@ -437,19 +439,15 @@ struct FlyingGaz: View {
 
     private func frame(at t: Double) -> some View {
         let f = Self.pose(at: t, still: still)
-        return ZStack {
-            GazImage(image: MenuBarIcon.bird(f.frame))
-            if let heart = MenuBarIcon.overlay(.recording, update: false, pulse: f.pulse, frame: f.frame) {
-                Image(nsImage: heart).resizable().aspectRatio(contentMode: .fit)
-            }
-        }
+        return GazImage(image: MenuBarIcon.bird(f.frame)).rotationEffect(.degrees(f.tilt))
     }
 
-    /// The pose and heart step at time `t` (seconds).
-    static func pose(at t: Double, still: Bool) -> (frame: MenuBarIcon.Frame, pulse: Int) {
-        if still { return (MenuBarIcon.Frame(), 2) }
+    /// The pose and tilt (degrees, nose down positive) at time `t` in seconds.
+    static func pose(at t: Double, still: Bool) -> (frame: MenuBarIcon.Frame, tilt: Double) {
+        if still { return (MenuBarIcon.Frame(), 0) }
         let phi = (t * beatHz * 2 * .pi).truncatingRemainder(dividingBy: 2 * .pi)
-        let level = Float(0.5 + 0.5 * sin(t * pulseHz * 2 * .pi))
-        return (MenuBarIcon.frame(phi: phi, amp: amp), MenuBarIcon.pulseStep(level))
+        // The recording bird's sway (`BirdMotion.Hover.tilt`, no drift), in half degrees.
+        let tilt = (2.5 * sin(t * 2 * .pi / 2.3) * 2).rounded() / 2
+        return (MenuBarIcon.frame(phi: phi, amp: amp), tilt)
     }
 }
