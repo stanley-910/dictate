@@ -60,8 +60,6 @@ final class RecordingBird {
     var matchesBackground = false
     /// The time shows under it all take, not only while pointed at.
     var clockAlways = false
-    /// Off for the welcome tour's Gaz, who is not timing anything.
-    var showsClock = true
     private var lastLook = Date.distantPast
     private var shown = false
     private var hoverOffAt: Date?
@@ -154,21 +152,10 @@ final class RecordingBird {
     /// The way it faces: 1 right, -1 left.
     var facing: CGFloat { hover?.face ?? 1 }
 
-    /// Pops up on `screen` (the one with the pointer): at `home` if given (the
-    /// welcome tour's spot), else where it was dragged to, as a share of the
-    /// screen, else about `anchor`, where the pill would sit there.
-    /// Where its body is now, while shown.
-    var position: CGPoint? { shown ? hover?.pos : nil }
-
-    /// The body's position for a bird window at `origin`: `windowOrigin(for:)` undone.
-    static func position(ofWindowAt origin: NSPoint) -> CGPoint {
-        let size = BirdView.size, m = BirdView.margin
-        return CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height - m - box.height / 2)
-    }
-
-    /// `start`: where another bird is standing that this one takes the place of.
-    /// It starts there, as it is, without rising or fading in.
-    func show(anchor: NSRect, on screen: NSScreen?, home given: CGPoint? = nil, at start: CGPoint? = nil) {
+    /// Pops up on `screen` (the one with the pointer): where it was dragged
+    /// to, as a share of the screen, else about `anchor`, where the pill would
+    /// sit there.
+    func show(anchor: NSRect, on screen: NSScreen?) {
         leaving = nil
         panel.ignoresMouseEvents = false
         view.resetClock()
@@ -177,21 +164,15 @@ final class RecordingBird {
         lookCount += 1
         room = screen?.visibleFrame ?? CGRect(origin: .zero, size: CGSize(width: 1440, height: 900))
         let home: CGPoint
-        if let given {
-            home = given
-        } else if let f = RecordingBird.savedSpot {
+        if let f = RecordingBird.savedSpot {
             home = CGPoint(x: room.minX + f.x * room.width, y: room.minY + f.y * room.height)
         } else {
             home = CGPoint(x: anchor.midX, y: anchor.minY + RecordingBird.footprint.height / 2)
         }
         var h = BirdMotion.Hover(home: keptOnScreen(home), pointer: NSEvent.mouseLocation)
         h.face = RecordingBird.face(at: h.home, in: room)
-        if let start {
-            h.pos = start
-        } else {
-            // From a little below, so it rises as it pops in.
-            h.pos.y -= 14
-        }
+        // From a little below, so it rises as it pops in.
+        h.pos.y -= 14
         hover = h
         driver = BirdFlight.Driver()
         state = .recording
@@ -207,13 +188,9 @@ final class RecordingBird {
         hoverOffAt = nil
         step()
         panel.orderFrontRegardless()
-        if start != nil {
-            panel.alphaValue = 1
-        } else {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.15
-                panel.animator().alphaValue = 1
-            }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.15
+            panel.animator().alphaValue = 1
         }
         if screens == nil {
             screens = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -368,7 +345,7 @@ final class RecordingBird {
         driver.step(dt, level: state == .recording ? voice : 0, mode: still ? .idle : .flying)
         // The time shows while you point at it (or all take, `clockAlways`), only while it records; a
         // state with something to say says it there without pointing.
-        view.showClock = (hovered || clockAlways) && state == .recording && showsClock
+        view.showClock = (hovered || clockAlways) && state == .recording
         let said = look?(view.white)
         view.note = said?.note
         view.heartColour = said?.heart ?? PillStyle.coral

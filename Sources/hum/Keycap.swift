@@ -43,21 +43,8 @@ enum Keycap {
     /// For renders and tests: the keys to draw as held, instead of the keyboard's.
     static var pretendHeld: Set<CGKeyCode>?
 
-    /// Keys shown held a moment longer than they were: the hotkey is let go
-    /// almost as it is pressed, too soon to see. By key code, until when.
-    private static var latched: [CGKeyCode: Date] = [:]
-
-    /// Shows `keys` held for `seconds`, whatever the keyboard says.
-    static func latch(_ keys: [Key], for seconds: TimeInterval) {
-        let until = Date().addingTimeInterval(seconds)
-        for code in keys.flatMap(\.codes) { latched[code] = until }
-    }
-
     static func isHeld(_ key: Key) -> Bool {
         if let pretend = pretendHeld { return key.codes.contains(where: pretend.contains) }
-        let now = Date()
-        latched = latched.filter { $0.value > now }
-        if key.codes.contains(where: { latched[$0] != nil }) { return true }
         // A plain modifier by the flag macOS sets for it, after any remapping (System
         // Settings, Karabiner): what the hotkey itself answers to. A key's raw code can
         // belong to the key it was remapped from.

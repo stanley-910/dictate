@@ -144,10 +144,6 @@ final class Indicator {
     var onBirdTap: (() -> Void)?
     /// Where the bird is on screen (nil: not shown), for clicks on it not to count as a shortcut.
     var onBirdFrame: (([NSRect]) -> Void)?
-    /// While the welcome tour runs: the bird is shown, at this spot, whatever the setting.
-    var tourHome: (point: CGPoint, screen: NSScreen?)?
-    /// Where the tour's bird stands right now, so the take's bird starts there.
-    var tourBirdAt: (() -> CGPoint?)?
     private var bird: RecordingBird?
     /// The bird is this take's indicator: set at the show, so a setting changed
     /// mid-take only takes effect at the next one.
@@ -243,7 +239,7 @@ final class Indicator {
 
     func show(_ mode: Mode) {
         endRewind(apply: false)
-        birdOn = birdEnabled || tourHome != nil
+        birdOn = birdEnabled
         showCount += 1
         if !birdOn, let bird { bird.hide(.landed); birdLine.hide() }
         revealed = false
@@ -271,11 +267,7 @@ final class Indicator {
             // On the screen you are typing on, where the pill would rest there.
             let mouse = NSEvent.mouseLocation
             let screen = RecordingBird.focusedScreen() ?? NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-            if let tour = tourHome {
-                b.show(anchor: panel.frame, on: tour.screen, home: tour.point, at: tourBirdAt?())
-            } else {
-                b.show(anchor: screen.map { restingFrame(on: $0) } ?? panel.frame, on: screen)
-            }
+            b.show(anchor: screen.map { restingFrame(on: $0) } ?? panel.frame, on: screen)
             publishBirdFrame()
             birdFollowsMode()
             reschedule()

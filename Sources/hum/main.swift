@@ -107,10 +107,6 @@ case "update":
 case "uninstall":
     Setup.runScript("uninstall.sh", Array(args.dropFirst()))
 
-case "tour":
-    // hum tour: the running app starts Gaz's welcome tour.
-    DistributedNotificationCenter.default().postNotificationName(HumApp.startTourNote, object: nil, userInfo: nil, deliverImmediately: true)
-
 case "settings":
     // hum settings [PAGE]: the running app opens its Settings window.
     let page = args.count > 1 ? args[1].lowercased() : ""
@@ -140,7 +136,6 @@ case "help", "-h", "--help":
             [--check]       only say whether there is a newer release
     hum uninstall       remove hum, asking about models, settings and recordings
     hum doctor          check model, permissions, daemon and microphone
-    hum tour            show the welcome tour again
     hum settings [PAGE] open Settings in the running app (general, appearance, …)
     hum model [PATH]    load a GGUF (default: the configured one) and say what it is
     hum config          print config path and effective config
