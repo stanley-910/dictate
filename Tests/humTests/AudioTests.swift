@@ -48,6 +48,16 @@ struct AudioTests {
         #expect(Silence.speechSeconds(pcm, rate: Self.rate) < Silence.minSpeechSeconds)
     }
 
+    /// A soft voice on the MacBook mic in a quiet room or at a low input
+    /// volume: room 0.0007, speech 0.004-0.010 (2026-12-17), under the 0.01
+    /// `hum listen` holds speech to. It counts; the room alone does not.
+    @Test func softSpeechInAQuietRoomCounts() {
+        let room = { (s: Double) in Self.noise(s, amplitude: 0.0012) }
+        let soft = Self.tone(1.5, amplitude: 0.0085, hz: 300)
+        #expect(Silence.speechSeconds(room(1) + soft + room(1), rate: Self.rate) >= 1)
+        #expect(Silence.speechSeconds(room(3.5), rate: Self.rate) < Silence.minSpeechSeconds)
+    }
+
     @Test func speechCounts() {
         let pcm = Self.noise(1, amplitude: 0.002) + Self.tone(1, amplitude: 0.1) + Self.noise(1, amplitude: 0.002)
         let s = Silence.speechSeconds(pcm, rate: Self.rate)

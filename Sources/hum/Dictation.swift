@@ -206,7 +206,7 @@ final class Dictation {
         let live = levels.dropFirst(EndOfSpeech.warmupBlocks).filter { $0 > EndOfSpeech.deadRMS }.sorted()
         guard !live.isEmpty else { return true }
         let floor = live[Int(Double(live.count - 1) * 0.1)]
-        let over = live.count >= 5 ? max(EndOfSpeech.speechRMS, floor * EndOfSpeech.overFloor) : EndOfSpeech.speechRMS
+        let over = live.count >= 5 ? max(Silence.speechRMS, floor * EndOfSpeech.overFloor) : Silence.speechRMS
         let loud = live.reversed().prefix { $0 >= over }.count
         return Double(loud) * 0.1 < Silence.minSpeechSeconds
     }

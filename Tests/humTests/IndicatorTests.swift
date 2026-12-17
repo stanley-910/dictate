@@ -181,7 +181,9 @@ struct InputNoteTests {
         #expect(!Dictation.isSilent(noise(15, 0.008) + noise(1, 0.03) + noise(14, 0.008)))
         // A take too short to know its room: a short word is still sound.
         #expect(!Dictation.isSilent(noise(0.6, 0.03)))
-        #expect(Dictation.isSilent(noise(0.6, 0.004)))
+        #expect(Dictation.isSilent(noise(0.6, 0.003)))
+        // Soft speech (0.006) in a quiet room (0.0008) is sound, not silence.
+        #expect(!Dictation.isSilent(noise(1, 0.0008) + noise(1, 0.006) + noise(1, 0.0008)))
         // A click is not speech.
         #expect(Dictation.isSilent(noise(1.4, 0.008) + noise(0.1, 0.1) + noise(1.5, 0.008)))
     }

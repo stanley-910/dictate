@@ -128,6 +128,12 @@ enum Silence {
     /// Less speech than this and a piece is not decoded: on room noise or
     /// silence the model makes up "Thank you." and the like.
     static let minSpeechSeconds = 0.2
+    /// The least a 100 ms block can measure and still be speech in a take.
+    /// Below `EndOfSpeech.speechRMS` (0.01, set for AirPods), which dropped a
+    /// soft voice on the MacBook mic in a quiet room or at a low input volume:
+    /// room 0.0007, speech 0.004-0.010 (2026-12-17). The room rule above it
+    /// still decides in any room louder than 0.0016.
+    static let speechRMS: Float = 0.004
     /// The room estimate is capped here, the top of the rooms measured for
     /// `EndOfSpeech.overFloor`: in a clip that is talking from end to end the
     /// quietest tenth is speech, and the threshold would rise above it.
@@ -144,14 +150,14 @@ enum Silence {
     /// takes the low part of the voice with it.
     static let filteredSpeechRMS: Float = 0.004
 
-    /// Seconds of speech in `pcm`, by `hum listen`'s rule: blocks above
-    /// both `EndOfSpeech.speechRMS` and `EndOfSpeech.overFloor` times the room
+    /// Seconds of speech in `pcm`, by `hum listen`'s rule with a lower floor:
+    /// blocks above both `speechRMS` and `EndOfSpeech.overFloor` times the room
     /// (the quietest tenth of the blocks, at most `loudestRoom`). Only runs of two or more blocks
     /// count; a key click or a tap on the desk fills one. A loud steady
     /// rumble hides a voice from that rule, so when it finds nothing in a
     /// noisy room the same rule is tried on the audio above `rumbleHz`.
     static func speechSeconds(_ pcm: [Float], rate: Int) -> Double {
-        let (seconds, room) = speech(pcm, rate: rate, floor: EndOfSpeech.speechRMS)
+        let (seconds, room) = speech(pcm, rate: rate, floor: speechRMS)
         guard seconds < minSpeechSeconds, room > noisyRoom else { return seconds }
         return max(seconds, speech(highPass(pcm, rate: rate), rate: rate, floor: filteredSpeechRMS).seconds)
     }
