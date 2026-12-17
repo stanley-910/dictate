@@ -186,20 +186,7 @@ enum Silence {
     /// Seconds of speech by the rule above with `floor` as the least a
     /// speech block can measure, and the room's level before its cap.
     private static func speech(_ pcm: [Float], rate: Int, floor: Float) -> (seconds: Double, room: Float) {
-        let block = max(1, Int(blockSeconds * Double(rate)))
-        var levels: [Float] = []
-        var i = 0
-        while i + block <= pcm.count {
-            var e: Float = 0
-            for v in pcm[i..<(i + block)] { e += v * v }
-            levels.append((e / Float(block)).squareRoot())
-            i += block
-        }
-        // A mic still waking reads zeros; that is not the room.
-        let live = levels.filter { $0 > EndOfSpeech.deadRMS }.sorted()
-        guard !live.isEmpty else { return (0, 0) }
-        let heard = live[Int(Double(live.count - 1) * floorPercentile)]
-        let threshold = max(floor, min(loudestRoom, heard) * EndOfSpeech.overFloor)
+        guard let (levels, threshold, heard) = blocks(pcm[...], rate: rate, floor: floor) else { return (0, 0) }
         var run = 0, total = 0
         for level in levels + [0] {
             if level > threshold { run += 1; continue }
@@ -207,5 +194,42 @@ enum Silence {
             run = 0
         }
         return (Double(total) * blockSeconds, heard)
+    }
+
+    /// A run of this many 100 ms blocks of speech is where talk starts again:
+    /// longer than a click or a tap on the desk, which can fill two.
+    static let resumeBlocks = 3
+
+    /// Where talk starts in `pcm`, in samples: the first run of
+    /// `resumeBlocks` blocks of speech by the rule of `speechSeconds`.
+    /// nil when there is none.
+    static func speechStart(_ pcm: ArraySlice<Float>, rate: Int) -> Int? {
+        guard let (levels, threshold, _) = blocks(pcm, rate: rate, floor: speechRMS) else { return nil }
+        var run = 0
+        for (i, level) in levels.enumerated() {
+            run = level > threshold ? run + 1 : 0
+            if run == resumeBlocks { return pcm.startIndex + (i + 1 - run) * max(1, Int(blockSeconds * Double(rate))) }
+        }
+        return nil
+    }
+
+    /// The level of each whole 100 ms block of `pcm`, the level a block of
+    /// speech is over (at least `floor`, else `EndOfSpeech.overFloor` times
+    /// the room), and the room before its cap. nil when every block is dead.
+    private static func blocks(_ pcm: ArraySlice<Float>, rate: Int, floor: Float) -> (levels: [Float], threshold: Float, room: Float)? {
+        let block = max(1, Int(blockSeconds * Double(rate)))
+        var levels: [Float] = []
+        var i = pcm.startIndex
+        while i + block <= pcm.endIndex {
+            var e: Float = 0
+            for v in pcm[i..<(i + block)] { e += v * v }
+            levels.append((e / Float(block)).squareRoot())
+            i += block
+        }
+        // A mic still waking reads zeros; that is not the room.
+        let live = levels.filter { $0 > EndOfSpeech.deadRMS }.sorted()
+        guard !live.isEmpty else { return nil }
+        let heard = live[Int(Double(live.count - 1) * floorPercentile)]
+        return (levels, max(floor, min(loudestRoom, heard) * EndOfSpeech.overFloor), heard)
     }
 }

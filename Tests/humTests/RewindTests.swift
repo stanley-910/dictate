@@ -452,6 +452,34 @@ extension RewindTests {
         #expect(chunker.probeClip(at: end, threshold: 0.01, audio, done: true) == whole!.clip)
     }
 
+    /// After a rewind, the speaker paused 5 s in room noise louder than the
+    /// kept second measured (2026-12-17: "I want", pause, "to die"). The probe
+    /// skips that pause and a click in it, so it hears what is said next and
+    /// the seam can take the capital down; without that it heard only "I want".
+    @Test func aProbeAfterARewindSkipsThePauseToTheNextWords() {
+        let chunker = Chunker(maxSeconds: 30, maxPause: 0, rate: 16_000)
+        let room = { AudioTests.noise($0, amplitude: 0.0045) }
+        let click = AudioTests.tone(0.15, amplitude: 0.02)
+        let pcm = Self.talk(1) + click + room(5) + Self.talk(0.7) + room(0.5)
+        let end = 16_000, talkAt = Int(6.15 * 16_000)
+        let audio = LiveAudio(pcm).read
+        let plain = chunker.probeClipReach(at: end, threshold: Silence.minimumRMS, audio, done: true)!
+        let resumed = chunker.probeClipReach(at: end, threshold: Silence.minimumRMS, audio, done: true, resuming: true)!
+        #expect(end + plain.ahead < talkAt)
+        #expect(end + resumed.ahead > talkAt + Int(0.7 * 16_000))
+        #expect(Silence.speechSeconds(Array(resumed.clip.suffix(resumed.ahead)), rate: 16_000) >= 0.6)
+        // The pause kept is the probe's, not five seconds of it.
+        #expect(resumed.clip.count < end + Int(2.5 * 16_000))
+        // While the pause goes on, it waits for the words.
+        #expect(chunker.probeClipReach(at: end, threshold: Silence.minimumRMS, { audio($0.clamped(to: 0..<(5 * 16_000))) },
+                                       done: false, resuming: true) == nil)
+        // Talk resumed at once: nothing to skip.
+        let straight = Self.talk(1) + Self.talk(4)
+        let a = chunker.probeClipReach(at: end, threshold: 0.01, LiveAudio(straight).read, done: true)!
+        let b = chunker.probeClipReach(at: end, threshold: 0.01, LiveAudio(straight).read, done: true, resuming: true)!
+        #expect(a.clip == b.clip && a.ahead == b.ahead)
+    }
+
     /// Words estimated with the same start (one given no length) cannot be cut
     /// apart: the second stays with the first, and nothing traps.
     @Test func wordsWithTheSameStartStayTogether() {

@@ -287,15 +287,30 @@ extension Chunker {
     /// `probeClip`, and how far past `end` it reads. It reads nothing before
     /// `floor` (a rewind's cut: the audio before it may hold the start of a
     /// word taken back).
+    /// `resuming`: `end` is where a rewind left off, and the speaker may pause
+    /// there before going on, in a room the piece before (often a second,
+    /// with the mic waking) measured as quieter than it is. The side after
+    /// then starts `probePause` before talk starts again (`Silence.speechStart`),
+    /// within `probeLimit` of the cut, so the probe hears what is said next;
+    /// nil until that talk is in.
     func probeClipReach(at end: Int, threshold: Float, _ audio: (Range<Int>) -> [Float], done: Bool,
-                        floor: Int = 0) -> (clip: [Float], ahead: Int)? {
+                        floor: Int = 0, resuming: Bool = false) -> (clip: [Float], ahead: Int)? {
         let limit = Int(Self.probeLimit * Double(rate))
-        let after = audio(end..<(end + limit))
+        var lead = 0
+        if resuming {
+            let heard = audio(end..<(end + limit))
+            if let start = Silence.speechStart(heard[...], rate: rate) {
+                lead = max(0, start - Int(probePause * Double(rate)))
+            } else if !done && heard.count < limit {
+                return nil
+            }
+        }
+        let after = audio((end + lead)..<(end + lead + limit))
         guard let ahead = probeReach(after, threshold: threshold, complete: done) else { return nil }
         let before = audio(min(end, max(floor, end - limit))..<end)
         // Never nil: the side before is complete.
         let back = probeReach(before.reversed(), threshold: threshold, complete: true) ?? before.count
-        return (Array(before.suffix(back) + after.prefix(ahead)), min(ahead, after.count))
+        return (Array(before.suffix(back) + after.prefix(ahead)), lead + min(ahead, after.count))
     }
 }
 
@@ -361,6 +376,9 @@ struct Pieces {
         var short = false
         /// Whether it ends at a rewind's cut.
         var atCut = false
+        /// Whether it is the last piece a rewind kept, which meets what is
+        /// said after a pause to think: its probe skips that pause.
+        var resumes = false
         /// The words it was made of, with their places, when a rewind made it
         /// of a caption's words rather than a decode.
         var words: [Rewind.Word]?
@@ -449,7 +467,7 @@ struct Pieces {
             let part = parts[i]
             guard part.spoken else { parts[i].probed = true; continue }
             guard let (clip, ahead) = chunker.probeClipReach(at: part.end, threshold: part.threshold, audio, done: done,
-                                                             floor: cutBefore(i)) else { continue }
+                                                             floor: cutBefore(i), resuming: part.resumes) else { continue }
             parts[i].probed = true
             parts[i].probeEnd = part.end + ahead
             guard Silence.speechSeconds(clip, rate: chunker.rate) >= Silence.minSpeechSeconds else { continue }
@@ -552,6 +570,7 @@ struct Pieces {
             parts[last].probed = false
             parts[last].probe = nil
             parts[last].probeEnd = nil
+            parts[last].resumes = true
             if protect {
                 parts[last].rewound = true
                 parts[last].atCut = true

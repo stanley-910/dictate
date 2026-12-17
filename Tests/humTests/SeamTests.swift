@@ -87,6 +87,8 @@ struct SeamTests {
     @Test func aRewoundSeamNeverPutsAWordBack() {
         let probe = "I said both just to be clear"
         #expect(Seam.mend("I said.", "Just to be clear.", probe: probe, rewound: true) == ("I said", "just to be clear."))
+        // A rewind kept "I want"; "To die." was decoded on its own.
+        #expect(Seam.mend("I want", "To die.", probe: "I want to die.", rewound: true) == ("I want", "to die."))
         // Elsewhere a word lost at the cut is put back.
         #expect(Seam.mend("I said.", "Just to be clear.", probe: probe) == ("I said both", "just to be clear."))
         // A comma heard after the last word kept stays; one after the word taken does not come in.
