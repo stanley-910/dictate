@@ -203,12 +203,13 @@ enum PillStyle {
     /// over a dark backdrop (a white bird), deeper ones over a light one (a black bird),
     /// so they read on both.
     enum BirdTint {
-        case amber, violet, mint
+        case amber, violet, mint, grey
         func color(white: Bool) -> NSColor {
             switch self {
             case .amber: white ? PillStyle.amber : srgb(0xD98A0B)
             case .violet: white ? PillStyle.violet : srgb(0x7B55E0)
             case .mint: white ? PillStyle.mint : srgb(0x1FA055)
+            case .grey: white ? srgb(0x98989D) : srgb(0x8E8E93)
             }
         }
     }
@@ -224,6 +225,8 @@ enum PillStyle {
         let c = look.colors, bar = c.color(\.waveform)
         switch mode {
         case .recording: return Tone(light: c.color(\.recording), bars: bar, text: primaryText)
+        // Muted: the red light and the bars go grey; the clock runs on.
+        case .muted: return Tone(light: slate, bars: slate, text: secondaryText)
         case .armed:
             let amber = c.color(\.cancelArmed)
             return Tone(light: amber, bars: mix(bar, amber, 0.55), text: amber)

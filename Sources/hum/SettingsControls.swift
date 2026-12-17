@@ -222,6 +222,8 @@ struct ShortcutField: NSViewRepresentable {
     var dim = false
     /// A cancel key: Escape on its own records, a lone modifier doesn't.
     var forCancel = false
+    /// A key the tap swallows (mute, paste last): a lone modifier doesn't record.
+    var keyOnly = false
     /// Waits for keys as soon as it shows.
     var autoStart = false
     /// The row that already uses a key, which is then refused.
@@ -234,6 +236,7 @@ struct ShortcutField: NSViewRepresentable {
         v.onChange = onChange
         v.onRecording = onRecording
         v.forCancel = forCancel
+        v.keyOnly = keyOnly
         v.isTaken = isTaken
         if autoStart { DispatchQueue.main.async { v.beginRecording() } }
         return v
@@ -244,6 +247,7 @@ struct ShortcutField: NSViewRepresentable {
         v.onRecording = onRecording
         v.placeholder = placeholder
         v.forCancel = forCancel
+        v.keyOnly = keyOnly
         v.isTaken = isTaken
         v.dim = dim
         v.spec = spec
@@ -283,6 +287,7 @@ final class ShortcutRecorder: NSView {
 
     override var acceptsFirstResponder: Bool { true }
     var forCancel = false
+    var keyOnly = false
 
     func beginRecording() {
         guard !dim, window != nil else { return }
@@ -464,7 +469,7 @@ final class ShortcutRecorder: NSView {
         if held.isEmpty == false { refused = nil }
         let code = event.keyCode
         let names = Hotkey.modifierKeyCodes
-        guard !forCancel, let name = names.first(where: { $0.value == code })?.key else { return }
+        guard !forCancel, !keyOnly, let name = names.first(where: { $0.value == code })?.key else { return }
         let down = event.modifierFlags.intersection([.control, .option, .command, .shift, .function]).isEmpty == false
         if down {
             loneCandidate = loneCandidate == nil ? code : UInt16.max

@@ -87,7 +87,8 @@ final class HotkeyListener {
     /// code); `chorded` is a lone modifier's first other key or click.
     /// `controlDoubleTap`: `ControlTaps` saw two clean taps while
     /// `controlTapTake` was watching that take. `pasteLast`: `pasteLastKey` went down.
-    enum Event: Equatable { case pressed(Int), released(Int, clean: Bool), chorded(Int), escape, controlDoubleTap(take: Int), pasteLast }
+    /// `mute`: `muteKey` went down while `capturesEscape` (a take is running).
+    enum Event: Equatable { case pressed(Int), released(Int, clean: Bool), chorded(Int), escape, controlDoubleTap(take: Int), pasteLast, mute }
 
     private let hotkeys: [Hotkey]
     private let handler: (Event) -> Void
@@ -133,6 +134,10 @@ final class HotkeyListener {
     /// A key that pastes the last transcript again; swallowed.
     var pasteLastKey: Hotkey?
     private var pasteLastDown = false
+    /// A key that mutes the take; swallowed only while a take runs, as a
+    /// cancel key is, so it still reaches apps the rest of the time.
+    var muteKey: Hotkey?
+    private var muteDown = false
     private var lone: [LoneModifier]
     private var keyDown: [Bool]
     private var downAt: [Date?]
@@ -209,7 +214,9 @@ final class HotkeyListener {
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    /// Every event the tap sees; nil swallows it. Not private for tests,
+    /// which feed it events made, never posted.
+    func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
@@ -260,6 +267,18 @@ final class HotkeyListener {
             }
             if type == .keyUp, pasteLastDown {
                 pasteLastDown = false
+                return nil
+            }
+        }
+
+        if let key = muteKey?.keyCode, code == key, type == .keyDown || type == .keyUp {
+            if type == .keyDown, muteKey?.modifiersMatch(event.flags) == true, capturesEscape() {
+                if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { handler(.mute) }
+                muteDown = true
+                return nil
+            }
+            if type == .keyUp, muteDown {
+                muteDown = false
                 return nil
             }
         }

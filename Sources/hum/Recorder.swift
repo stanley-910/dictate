@@ -65,7 +65,7 @@ final class Recorder {
 
     func start(device: AudioInputDevice? = nil) throws {
         teardown()
-        lock.lock(); buffer.removeAll(keepingCapacity: true); _firstAudioAt = nil; lock.unlock()
+        lock.lock(); buffer.removeAll(keepingCapacity: true); _firstAudioAt = nil; _muted = false; lock.unlock()
         callbackQueue.sync { issueOpen = false }
         self.device = device
         reopens = 0
@@ -172,6 +172,26 @@ final class Recorder {
         return Array(buffer[index...])
     }
 
+    /// While true, what the mic hears is dropped and the take goes on. Coming
+    /// back leaves a pause (`muteGap`) where the mute was, so the words on
+    /// either side stay apart. Set on main.
+    var muted: Bool {
+        get { lock.withLock { _muted } }
+        set {
+            lock.withLock {
+                guard newValue != _muted else { return }
+                _muted = newValue
+                if !newValue, !buffer.isEmpty { buffer.append(contentsOf: Recorder.muteGap) }
+            }
+            // Quiet by choice, not a dead mic: the watch starts over.
+            if newValue { callbackQueue.async { [weak self] in self?.watch = DeadInput() } }
+        }
+    }
+    private var _muted = false
+    /// Half a second of quiet: a pause the model hears as one, short of a
+    /// long one (`maxPauseSeconds` would shorten it to 0.6 s anyway).
+    static let muteGap = [Float](repeating: 0, count: Int(targetRate / 2))
+
     /// Drops samples `range` of the recording; what came after moves up.
     func remove(_ range: Range<Int>) {
         lock.lock(); defer { lock.unlock() }
@@ -193,6 +213,10 @@ final class Recorder {
         let chunk = Array(UnsafeBufferPointer(
             start: buffer.pointee.mAudioData.assumingMemoryBound(to: Float.self), count: count))
         lock.lock()
+        if _muted {
+            lock.unlock()
+            return
+        }
         self.buffer.append(contentsOf: chunk)
         if _firstAudioAt == nil { _firstAudioAt = Date() }
         lock.unlock()

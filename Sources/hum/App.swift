@@ -200,7 +200,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             indicator.mode = .micIssue
         } else {
             indicator.note = nil
-            indicator.mode = cancelArmed ? .armed : nearMaximum ? .ending : .recording
+            indicator.mode = takeMode
         }
     }
 
@@ -459,6 +459,13 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             let at = Date()
             DispatchQueue.main.async { self?.modifiersChanged(flags, at: at) }
         }
+        if let spec = config.muteHotkey {
+            if let key = Hotkey.parse(spec), key.keyCode != nil, !hotkeys.contains(where: { $0.keyCode == key.keyCode && $0.modifiers == key.modifiers }) {
+                l.muteKey = key
+            } else {
+                log("bad muteHotkey: \(spec) (needs a key, not a lone modifier, and not the dictation hotkey)")
+            }
+        }
         if let spec = config.pasteLastHotkey {
             if let key = Hotkey.parse(spec), key.keyCode != nil, !hotkeys.contains(where: { $0.keyCode == key.keyCode && $0.modifiers == key.modifiers }) {
                 l.pasteLastKey = key
@@ -548,6 +555,8 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             cancel()
         case .pasteLast:
             pasteLast()
+        case .mute:
+            if recording { toggleMute() }
         }
     }
 
@@ -644,6 +653,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             advanceSend()
         }
         _ = ClipboardHistory.shared.takePastedByHand()
+        muted = false
         setIcon(.recording)
         if config.indicator {
             indicator.position = config.indicatorPosition
@@ -699,6 +709,22 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         if config.menuBarIcon != .bird, statusItem != nil { setIcon(iconState) }
     }
     private var cancelArmTimer: Timer?
+
+    /// `muteHotkey` pressed during this take: the mic's sound is dropped
+    /// until it is pressed again. A new take starts unmuted.
+    private var muted = false
+
+    /// What the indicator shows while a take runs with nothing else to say.
+    private var takeMode: Indicator.Mode { cancelArmed ? .armed : nearMaximum ? .ending : muted ? .muted : .recording }
+
+    private func toggleMute() {
+        muted.toggle()
+        dictation.recorder.muted = muted
+        log(muted ? "muted" : "unmuted")
+        // An armed cancel, the limit near or a mic issue keeps its own say.
+        if [.recording, .muted].contains(indicator.mode) { indicator.mode = takeMode }
+        if muted { heartLevel = 0; pulseHeart(0) }
+    }
     private let confirmWindow: TimeInterval = 2
 
     private func escapePressed() {
@@ -717,7 +743,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
             guard let self, self.recording else { return }
             self.cancelArmed = false
             self.setIcon(.recording)
-            self.indicator.mode = self.nearMaximum ? .ending : .recording
+            self.indicator.mode = self.takeMode
         }
     }
 

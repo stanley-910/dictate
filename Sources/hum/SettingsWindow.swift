@@ -614,6 +614,18 @@ struct ShortcutsPage: View {
                 }
                 LabeledContent {
                     HStack(spacing: 4) {
+                        ShortcutField(spec: c.muteHotkey, keyOnly: true, isTaken: { model.owner(of: $0, own: ("Mute", c.muteHotkey)) },
+                                      onChange: { model.set("muteHotkey", $0) },
+                                      onRecording: model.actions.suspendHotkeys).titleAligned()
+                        if c.muteHotkey != nil {
+                            iconButton("xmark", "Clear") { model.set("muteHotkey", nil as String?) }
+                        }
+                    }
+                } label: {
+                    Described("Mute", "Pauses the mic mid-take.")
+                }
+                LabeledContent {
+                    HStack(spacing: 4) {
                         ShortcutField(spec: c.pasteLastHotkey, isTaken: { model.owner(of: $0, own: ("Paste last transcript", c.pasteLastHotkey)) },
                                       onChange: { model.set("pasteLastHotkey", $0) },
                                       onRecording: model.actions.suspendHotkeys).titleAligned()

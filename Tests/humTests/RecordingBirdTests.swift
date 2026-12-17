@@ -416,7 +416,7 @@ struct RecordingBirdTests {
         let modes: [(Indicator.Mode, TimeInterval, Bool)] = [
             (.recording, 0, true), (.transcribing, 0.3, false), (.pasted, PillClock.fillIn / 2, false), (.sent, 0.1, false),
             (.copied, 0.1, false), (.armed, 0.1, false), (.ending, 0.1, false), (.micIssue, 0.1, false),
-            (.nothing, 0.1, false), (.recording, -1, false),
+            (.nothing, 0.1, false), (.recording, -1, false), (.muted, 0.1, true), (.noMic, 0.1, false),
         ]
         let columns: [(white: Bool, wave: PillLook.Wave)] = [(false, .halftone), (true, .halftone), (false, .bars), (true, .bars)]
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(cell.width * scale) * columns.count, pixelsHigh: Int(cell.height * scale) * modes.count,
@@ -445,11 +445,13 @@ struct RecordingBirdTests {
                 w.decodeStart = now.addingTimeInterval(-max(0, age))
                 w.frozenNow = now
                 if age < 0 { w.sinkFrom = now.addingTimeInterval(-WaveView.sinkSeconds / 2) }
+                // Muted sinks flat over its first frames, then holds.
+                if mode == .muted { for _ in 0..<40 { w.tick() } }
                 let said = Indicator.birdSays(mode, white: col.white, note: nil, remaining: 5)
                 b.note = said.note
                 b.heartColour = said.heart
                 b.showClock = hovered
-                for _ in 0..<10 { b.show(phi: 0, amp: 0, face: 1, heart: [.recording, .armed, .ending, .micIssue].contains(mode) ? 1.1 : nil, waves: [], clock: "1:42") }
+                for _ in 0..<10 { b.show(phi: 0, amp: 0, face: 1, heart: Indicator.takeModes.contains(mode) ? 1.1 : nil, waves: [], clock: "1:42") }
                 let wi = NSImage(size: w.bounds.size, flipped: w.isFlipped) { r in w.draw(r); return true }
                 let bi = NSImage(size: bird, flipped: true) { r in b.draw(r); return true }
                 let x0 = (cell.width - bird.width) / 2, waveX = x0 + bird.width / 2 + (RecordingBird.spanMid - 18) * RecordingBird.unit - waveW / 2

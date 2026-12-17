@@ -25,7 +25,7 @@ final class Indicator {
     /// `sent`: the Return went too: the wave is already green from the send, so the border lights instead.
     /// A send's text pastes before its Return: the clock stops there and the border lights plain
     /// (`pastedAhead`), turning green when the Return goes.
-    enum Mode { case recording, armed, ending, micIssue, noMic, transcribing, nothing, silent, sendArmed, copied, pasted, sent }
+    enum Mode { case recording, muted, armed, ending, micIssue, noMic, transcribing, nothing, silent, sendArmed, copied, pasted, sent }
 
     private let panel: NSPanel
     private let wave = WaveView()
@@ -70,7 +70,7 @@ final class Indicator {
     /// frozen decode time is the label's alone.
     static func animationAge(_ mode: Mode, now: Date, since: Date, takeStart: Date, decodeStart: Date) -> TimeInterval {
         switch mode {
-        case .recording: return now.timeIntervalSince(takeStart)
+        case .recording, .muted: return now.timeIntervalSince(takeStart)
         case .transcribing, .sendArmed: return now.timeIntervalSince(decodeStart)
         default: return now.timeIntervalSince(since)
         }
@@ -462,7 +462,7 @@ final class Indicator {
     private var rewinding: Bool { wave.edit != nil }
     /// The modes of a take still recording: where a rewind may open, and after
     /// which recording takes over again when it closes.
-    static let takeModes: Set<Mode> = [.recording, .armed, .ending, .micIssue]
+    static let takeModes: Set<Mode> = [.recording, .muted, .armed, .ending, .micIssue]
 
     /// `dx`: points the fingers moved, left negative.
     private func scrolled(_ dx: CGFloat) {
@@ -637,7 +637,7 @@ final class Indicator {
     /// The hints show while a take records, not mid-rewind; under the pill,
     /// or over it when the pill sits too low for them.
     private func updateHints() {
-        let wanted = shown && !rewinding && collapsedFrame == nil && !keyHints.isEmpty && [.recording, .armed, .ending, .micIssue].contains(mode)
+        let wanted = shown && !rewinding && collapsedFrame == nil && !keyHints.isEmpty && Indicator.takeModes.contains(mode)
             && (!birdOn || revealed) && !bare
         if wanted {
             let pill = panel.frame
@@ -717,7 +717,7 @@ final class Indicator {
     private func birdFollowsMode() {
         guard let bird else { return }
         switch mode {
-        case .recording, .armed, .ending, .micIssue: bird.state = .recording
+        case .recording, .muted, .armed, .ending, .micIssue: bird.state = .recording
         case .transcribing, .sendArmed: bird.state = .transcribing
         case .pasted, .sent, .nothing, .silent, .copied, .noMic: bird.state = .done
         }
@@ -736,6 +736,8 @@ final class Indicator {
             let violet = PillStyle.BirdTint.violet.color(white: white)
             return (remaining.map { BirdNote(text: PillClock.countdown(max(0, $0)), color: violet, mono: true) }, violet)
         case .micIssue: return (BirdNote(text: note ?? PillClock.noInput), PillStyle.coral)
+        // Muted: the heart goes grey, and the still waveform says the rest.
+        case .muted: return (nil, PillStyle.BirdTint.grey.color(white: white))
         case .noMic: return (BirdNote(text: note ?? PillClock.noMic), PillStyle.coral)
         case .nothing: return (BirdNote(text: PillClock.tooQuiet), PillStyle.coral)
         case .silent: return (BirdNote(text: PillClock.noSpeech), PillStyle.coral)
@@ -982,7 +984,7 @@ enum PillClock {
     static func tick(_ mode: Indicator.Mode, elapsed: TimeInterval, moving: Bool, remaining: TimeInterval?,
                      reduceMotion: Bool = false) -> Tick {
         switch mode {
-        case .recording:
+        case .recording, .muted:
             // The timer turns over each second even while the waveform is still.
             return moving ? .frames : .countdown(first: untilNextSecond(elapsed))
         case .armed, .micIssue, .noMic, .nothing, .silent:
@@ -1040,7 +1042,7 @@ enum PillClock {
     static func shown(_ mode: Indicator.Mode, now: Date, since: Date, takeStart: Date, decodeStart: Date,
                       decodedIn: TimeInterval?, pastedAt: Date?) -> TimeInterval {
         switch mode {
-        case .recording: return now.timeIntervalSince(takeStart)
+        case .recording, .muted: return now.timeIntervalSince(takeStart)
         case .transcribing: return now.timeIntervalSince(decodeStart)
         case .sendArmed: return (pastedAt ?? now).timeIntervalSince(decodeStart)
         case .pasted, .sent: return decodedIn ?? 0
@@ -1051,7 +1053,7 @@ enum PillClock {
     /// The text drawn beside the dot; nil draws only the waveform.
     static func label(_ mode: Indicator.Mode, elapsed: TimeInterval, remaining: TimeInterval?, note: String?) -> String? {
         switch mode {
-        case .recording: return clock(elapsed)
+        case .recording, .muted: return clock(elapsed)
         case .armed: return escape
         case .ending: return remaining.map(countdown)
         case .micIssue: return note ?? noInput
@@ -1069,6 +1071,7 @@ enum PillClock {
     static func spoken(_ mode: Indicator.Mode, elapsed: TimeInterval, remaining: TimeInterval?, note: String?) -> String {
         switch mode {
         case .recording: return "Recording"
+        case .muted: return "Muted"
         case .armed: return "Press Escape again to cancel"
         case .ending: return remaining.map { "Stops in \(countdown($0))" } ?? "Stopping soon"
         case .micIssue: return note ?? noInput
@@ -1387,6 +1390,7 @@ final class WaveView: NSView {
         case .recording, .armed, .ending: return true
         case .micIssue: return !flat || WaveView.normalize(target) > 0
         case .nothing, .silent, .noMic: return !flat
+        case .muted: return !flat
         case .transcribing, .sendArmed: return !reduceMotion
         case .copied: return false
         case .pasted: return Date().timeIntervalSince(since) < PillClock.fillIn + PillClock.frame
@@ -1417,6 +1421,11 @@ final class WaveView: NSView {
             guard !reduceMotion else { return false }
             phase += PillClock.sendStep
             if phase > PillClock.sendEnd { phase = PillClock.sendStart }
+        case .muted:
+            // The mic is off: what was drawn sinks to nothing, then holds still.
+            guard !flat else { return false }
+            current = 0
+            history = history.map { $0 < 0.01 ? 0 : $0 * 0.8 }
         case .nothing, .silent, .noMic:
             // Flatten what was drawn; over the bird the bars stay, greyed.
             guard !flat, !bare else { return false }
@@ -1654,7 +1663,7 @@ final class WaveView: NSView {
             cg.saveGState()
             defer { cg.restoreGState() }
             // Nothing heard: the bars grey out, in the bird's colour let down.
-            if mode == .nothing || mode == .silent { cg.setAlpha(0.4) }
+            if mode == .nothing || mode == .silent || mode == .muted { cg.setAlpha(0.4) }
             if look.wave == .bars { drawBars(from: start, mid: mid, color: bareColor, elapsed: elapsed) } else { drawStrip(from: start, mid: mid, color: bareColor, elapsed: elapsed) }
             return
         }

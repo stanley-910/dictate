@@ -52,6 +52,9 @@ struct Config: Codable {
     var doubleTapControlCancels: Bool = true
     /// A hotkey that pastes the last transcript again (never sends); nil = none.
     var pasteLastHotkey: String? = nil
+    /// While recording, a key that mutes the mic and unmutes it again: the
+    /// take goes on, and nothing said while muted is kept. nil = none.
+    var muteHotkey: String? = nil
     /// Put the previous clipboard back after pasting.
     var restoreClipboard: Bool = true
     /// Memory the clipboard history may hold in images and files, in MiB
@@ -351,6 +354,7 @@ struct Config: Codable {
         ownModifierGraceSeconds = try c.decodeIfPresent(Double.self, forKey: .ownModifierGraceSeconds) ?? d.ownModifierGraceSeconds
         doubleTapControlCancels = try c.decodeIfPresent(Bool.self, forKey: .doubleTapControlCancels) ?? d.doubleTapControlCancels
         pasteLastHotkey = try c.decodeIfPresent(String.self, forKey: .pasteLastHotkey)
+        muteHotkey = try c.decodeIfPresent(String.self, forKey: .muteHotkey)
         clipboardRichMiB = try c.decodeIfPresent(Int.self, forKey: .clipboardRichMiB) ?? d.clipboardRichMiB
         restoreClipboard = try c.decodeIfPresent(Bool.self, forKey: .restoreClipboard) ?? d.restoreClipboard
         restoreClipboardAfterSeconds = try c.decodeIfPresent(Double.self, forKey: .restoreClipboardAfterSeconds) ?? d.restoreClipboardAfterSeconds

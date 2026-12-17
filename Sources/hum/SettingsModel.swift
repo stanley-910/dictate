@@ -204,6 +204,7 @@ final class SettingsModel: ObservableObject {
         if let h = config.holdHotkey { used.append(("Push to talk", h)) }
         used += config.cancelKeys.map { ("Cancel", $0) }
         if let p = config.pasteLastHotkey { used.append(("Paste last transcript", p)) }
+        if let m = config.muteHotkey { used.append(("Mute", m)) }
         if let i = used.firstIndex(where: { $0.row == own.row && $0.spec == own.spec }) { used.remove(at: i) }
         return used.first { entry in
             guard let other = Hotkey.parse(entry.spec) else { return false }
