@@ -16,6 +16,10 @@ struct StopField: NSViewRepresentable {
     var value: Double
     var spec: Spec
     var onChange: (Double) -> Void
+    /// `onChange` on every stop a drag or scroll passes, for a cheap live
+    /// preview; otherwise once, as it is let go of, since a write per stop
+    /// makes the drag stutter.
+    var live = false
     /// The value is let go of (a drag ends, a typed value lands); for writes
     /// that should happen once, like the pill's transparency.
     var onCommit: () -> Void = {}
@@ -26,7 +30,9 @@ struct StopField: NSViewRepresentable {
         v.spec = spec
         v.onChange = onChange
         v.onCommit = onCommit
-        v.value = value
+        v.live = live
+        // While a drag or scroll moves it, the field shows its own value.
+        if !v.moving { v.value = value }
     }
 
     /// Lines up with its row's title.
@@ -72,12 +78,21 @@ struct StopField: NSViewRepresentable {
 final class StopFieldView: NSView, NSTextFieldDelegate {
     static let width: CGFloat = 96
     static let height: CGFloat = 30
+    /// Points of sideways drag per stop.
+    static let dragStep: CGFloat = 10
     private static let capHeight: CGFloat = 22
 
     var spec = StopField.Spec(stops: [0], format: { "\($0)" }) { didSet { needsDisplay = true } }
     var value: Double = 0 { didSet { if value != oldValue { needsDisplay = true; setAccessibilityValue(spec.format(value)) } } }
     var onChange: (Double) -> Void = { _ in }
     var onCommit: () -> Void = {}
+    var live = false
+    /// A drag, scroll or wheel spin is moving the value; it is reported once it stops.
+    private(set) var moving = false
+    /// The value last reported, so letting go without a change reports nothing.
+    private var reported: Double?
+    /// A mouse wheel has no end to its spin: it is let go of after a pause.
+    private var wheelWork: DispatchWorkItem?
 
     private var hovering = false { didSet { needsDisplay = true } }
     /// "Highest is 60 s", said in red under the value for a moment.
@@ -144,6 +159,12 @@ final class StopFieldView: NSView, NSTextFieldDelegate {
         }
     }
 
+    /// Taken away mid-move (the page or window changes): what it moved to is kept.
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, moving { settle() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     override func resetCursorRects() { addCursorRect(capsule, cursor: .resizeLeftRight) }
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
@@ -155,9 +176,21 @@ final class StopFieldView: NSView, NSTextFieldDelegate {
             let end = up ? spec.stops.last : spec.stops.first
             return say((up ? "Highest is " : "Lowest is ") + spec.format(end ?? value))
         }
+        if !moving { moving = true; reported = value }
         value = next
-        onChange(next)
+        if live { onChange(next) }
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    /// Let go of: reports the value it settled on, once.
+    private func settle() {
+        wheelWork?.cancel()
+        wheelWork = nil
+        let was = reported
+        moving = false
+        reported = nil
+        if let was, value != was, !live { onChange(value) }
+        onCommit()
     }
 
     private func say(_ text: String) {
@@ -181,41 +214,52 @@ final class StopFieldView: NSView, NSTextFieldDelegate {
             scrolled -= up ? 24 : -24
             step(up: up)
         }
-        if event.phase == .ended || event.momentumPhase == .ended { scrolled = 0; onCommit() }
-        else if event.phase == [] && event.momentumPhase == [] { onCommit() }
+        // A coast after the fingers lift moves it again, and is let go of at its own end.
+        if [.ended, .cancelled].contains(where: { event.phase == $0 || event.momentumPhase == $0 }) {
+            scrolled = 0
+            settle()
+        } else if event.phase == [] && event.momentumPhase == [] {
+            wheelWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.settle() }
+            wheelWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         if event.clickCount == 2 { return beginEditing() }
-        // Drag sideways: one stop per 14 points.
+        // Drag sideways: one stop per `dragStep` points.
         var last = event.locationInWindow.x
         while let e = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), e.type == .leftMouseDragged {
-            while abs(e.locationInWindow.x - last) >= 14 {
+            while abs(e.locationInWindow.x - last) >= Self.dragStep {
                 let up = e.locationInWindow.x > last
-                last += up ? 14 : -14
+                last += up ? Self.dragStep : -Self.dragStep
                 step(up: up)
             }
+            displayIfNeeded()
         }
-        onCommit()
+        settle()
     }
 
     override func keyDown(with event: NSEvent) {
         switch Int(event.keyCode) {
-        case 126, 124: step(up: true); onCommit()     // ↑ →
-        case 125, 123: step(up: false); onCommit()    // ↓ ←
+        case 126, 124: step(up: true); settle()     // ↑ →
+        case 125, 123: step(up: false); settle()    // ↓ ←
         case 36, 76: beginEditing()                    // Return, Enter
         default: super.keyDown(with: event)
         }
     }
 
-    override func accessibilityPerformIncrement() -> Bool { step(up: true); onCommit(); return true }
-    override func accessibilityPerformDecrement() -> Bool { step(up: false); onCommit(); return true }
+    override func accessibilityPerformIncrement() -> Bool { step(up: true); settle(); return true }
+    override func accessibilityPerformDecrement() -> Bool { step(up: false); settle(); return true }
 
     // MARK: Typing
 
     private func beginEditing() {
         guard editor == nil else { return }
+        // A scroll still under way is let go of first.
+        if moving { settle() }
         let f = NSTextField(frame: capsule)
         f.stringValue = String(format: "%g", value)
         f.alignment = .right
@@ -263,6 +307,15 @@ final class StopFieldView: NSView, NSTextFieldDelegate {
         endEditing(keep: true)
     }
 
-    /// For tests: a stop up or down, as one scroll notch.
-    func nudge(up: Bool) { step(up: up) }
+    /// For tests: a stop up or down, as one arrow key.
+    func nudge(up: Bool) { step(up: up); settle() }
+
+    /// For tests: a stop passed by a drag still under way.
+    func moveWithoutLettingGo(up: Bool) { step(up: up) }
+
+    /// For tests: stops passed in one drag, reported as it is let go of.
+    func drag(stops: Int) {
+        for _ in 0..<abs(stops) { step(up: stops > 0) }
+        settle()
+    }
 }

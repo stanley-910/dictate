@@ -28,6 +28,16 @@ struct SettingsModelTests {
         #expect(m.problem == nil)
     }
 
+    /// Dragging the pill's text size shows in the preview at once, and is written once, as it is let go.
+    @Test func theFontSizeDragIsWrittenOnce() throws {
+        let (m, url) = try model(#"{"pillFontSize": 11.5}"#)
+        m.draftFontSize = 13
+        #expect(m.previewConfig.pillFontSize == 13 && m.config.pillFontSize == 11.5)
+        m.commitFontSize()
+        guard case .number(13) = try read(url)["pillFontSize"] else { Issue.record("not written"); return }
+        #expect(m.draftFontSize == nil && m.config.pillFontSize == 13)
+    }
+
     /// What a phrase gives is worked out once, and again when the settings change.
     @Test func aPhrasesResultFollowsTheSettings() throws {
         let (m, _) = try model(#"{"replacements": []}"#)

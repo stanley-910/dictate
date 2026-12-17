@@ -400,7 +400,7 @@ struct AppearancePage: View {
             }
             Section {
                 VStack(spacing: 10) {
-                    PillPreview(look: look, state: model.previewState, typeface: PillStyle.Typeface(model.config))
+                    PillPreview(look: look, state: model.previewState, typeface: PillStyle.Typeface(model.previewConfig))
                         .frame(height: 96)
                         .help("Hover to play")
                     Segments(selection: $model.previewState, options: PillPreview.State.allCases.map { ($0, $0.title) })
@@ -424,9 +424,10 @@ struct AppearancePage: View {
                     Described("Font", "For the pill and the key hints. Any font in Font Book, or a font file.")
                 }
                 LabeledContent("Size") {
-                    StopField(value: model.config.pillFontSize, spec: StopField.Spec(stops: [9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13, 14, 15, 16]) {
-                        String(format: "%g pt", $0)
-                    }) { model.set("pillFontSize", $0) }
+                    // The preview follows each stop; the file is written as it is let go.
+                    StopField(value: model.draftFontSize ?? model.config.pillFontSize,
+                              spec: StopField.Spec(stops: [9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13, 14, 15, 16]) { String(format: "%g pt", $0) },
+                              onChange: { model.draftFontSize = $0 }, live: true, onCommit: { model.commitFontSize() })
                     .titleAligned()
                 }
                 Toggle(isOn: model.toggle(\.pillTransparent, "pillTransparent")) {
@@ -441,7 +442,7 @@ struct AppearancePage: View {
                                    onEditingChanged: { editing in if !editing { model.commitTransparency() } })
                             StopField(value: look.transparency, spec: StopField.Spec(stops: [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80], integer: true) {
                                 "\(Int($0))%"
-                            }, onChange: { model.dragTransparency($0) }, onCommit: { model.commitTransparency() })
+                            }, onChange: { model.dragTransparency($0) }, live: true, onCommit: { model.commitTransparency() })
                             .titleAligned()
                         }
                     }

@@ -57,4 +57,34 @@ import Testing
         #expect(seen == [15, 20, 42, 60])
         #expect(field.value == 60)
     }
+
+    /// A drag moves the value it shows on every stop, but reports it once, as it
+    /// is let go of: a write per stop made dragging stutter. Back where it began, nothing.
+    @Test func aDragReportsOnceAsItIsLetGo() {
+        let field = StopFieldView(frame: NSRect(x: 0, y: 0, width: StopFieldView.width, height: StopFieldView.height))
+        var seen: [Double] = [], commits = 0
+        field.spec = confirm
+        field.value = 10
+        field.onChange = { seen.append($0) }
+        field.onCommit = { commits += 1 }
+        field.drag(stops: 3)
+        #expect(seen == [30] && field.value == 30 && !field.moving)
+        field.drag(stops: 0)
+        field.drag(stops: 2)
+        field.drag(stops: -2)
+        #expect(seen == [30, 60, 30])
+        // A live field reports each stop as it passes.
+        field.live = true
+        field.drag(stops: 2)
+        #expect(seen == [30, 60, 30, 45, 60])
+        #expect(commits == 5)
+        // Taken out of its window mid-drag, it keeps what it moved to.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(field)
+        field.live = false
+        field.moveWithoutLettingGo(up: false)
+        field.removeFromSuperview()
+        #expect(seen.last == 45 && !field.moving)
+    }
 }

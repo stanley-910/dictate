@@ -147,6 +147,23 @@ final class SettingsModel: ObservableObject {
         draftLook = draft
     }
 
+    /// The pill's text size as a drag moves it, before it is written.
+    @Published var draftFontSize: Double?
+
+    /// The config with the size being dragged in, for the preview.
+    var previewConfig: Config {
+        var c = config
+        if let d = draftFontSize { c.pillFontSize = d }
+        return c
+    }
+
+    /// The size let go of: written once, and only if it moved.
+    func commitFontSize() {
+        guard let d = draftFontSize else { return }
+        draftFontSize = nil
+        if d != config.pillFontSize { set("pillFontSize", d) }
+    }
+
     /// The slider let go: written once, and only if it moved.
     func commitTransparency() {
         guard let draft = draftLook else { return }
