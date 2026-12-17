@@ -307,13 +307,4 @@ enum Rewind {
     static func kept(_ ends: [Int], cut: Int) -> Int {
         ends.prefix { $0 <= cut }.count
     }
-
-    /// What VoiceOver says as a rewind opens.
-    static func announcement(opened: Bool) -> String { "Rewind" }
-
-    /// What VoiceOver says as a rewind closes: how much it cut, or that it cut nothing.
-    static func announcement(cut: Int, end: Int, rate: Int) -> String {
-        guard cut < end, rate > 0 else { return "Rewind closed" }
-        return String(format: "Cut %.1f seconds", Double(end - cut) / Double(rate))
-    }
 }
