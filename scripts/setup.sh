@@ -25,7 +25,6 @@ APP="$HOME/Applications/Hum.app"
 BIN_IN_APP="$APP/Contents/MacOS/hum"
 LABEL="cc.stanleywang.hum"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-DAEMON_LOG="$STATE/hum.log"
 SETUP_LOG="$DATA/setup.log"
 # Settings and models from before the rename to Hum, moved over first so
 # they are read below; the rest moves once Hum is installed.
@@ -309,7 +308,7 @@ fi
 
 printf '\n'
 note "${B}Ready.${N} This downloads what is missing, builds hum (a few minutes) and installs it"
-note "to ~/Applications. You can leave it running; it will ask for you at the permissions step."
+note "to ~/Applications. Then Hum opens and walks you through the rest."
 if [ "$INTERACTIVE" = 1 ] && ! yes "Start?" y; then printf '      Nothing changed.\n'; exit 0; fi
 
 # ---------- work ----------
@@ -380,9 +379,8 @@ elif [ -f "$PLIST" ]; then
   rm -f "$PLIST"
 fi
 
-log_start=0; [ -f "$DAEMON_LOG" ] && log_start=$(wc -c <"$DAEMON_LOG" | tr -d ' ')
 quietly "Install to ~/Applications" "$ROOT/scripts/install.sh" --no-build || die "Could not install."
-[ "$login" = 1 ] && ok "Starts when you log in" || { open "$APP"; ok "Started"; }
+[ "$login" = 1 ] && ok "Starts when you log in"
 
 mkdir -p "$bin_dir"
 ln -sf "$BIN_IN_APP" "$bin_dir/hum"
@@ -391,83 +389,26 @@ if [ "$add_path" = 1 ] && ! grep -qs '.local/bin' "$HOME/.zprofile"; then
 fi
 ok "\`hum\` command in ${bin_dir/#$HOME/~}"
 
-# ---------- permissions and a first try ----------
+# ---------- hand over to Hum ----------
 
-# new_log: what the daemon logged since it was started above.
-new_log() { [ -f "$DAEMON_LOG" ] && tail -c +"$((log_start + 1))" "$DAEMON_LOG" || true; }
-# drain_tty: what was typed or pasted without Return, into TYPED. The
-# terminal holds a partial line until it leaves canonical mode.
-drain_tty() {
-  local saved; saved="$(stty -g </dev/tty)"
-  stty -icanon min 0 time 2 </dev/tty
-  TYPED="$(dd bs=4096 count=1 </dev/tty 2>/dev/null)"
-  stty "$saved" </dev/tty
-}
-# wait_log OK_PATTERN SECONDS: until a new log line matches, Enter skips.
-# Returns 0 on a match, 1 on Enter or timeout. Text typed (or pasted) here
-# also ends the wait, and is left in TYPED.
-wait_log() {
-  local t0=$SECONDS; TYPED=""
-  while [ $((SECONDS - t0)) -lt "$2" ]; do
-    new_log | grep -q "$1" && return 0
-    if [ "$INTERACTIVE" = 1 ]; then
-      if IFS= read -r -t 1 TYPED </dev/tty; then sleep 1.5; new_log | grep -q "$1" && return 0; return 1; fi
-      # A paste with no Return stays in the terminal's line; take it so it
-      # does not end up at the shell prompt afterwards.
-      if new_log | grep -q "$1"; then
-        sleep 1; drain_tty
-        return 0
-      fi
-    else sleep 1; fi
-  done
-  return 1
-}
-
-step "Permissions"
+# Hum's own window does the rest: a new install's setup (permissions, then a
+# hands-on tutorial) opens as it starts, so the terminal does not wait on it.
+# Started at login, it is already starting: open brings it to the front (a
+# second copy quits at once), and Hum shows setup rather than Settings then.
 hk="$(hotkey_name "$hotkey")"
-if [ "$INTERACTIVE" = 0 ]; then
-  dim "Open Hum and finish its setup window: Microphone and Accessibility."
-elif wait_log " ready: " 5; then
-  ok "Accessibility already allowed"
+open "$APP"
+step "Hum is open"
+if [ -f "$STATE/setup-due" ]; then
+  note "Its setup window takes it from here: permissions, then a short tutorial."
 else
-  note "Hum opens a setup window. Allow ${B}Microphone${N} and ${B}Accessibility${N} there;"
-  note "hum does nothing without them. Screen Recording is optional."
-  dim "Waiting… (press Enter to skip)"
-  if wait_log " ready: " 600; then ok "Accessibility allowed"
-  else warn "Not allowed yet. Finish the setup window, or turn on Hum under Privacy & Security > Accessibility."; fi
-fi
-
-step "Try it"
-if [ "$INTERACTIVE" = 1 ] && new_log | grep -q " ready: "; then
-  note "Press ${B}$hk${N}, say a sentence, then press ${B}$hk${N} again."
-  note "The menu bar dot turns red while it listens. The text is typed here, at the prompt below."
-  dim "(press Enter to skip)"
-  printf '      %s›%s ' "$C" "$N"
-  if wait_log "transcribed \|no speech" 180; then
-    sleep 0.5
-    if new_log | grep -q "no speech"; then
-      printf '\n'; warn "It heard no speech. Check the input in the menu bar dot's menu, or run: hum doctor"
-    else
-      printf '\n'
-      [ -n "$TYPED" ] && note "Heard: ${B}$TYPED${N}"
-      ok "It works."
-    fi
-  else
-    [ -n "$TYPED" ] || printf '\n'
-    dim "Skipped."
-  fi
-else
-  dim "Once permissions are allowed: press $hk, talk, press it again."
+  note "Press ${B}$hk${N} to dictate. ${B}Tutorial…${N} in its menu bar menu shows you around again."
 fi
 
 # ---------- done ----------
 
-printf '\n%sdictate is installed.%s\n\n' "$G$B" "$N"
+printf '\n%sHum is installed.%s\n\n' "$G$B" "$N"
 cat <<EOF
-  ${B}Hum${N}      $hk to start and stop, or hold it while you talk. Escape cancels.
-               Hold Shift as you stop to copy instead of typing; Option to also press Return.
-  ${B}Menu bar${N}     the dot: microphone, recent recordings, style, quit.
-  ${B}Settings${N}     ${CONFIG/#$HOME/~}  ${D}(changes apply as you save)${N}
+  ${B}Settings${N}     in Hum's menu bar menu
   ${B}Commands${N}     hum doctor           check that everything works
                hum setup            change model or hotkey
                hum update           get the newest release

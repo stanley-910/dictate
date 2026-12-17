@@ -1250,6 +1250,11 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
     /// A click on Hum in the Dock, or opening the app again, opens Settings:
     /// with it closed there is nothing else to show.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // Setup not finished (the installer opens Hum as it ends): its window, not Settings.
+        if setupWindow.isOpen || FileManager.default.fileExists(atPath: Config.setupDue.path) {
+            if !setupWindow.isOpen { showSetup() } else { MainActor.assumeIsolated { NSApp.activate(ignoringOtherApps: true) } }
+            return true
+        }
         // With the menu bar icon hidden this is the way back to Settings: always shown.
         if !flag || config.menuBarIcon == .hidden { settingsWindow.show() }
         return true

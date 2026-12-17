@@ -50,8 +50,9 @@ command on your PATH, and opens Hum, which shows a setup window:
 - **Your data.** Check for updates (once a day, the only network call Hum
   makes) and Keep your last take, both on.
 
-The installer then has you dictate a first sentence into the terminal to
-check it all works. The setup window opens at each launch until you finish it.
+Then pressing your shortcut turns the window into a short hands-on tutorial:
+press to talk, hold to talk, send, and rewind. The installer finishes as soon
+as Hum is open; the setup window opens at each launch until you finish it.
 
 A new install keeps only its last take (the audio, what the model heard and
 what Hum wrote, replaced by the next take) and no transcript history; more of
