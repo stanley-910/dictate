@@ -37,6 +37,8 @@ final class Dictation {
     func start() throws {
         live = nil
         let device = AudioDevices.resolve(configured: config.microphone, preferBuiltIn: config.preferBuiltInMic)
+        // None resolved and none connected: nothing to record from.
+        if device == nil, AudioDevices.inputDevices().isEmpty { throw HumError.noMicrophone }
         inputName = device?.name ?? "default input"
         try recorder.start(device: device)
         if !holding {

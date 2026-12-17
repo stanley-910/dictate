@@ -933,12 +933,15 @@ enum HumError: Error, CustomStringConvertible {
     case modelMissing(String)
     case notLoaded
     case audio(String)
+    /// No input device is connected.
+    case noMicrophone
 
     var description: String {
         switch self {
         case .modelMissing(let p): return "model not found at \(p); run: hum setup"
         case .notLoaded: return "model not loaded"
         case .audio(let m): return "audio: \(m)"
+        case .noMicrophone: return "no microphone connected"
         }
     }
 }

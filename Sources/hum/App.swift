@@ -204,6 +204,33 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         }
     }
 
+    /// A take could not start: the bird or pill says why for a moment, unless
+    /// an earlier take is still showing.
+    private func noMicrophone(_ error: Error) {
+        guard state == .idle else { return }
+        hideWork?.cancel()
+        indicator.note = Self.startFailureNote(error)
+        indicator.show(.noMic)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.hideWork = nil
+            guard self.state == .idle else { return }
+            self.indicator.hide()
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.noMicHold, execute: work)
+    }
+
+    /// How long the no-microphone note stays: long enough to read.
+    static let noMicHold: TimeInterval = 1.6
+
+    /// The words for a take that could not start: nil for no microphone
+    /// (`PillClock.noMic`), else that the mic would not open.
+    static func startFailureNote(_ error: Error) -> String? {
+        if case HumError.noMicrophone = error { return nil }
+        return "Mic unavailable"
+    }
+
     /// The pill's words for `Recorder.onInputIssue`'s reason; nil keeps its own ("No input").
     static func inputNote(_ reason: String) -> String? {
         if reason.hasPrefix("switched to ") { return "Using " + reason.dropFirst("switched to ".count) }
@@ -601,6 +628,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
         } catch {
             log("\(error)")
             beep()
+            noMicrophone(error)
             return
         }
         let ms = Int(Date().timeIntervalSince(t0) * 1000)

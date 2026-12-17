@@ -25,7 +25,7 @@ final class Indicator {
     /// `sent`: the Return went too: the wave is already green from the send, so the border lights instead.
     /// A send's text pastes before its Return: the clock stops there and the border lights plain
     /// (`pastedAhead`), turning green when the Return goes.
-    enum Mode { case recording, armed, ending, micIssue, transcribing, nothing, silent, sendArmed, copied, pasted, sent }
+    enum Mode { case recording, armed, ending, micIssue, noMic, transcribing, nothing, silent, sendArmed, copied, pasted, sent }
 
     private let panel: NSPanel
     private let wave = WaveView()
@@ -232,7 +232,7 @@ final class Indicator {
         didSet { wave.endsAt = endsAt; changed(realign: true) }
     }
 
-    /// Shown in `.micIssue` in place of `PillClock.noInput`.
+    /// Shown in `.micIssue` in place of `PillClock.noInput`, and in `.noMic` in place of `PillClock.noMic`.
     var note: String? {
         didSet { wave.note = note; changed(realign: false) }
     }
@@ -719,7 +719,7 @@ final class Indicator {
         switch mode {
         case .recording, .armed, .ending, .micIssue: bird.state = .recording
         case .transcribing, .sendArmed: bird.state = .transcribing
-        case .pasted, .sent, .nothing, .silent, .copied: bird.state = .done
+        case .pasted, .sent, .nothing, .silent, .copied, .noMic: bird.state = .done
         }
     }
 
@@ -736,6 +736,7 @@ final class Indicator {
             let violet = PillStyle.BirdTint.violet.color(white: white)
             return (remaining.map { BirdNote(text: PillClock.countdown(max(0, $0)), color: violet, mono: true) }, violet)
         case .micIssue: return (BirdNote(text: note ?? PillClock.noInput), PillStyle.coral)
+        case .noMic: return (BirdNote(text: note ?? PillClock.noMic), PillStyle.coral)
         case .nothing: return (BirdNote(text: PillClock.tooQuiet), PillStyle.coral)
         case .silent: return (BirdNote(text: PillClock.noSpeech), PillStyle.coral)
         case .copied: return (BirdNote(text: PillClock.copied), PillStyle.coral)
@@ -965,6 +966,8 @@ enum PillClock {
     /// Drawn in a flat badge after a first Escape.
     static let escape = "⎋"
     static let noInput = "No input"
+    /// The hotkey found no microphone to record from.
+    static let noMic = "No microphone"
     static let tooQuiet = "Too quiet"
     static let noSpeech = "No speech"
     static let copied = "Copied"
@@ -982,7 +985,7 @@ enum PillClock {
         case .recording:
             // The timer turns over each second even while the waveform is still.
             return moving ? .frames : .countdown(first: untilNextSecond(elapsed))
-        case .armed, .micIssue, .nothing, .silent:
+        case .armed, .micIssue, .noMic, .nothing, .silent:
             return moving ? .frames : .idle
         case .ending:
             if moving { return .frames }
@@ -1052,6 +1055,7 @@ enum PillClock {
         case .armed: return escape
         case .ending: return remaining.map(countdown)
         case .micIssue: return note ?? noInput
+        case .noMic: return note ?? noMic
         case .transcribing: return self.elapsed(elapsed)
         case .nothing: return tooQuiet
         case .silent: return noSpeech
@@ -1068,6 +1072,7 @@ enum PillClock {
         case .armed: return "Press Escape again to cancel"
         case .ending: return remaining.map { "Stops in \(countdown($0))" } ?? "Stopping soon"
         case .micIssue: return note ?? noInput
+        case .noMic: return note ?? noMic
         case .transcribing: return "Transcribing"
         case .nothing: return tooQuiet
         case .silent: return noSpeech
@@ -1381,7 +1386,7 @@ final class WaveView: NSView {
         // Recording runs from the start, sound or not: it is listening.
         case .recording, .armed, .ending: return true
         case .micIssue: return !flat || WaveView.normalize(target) > 0
-        case .nothing, .silent: return !flat
+        case .nothing, .silent, .noMic: return !flat
         case .transcribing, .sendArmed: return !reduceMotion
         case .copied: return false
         case .pasted: return Date().timeIntervalSince(since) < PillClock.fillIn + PillClock.frame
@@ -1412,7 +1417,7 @@ final class WaveView: NSView {
             guard !reduceMotion else { return false }
             phase += PillClock.sendStep
             if phase > PillClock.sendEnd { phase = PillClock.sendStart }
-        case .nothing, .silent:
+        case .nothing, .silent, .noMic:
             // Flatten what was drawn; over the bird the bars stay, greyed.
             guard !flat, !bare else { return false }
             current = 0
@@ -1645,7 +1650,7 @@ final class WaveView: NSView {
             // Inset the same both ends, so it sits centred.
             let start = PillStyle.rightInset
             guard let cg = NSGraphicsContext.current?.cgContext else { return }
-            if mode == .micIssue { return drawFlatLine(from: start, mid: mid) }
+            if mode == .micIssue || mode == .noMic { return drawFlatLine(from: start, mid: mid) }
             cg.saveGState()
             defer { cg.restoreGState() }
             // Nothing heard: the bars grey out, in the bird's colour let down.

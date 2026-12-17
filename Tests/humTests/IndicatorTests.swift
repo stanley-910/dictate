@@ -107,6 +107,19 @@ struct InputNoteTests {
         #expect(HumApp.inputNote("silent") == nil)
     }
 
+    /// The hotkey with no microphone says so, still and tangerine like No input,
+    /// and a mic that would not open says that instead.
+    @Test func noMicrophoneSaysSo() {
+        #expect(HumApp.startFailureNote(HumError.noMicrophone) == nil)
+        #expect(HumApp.startFailureNote(HumError.audio("cannot open input (-50)")) == "Mic unavailable")
+        #expect(PillClock.label(.noMic, elapsed: 0, remaining: nil, note: nil) == "No microphone")
+        #expect(PillClock.label(.noMic, elapsed: 0, remaining: nil, note: "Mic unavailable") == "Mic unavailable")
+        #expect(PillClock.spoken(.noMic, elapsed: 0, remaining: nil, note: nil) == "No microphone")
+        #expect(PillStyle.tone(.noMic).light == PillStyle.tone(.micIssue).light)
+        #expect(PillClock.tick(.noMic, elapsed: 0, moving: false, remaining: nil) == .idle)
+        #expect(HumApp.noMicHold >= 1.2)
+    }
+
     /// No speech is a mic problem as far as the user can act on it: the same light as No input.
     @Test func tooQuietLooksLikeNoInput() {
         #expect(PillStyle.tone(.nothing).light == PillStyle.tone(.micIssue).light)

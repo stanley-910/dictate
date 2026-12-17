@@ -269,6 +269,7 @@ struct RecordingBirdTests {
         (.armed, "⎋", true, "amber"),
         (.ending, "0:05", false, "violet"),
         (.micIssue, "No input", false, "coral"),
+        (.noMic, "No microphone", false, "coral"),
         (.nothing, "Too quiet", false, "coral"),
         (.silent, "No speech", false, "coral"),
         (.copied, "Copied", false, "coral"),
