@@ -721,6 +721,8 @@ final class Indicator {
         case .transcribing, .sendArmed: bird.state = .transcribing
         case .pasted, .sent, .nothing, .silent, .copied, .noMic: bird.state = .done
         }
+        // The text is in: the shroud leaves from its rim as the bird holds.
+        bird.landing = mode == .pasted || mode == .sent
     }
 
     /// What the bird says in `mode`: the line under it, shown without pointing, and its
@@ -820,8 +822,10 @@ final class Indicator {
     private lazy var birdLine = BirdLinePanel()
 
     private func updateBirdLine() {
+        bird?.rewindFrame = rewinding ? panel.frame : nil
         guard birdOn, revealed, bare, !rewinding, let bird, bird.isShown, let line = bird.line else {
             birdLine.hide()
+            bird?.lineShown = nil
             return
         }
         let r = bird.restingFrame
@@ -830,6 +834,7 @@ final class Indicator {
         let visible = (bird.panel.screen ?? NSScreen.main)?.visibleFrame ?? r
         birdLine.show(line, place: { Indicator.birdLineOrigin(size: $0, home: home, face: bird.facing, visible: visible) },
                       alpha: line.alpha * bird.panel.alphaValue)
+        bird.lineShown = (birdLine.panel.frame, line.alpha)
     }
 
     /// Where the bird's time or note goes: behind it, under its wing and level with its

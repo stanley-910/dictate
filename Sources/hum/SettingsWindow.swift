@@ -387,7 +387,7 @@ struct AppearancePage: View {
                 Toggle(isOn: Binding(get: { model.config.birdMatchesBackground },
                                      set: { on in model.set("birdMatchesBackground", on); if on { BirdBackdrop.ask() } })) {
                     Described("Match the background", BirdBackdrop.allowed || !model.config.birdMatchesBackground
-                              ? "Black or white for what's under the bird and its waveform. Needs Screen Recording; Hum only looks at the few pixels under them."
+                              ? "Black or white for what's under the bird and its waveform, with a soft cloud behind them where it's busy. Needs Screen Recording; Hum only looks at the small patch round them."
                               : "Screen Recording is off for Hum, so the bird follows light and dark mode. Turn it on in System Settings › Privacy & Security › Screen Recording.")
                 }
                 .disabled(RecordingLook(model.config) != .bird)

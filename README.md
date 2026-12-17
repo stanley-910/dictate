@@ -41,7 +41,8 @@ command on your PATH, and opens Hum, which shows a setup window:
 
 - **Permissions.** Microphone and Accessibility are needed; Screen Recording
   is optional, for looks: the recording bird and its waveform turn black or
-  white to stand out from what is behind them. Hum looks only at a small
+  white to stand out from what is behind them, with a soft cloud behind
+  them where it is busy. Hum looks only at a small
   patch around the bird, about once a second, and never saves or sends a
   picture. Each Open Settings button opens the right list in System Settings
   and copies Hum's path; drag the bird from the window into the list, or
@@ -395,11 +396,14 @@ recordings and history, the signing certificate and the downloaded source.
   the background, or the menu bar menu's Accessibility › Match the
   Background) makes the bird and its waveform black or white for what is
   actually under them, so they show on a white page in dark mode; the state
-  colours deepen over light to stay readable. It needs Screen Recording:
+  colours deepen over light to stay readable. Where what is under them still
+  fights the ink (text, a light/dark edge), a soft, grainy cloud in the ground's
+  own colour gathers behind the bird, its waveform and its time, and goes as
+  the text lands. It needs Screen Recording:
   turning it on makes a real screen-capture request, so macOS lists Hum under
-  Screen Recording and asks; if it is still off, that list opens to switch it on. Hum then looks at the patch under the bird and
-  its waveform as it appears, when you drop it, and about once a second: a still a few
-  pixels across, of everything but Hum's own windows, never a recording.
+  Screen Recording and asks; if it is still off, that list opens to switch it on. Hum then looks at the patch round the bird,
+  its waveform and its time as it appears, when you drop it, and about once a second: a still
+  about a hundred cells across, of everything but Hum's own windows, never a recording.
   Without the permission it keeps to light and dark mode. A new install
   asks once, after Accessibility, and the installer says why first; an
   existing setup is never asked unprompted.

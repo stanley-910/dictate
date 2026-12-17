@@ -42,6 +42,8 @@ final class RecordingBird {
 
     let panel: NSPanel
     private let view: BirdView
+    /// The cloud behind it where what is under it fights its ink (`BirdShroud`).
+    private let shroud = BirdShroud()
     private var timer: Timer?
     private var last = Date()
     private var t = 0.0
@@ -60,6 +62,17 @@ final class RecordingBird {
     var matchesBackground = false
     /// The time shows under it all take, not only while pointed at.
     var clockAlways = false
+    /// Where its time or note shows and how far it has faded in (nil: not shown), from `Indicator`.
+    var lineShown: (frame: NSRect, alpha: CGFloat)?
+    /// The rewind panel's frame while it is open (nil: not rewinding): the shroud grows
+    /// over it, and looks again as it opens and closes.
+    var rewindFrame: NSRect? {
+        didSet { if (rewindFrame == nil) != (oldValue == nil), shown { pickColour() } }
+    }
+    /// This take has had a look at what is under it, so a failed look keeps its ink.
+    private var sawBackdrop = false
+    /// The text landed: its shroud leaves from the rim as it holds.
+    var landing = false { didSet { if landing, !oldValue { shroud.land() } } }
     private var lastLook = Date.distantPast
     private var shown = false
     private var hoverOffAt: Date?
@@ -181,6 +194,11 @@ final class RecordingBird {
         view.state = .recording
         shown = true
         clockSecond = -1
+        landing = false
+        lineShown = nil
+        rewindFrame = nil
+        sawBackdrop = false
+        shroud.begin(under: panel.level)
         pickColour()
         t = 0
         last = Date()
@@ -217,20 +235,31 @@ final class RecordingBird {
     private func pickColour() {
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         lastLook = Date()
-        guard matchesBackground, BirdBackdrop.allowed, let screen, let h = hover else {
+        guard matchesBackground, BirdBackdrop.allowed, let screen, let h = hover, let spot = shroudSpot() else {
             setWhite(dark)
+            shroud.clear()
             return
         }
-        // The patch under the bird's body where it rests, and up over its waveform
-        // (down, when the waveform sits under it at the top of the screen): one look for both.
-        let rect = RecordingBird.lookedAt(home: h.home, room: room, face: h.face)
+        // One look at the patch the shroud covers, a cell every 2 points: the bird's ink
+        // from under its body and waveform (`lookedAt`), and the shroud's colour and the
+        // need of each part from the rest.
+        let ink = RecordingBird.lookedAt(home: h.home, room: room, face: h.face)
+        let rect = spot.frame.intersection(screen.frame)
+        guard !rect.isNull, rect.width >= 2, rect.height >= 2 else { return }
         let count = lookCount
         // Always called on main: from its timer, a show or a drag.
         MainActor.assumeIsolated {
-            BirdBackdrop.sample(rect, on: screen) { [weak self] l in
+            BirdBackdrop.sample(rect, on: screen, width: Int(rect.width / 2), height: Int(rect.height / 2)) { [weak self] patch in
                 // Only for this take and this spot, and only if it still matches the background.
                 guard let self, self.shown, self.lookCount == count, self.matchesBackground else { return }
-                self.setWhite(BirdBackdrop.white(luminance: l, systemDark: dark, wasWhite: self.view.white))
+                // A failed look keeps the ink and the cloud as they were until the next.
+                guard let patch else {
+                    if !self.sawBackdrop { self.setWhite(dark) }
+                    return
+                }
+                self.sawBackdrop = true
+                self.setWhite(BirdBackdrop.white(luminance: patch.luminance(in: ink), systemDark: dark, wasWhite: self.view.white))
+                self.shroud.look(patch, at: spot, white: self.view.white)
             }
         }
     }
@@ -278,6 +307,7 @@ final class RecordingBird {
         shown = false
         lookCount += 1
         state = .done
+        shroud.leave(style.seconds)
         // Going, it can't be tapped, scrolled or dragged: its click exemption is gone already.
         panel.ignoresMouseEvents = true
         if hovered { hovered = false; onHover?(false) }
@@ -365,9 +395,21 @@ final class RecordingBird {
         // windows, and light or dark mode can change too.
         if now.timeIntervalSince(lastLook) >= 1 { pickColour() }
         onFrame?()
+        if let spot = shroudSpot() {
+            shroud.step(dt, at: spot, pose: view.poseID, line: lineShown?.alpha ?? 0, alpha: panel.alphaValue, still: still)
+        }
     }
 
     private func origin(for pos: CGPoint) -> NSPoint { RecordingBird.windowOrigin(for: pos) }
+
+    /// Where its shroud goes, by where it rests: its waveform's bars as `Indicator`
+    /// places them, and its time where it shows.
+    private func shroudSpot() -> BirdShroud.Spot? {
+        guard let h = hover else { return nil }
+        let resting = NSRect(origin: origin(for: h.home), size: BirdView.size)
+        let bars = Indicator.bareBars(birdResting: resting, visible: room, spanOffset: RecordingBird.spanOffset(face: h.face))
+        return BirdShroud.spot(home: h.home, face: h.face, wave: bars, line: lineShown?.frame, room: room, rewind: rewindFrame)
+    }
 
     private func place(_ pos: CGPoint) {
         let origin = origin(for: pos)
@@ -396,6 +438,7 @@ final class RecordingBird {
         h.vel = .zero
         hover = h
         place(CGPoint(x: h.pos.x, y: h.pos.y + shownBob))
+        if let spot = shroudSpot() { shroud.move(spot) }
     }
 
     /// Let go: it stays where it was dropped, on that screen, and opens at the same
@@ -574,7 +617,7 @@ final class BirdView: NSView {
         needsDisplay = true
     }
 
-    private var poseID: Int {
+    var poseID: Int {
         let key = amp > 0 ? BirdFlight.key(phi) : 0
         let step = amp > 0 ? max(1, Int((min(1, amp) * 8).rounded())) : 0
         return key * 16 + step
