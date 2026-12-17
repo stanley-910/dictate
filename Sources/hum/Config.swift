@@ -296,6 +296,11 @@ struct Config: Codable {
         case bottomLeft = "bottom-left", bottomRight = "bottom-right"
     }
 
+    /// The modifier held past the stop to send, as a keycap ("⌃"); nil when none sends.
+    var sendKeycap: String? {
+        ["control", "option", "command", "shift"].first { modifiers[$0] == .send }.map(ShortcutRecorder.display)
+    }
+
     /// Flags for every modifier named in `modifiers`.
     var deliveryModifierFlags: CGEventFlags {
         var f: CGEventFlags = []

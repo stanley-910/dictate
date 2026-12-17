@@ -147,7 +147,8 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     @MainActor func tutorialTake(cancelConfirmSeconds: Double) -> TutorialModel? {
         guard let window, window.isVisible, NSApp.isActive, let model else { return nil }
         if model.tutorial == nil, model.step == .done {
-            let t = TutorialModel(hotkey: model.settings.config.hotkey, cancelConfirmSeconds: cancelConfirmSeconds)
+            let t = TutorialModel(hotkey: model.settings.config.hotkey, sendKey: model.settings.config.sendKeycap,
+                                  cancelConfirmSeconds: cancelConfirmSeconds)
             t.finish = { [weak model] in model?.finish() }
             withAnimation(.easeOut(duration: 0.15)) { model.tutorial = t }
             onTutorial()
@@ -165,7 +166,8 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     @MainActor func showTutorial(settings: SettingsModel, cancelConfirmSeconds: Double) {
         show(settings: settings, at: .done)
         guard let model else { return }
-        let t = TutorialModel(hotkey: model.settings.config.hotkey, cancelConfirmSeconds: cancelConfirmSeconds)
+        let t = TutorialModel(hotkey: model.settings.config.hotkey, sendKey: model.settings.config.sendKeycap,
+                              cancelConfirmSeconds: cancelConfirmSeconds)
         t.finish = { [weak model] in model?.finish() }
         model.tutorial = t
     }

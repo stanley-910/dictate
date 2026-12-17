@@ -74,6 +74,21 @@ import Testing
         #expect(finished == 1)
     }
 
+    /// The send lesson names the key that sends, and is skipped when none does.
+    @Test func sendLessonFollowsTheSendKey() {
+        let option = TutorialModel(lesson: .send, sendKey: "⌥")
+        option.handle(.started)
+        #expect(option.line.contains("keep holding ⌥"))
+        let none = TutorialModel(lesson: .hold, sendKey: nil)
+        #expect(none.lessons == [.toggle, .hold, .rewind])
+        none.next()
+        #expect(none.lesson == .rewind)
+        var c = Config()
+        #expect(c.sendKeycap == "⌃")
+        c.modifiers = ["shift": .copy]
+        #expect(c.sendKeycap == nil)
+    }
+
     /// The keys light as they are: modifiers from the keyboard, the key from the shortcut.
     @Test func keysLightAsPressed() {
         #expect(TutorialKeys.isDown("⌃", flags: .control, keyDown: false))

@@ -46,6 +46,9 @@ import SwiftUI
     /// The rewind lesson: a rewind was made in the take now pasted.
     @Published private(set) var rewound = false
     let hotkey: String
+    /// The key held past the stop to send, as a keycap; nil when none sends,
+    /// and the send lesson is skipped.
+    let sendKey: String?
     let cancelConfirmSeconds: Double
     var finish: () -> Void = {}
     /// The shortcut's key (its non-modifier part) is down now.
@@ -59,14 +62,17 @@ import SwiftUI
     private var heldThisTake = false
     private var advance: DispatchWorkItem?
 
-    init(lesson: Lesson = .toggle, hotkey: String = "control+space", cancelConfirmSeconds: Double = 10) {
+    init(lesson: Lesson = .toggle, hotkey: String = "control+space", sendKey: String? = "⌃", cancelConfirmSeconds: Double = 10) {
         self.lesson = lesson
         self.hotkey = hotkey
+        self.sendKey = sendKey
         self.cancelConfirmSeconds = cancelConfirmSeconds
     }
 
     /// Every lesson listens to the hotkey.
     var live: Bool { lesson != .finished }
+    /// The lessons this run teaches, in order.
+    var lessons: [Lesson] { Lesson.allCases.filter { $0 != .finished && ($0 != .send || sendKey != nil) } }
     /// How long a sent message shows in the bar before it goes up into the chat.
     var sendHold: TimeInterval = 0.5
 
@@ -127,7 +133,8 @@ import SwiftUI
 
     func next() {
         advance?.cancel()
-        guard let n = Lesson(rawValue: lesson.rawValue + 1) else { return finish() }
+        guard var n = Lesson(rawValue: lesson.rawValue + 1) else { return finish() }
+        if n == .send && sendKey == nil { n = .rewind }
         withAnimation(.easeOut(duration: 0.15)) {
             lesson = n
             phase = .waiting
@@ -154,22 +161,23 @@ import SwiftUI
         case (.toggle, .done): "Nice. Your words land wherever you're typing."
         case (.hold, .done): "That's hold to talk."
         case (.send, .waiting):
-            missedSend ? "That pasted without sending. This time keep holding ⌃ after the second press."
+            missedSend ? "That pasted without sending. This time keep holding \(sendText) after the second press."
                 : "To send it too: press \(keyText) and say a message."
-        case (.send, .recording): "Done? Press \(keyText) again, and keep holding ⌃."
-        case (.send, .transcribing): "Keep holding ⌃…"
+        case (.send, .recording): "Done? Press \(keyText) again, and keep holding \(sendText)."
+        case (.send, .transcribing): "Keep holding \(sendText)…"
         case (.send, .done): "Sent, no Return needed."
         case (.rewind, .waiting):
             "Start recording and say something you'd take back."
         case (.rewind, .recording):
             rewound ? "Keep talking, then press \(keyText) to finish."
-                : "Swipe left on the waveform with two fingers to cut back past it, then keep talking. Esc throws the whole take away."
+                : "Now swipe left on the waveform with two fingers to cut that back, then keep talking. Esc throws the whole take away."
         case (.rewind, .done): "Cut and carried on. That's all there is to it."
         case (.finished, _): ""
         }
     }
 
     private var keyText: String { ShortcutRecorder.display(hotkey) }
+    private var sendText: String { sendKey ?? "⌃" }
 }
 
 // MARK: Views
@@ -408,12 +416,12 @@ struct TutorialFooter: View {
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 6) {
-                ForEach(TutorialModel.Lesson.allCases.dropLast(), id: \.self) { l in
+                ForEach(model.lessons, id: \.self) { l in
                     Circle().fill(l == model.lesson ? theme.picked : theme.off).frame(width: 6, height: 6)
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("Lesson \(model.lesson.rawValue + 1) of \(TutorialModel.Lesson.allCases.count - 1)")
+            .accessibilityLabel("Lesson \((model.lessons.firstIndex(of: model.lesson) ?? 0) + 1) of \(model.lessons.count)")
             Spacer()
             if model.lesson != .rewind || model.phase != .done {
                 Button("Skip Tutorial") { model.finish() }.buttonStyle(SetupButtonStyle(primary: false))
