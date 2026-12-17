@@ -20,6 +20,33 @@ import Testing
         return G(s: seed)
     }
 
+    /// Over a backdrop of both light and dark, white ink and a dark cloud unless black
+    /// needs clearly less cloud; a plain one by its luminance, as before.
+    @Test func mixedBackdropLeansToADarkCloud() {
+        let all = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let top = CGRect(x: 0, y: 50, width: 100, height: 50), low = CGRect(x: 0, y: 0, width: 100, height: 50)
+        func white(_ p: BirdBackdrop.Patch, body: CGRect = top, wave: CGRect = low, was: Bool) -> Bool {
+            BirdBackdrop.white(p, ink: all, parts: [body, wave], systemDark: false, wasWhite: was)
+        }
+        // A page over a black panel, the body on the page and the bars on the black: each
+        // ink needs as much cloud, so white, even coming from black (the mean is 0.5).
+        let split = Self.patch { _, y in y < 5 ? 1 : 0 }
+        #expect(white(split, was: false))
+        #expect(white(split, was: true))
+        // A light page with a black strip at the bottom, body and bars on the page: black
+        // needs no cloud.
+        let strip = Self.patch { _, y in y < 8 ? 1 : 0 }
+        let onPage = CGRect(x: 0, y: 30, width: 100, height: 70)
+        #expect(!white(strip, body: onPage, wave: onPage, was: true))
+        // Black needing about half the cloud white does: it keeps what it was.
+        let half = Self.patch { x, y in y < 5 || x >= 5 ? 1 : 0 }
+        #expect(white(half, was: true))
+        #expect(!white(half, was: false))
+        // Plain light or dark: by luminance.
+        #expect(!white(Self.patch { _, _ in 0.95 }, was: true))
+        #expect(white(Self.patch { _, _ in 0.05 }, was: false))
+    }
+
     @Test func clashFollowsTheInk() {
         let all = CGRect(x: 0, y: 0, width: 100, height: 100)
         for (l, want) in [(0.25, 0.0), (0.425, 0.5), (0.6, 1.0)] {

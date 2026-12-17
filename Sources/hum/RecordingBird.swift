@@ -258,7 +258,7 @@ final class RecordingBird {
                     return
                 }
                 self.sawBackdrop = true
-                self.setWhite(BirdBackdrop.white(luminance: patch.luminance(in: ink), systemDark: dark, wasWhite: self.view.white))
+                self.setWhite(BirdBackdrop.white(patch, ink: ink, parts: [spot.body, spot.wave], systemDark: dark, wasWhite: self.view.white))
                 self.shroud.look(patch, at: spot, white: self.view.white)
             }
         }

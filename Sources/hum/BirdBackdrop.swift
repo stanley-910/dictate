@@ -18,6 +18,28 @@ enum BirdBackdrop {
         return wasWhite
     }
 
+    /// White or black for what `p` shows under `ink` (the body and waveform together)
+    /// and under each of `parts` on its own. Where that holds plenty of both light and
+    /// dark (a page over a black panel), each ink would need a cloud somewhere; a dark
+    /// cloud reads as a shadow and a light one over black as haze, so it is white unless
+    /// black needs clearly less cloud (under about half). Otherwise as `white(luminance:)`.
+    static func white(_ p: Patch, ink: CGRect, parts: [CGRect], systemDark: Bool, wasWhite: Bool) -> Bool {
+        var dark = 0, light = 0, n = 0
+        p.forEach(in: ink) { l, _ in
+            if l < 0.35 { dark += 1 } else if l > 0.65 { light += 1 }
+            n += 1
+        }
+        guard n > 0, Double(min(dark, light)) >= 0.2 * Double(n) else {
+            return white(luminance: p.luminance(in: ink), systemDark: systemDark, wasWhite: wasWhite)
+        }
+        // The cloud each ink needs: the most any one part clashes with it.
+        let w = parts.map { clash(p, in: $0, white: true) }.max() ?? 0
+        let b = parts.map { clash(p, in: $0, white: false) }.max() ?? 0
+        if b < 0.45 * w { return false }
+        if b > 0.55 * w { return true }
+        return wasWhite
+    }
+
     /// Whether Hum may look at the screen.
     static var allowed: Bool { CGPreflightScreenCaptureAccess() }
 
