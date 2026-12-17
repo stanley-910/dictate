@@ -626,7 +626,7 @@ struct ShortcutsPage: View {
                 }
                 LabeledContent {
                     HStack(spacing: 4) {
-                        ShortcutField(spec: c.pasteLastHotkey, isTaken: { model.owner(of: $0, own: ("Paste last transcript", c.pasteLastHotkey)) },
+                        ShortcutField(spec: c.pasteLastHotkey, keyOnly: true, isTaken: { model.owner(of: $0, own: ("Paste last transcript", c.pasteLastHotkey)) },
                                       onChange: { model.set("pasteLastHotkey", $0) },
                                       onRecording: model.actions.suspendHotkeys).titleAligned()
                         if c.pasteLastHotkey != nil {
