@@ -879,7 +879,13 @@ struct WordEntry: View {
 
     var body: some View {
         HStack {
+            // No label, so the field fills the row with its text from the left, as
+            // the replacement rows do: a grouped form sets a labelled field's text
+            // against the right edge, where a space typed at the end does not show
+            // until the next letter.
             TextField("New word", text: $drafts.word, prompt: Text("Add a word"))
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
                 .onSubmit(add)
             Button("Add", action: add).disabled(drafts.word.trimmingCharacters(in: .whitespaces).isEmpty)
         }
