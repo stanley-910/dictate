@@ -169,7 +169,7 @@ final class Dictation {
                 return t
             }
             let t1 = Date()
-            if let take, case .success(let t) = result, !t.text.isEmpty { take.saveText(t.text) }
+            if let take, case .success(let t) = result, !t.text.isEmpty { take.saveText(t.text, heard: t.raw) }
             let rules = Int(t1.timeIntervalSince(t0) * 1000), saved = Int(Date().timeIntervalSince(t1) * 1000)
             if rules + saved >= 50 { log("text rules took \(rules) ms, saving the text \(saved) ms") }
             completion(result)

@@ -1165,7 +1165,7 @@ final class HumApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDe
                 log("no speech in recording \(take.id)")
                 return
             }
-            take.saveText(text, newest: take.id == Recovery.recent().first?.id)
+            take.saveText(text, heard: transcript.raw, newest: take.id == Recovery.recent().first?.id)
             if config.history {
                 var t = transcript
                 t.recording = take.id

@@ -273,9 +273,8 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
             window?.isDocumentEdited = false
             return
         }
-        if !config().history { setOriginal(nil, note: "History off") }
-        else if let line = lines[take.id] { setOriginal(line.raw, note: "") }
-        else { setOriginal(nil, note: "Not in history") }
+        if let raw = lines[take.id]?.raw ?? take.heard { setOriginal(raw, note: "") }
+        else { setOriginal(nil, note: config().history ? "Not in history" : "History off") }
         // The same text stays as it is: caret, scroll and a Teach flash too.
         let text = formattedText(take)
         if moved || formatted.string != text {
@@ -383,7 +382,7 @@ final class RecordingsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource,
         if range.length > 0 { view.setSelectedRange(range) }
         let config = config()
         let entries = config.history ? History.read(History.url) : []
-        let own = config.history ? lines[take.id]?.raw ?? formatted.string : formatted.string
+        let own = lines[take.id]?.raw ?? take.heard ?? formatted.string
         let target = view === formatted ? range : NSRange(location: NSNotFound, length: 0)
         let sheet = TeachSheet(selection: words, own: own, config: config, entries: entries) { [weak self] _, heard, correct in
             guard let self else { return }

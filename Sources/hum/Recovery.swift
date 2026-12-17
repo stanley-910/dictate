@@ -119,6 +119,9 @@ enum Recovery {
 
         var audioURL: URL { recordings.appendingPathComponent(id + ".wav") }
         var textURL: URL { recordings.appendingPathComponent(id + ".txt") }
+        /// What the model heard, before the text rules: kept with the take so
+        /// Teach can set it beside the text without transcript history.
+        var heardURL: URL { recordings.appendingPathComponent(id + ".heard") }
         /// The audio so far while recording: a `Wav.write16k` file grown in
         /// place, its header never claiming more than is on disk.
         var partialURL: URL { recordings.appendingPathComponent(id + ".wav.part") }
@@ -132,6 +135,7 @@ enum Recovery {
         }
 
         var text: String? { try? String(contentsOf: textURL, encoding: .utf8) }
+        var heard: String? { try? String(contentsOf: heardURL, encoding: .utf8) }
 
         /// Marks this as the recording in progress.
         func begin() {
@@ -181,6 +185,7 @@ enum Recovery {
             write {
                 if finished.contains(id) { return }
                 let fm = FileManager.default
+                try? fm.removeItem(at: heardURL)
                 if fm.fileExists(atPath: textURL.path) {
                     try? fm.removeItem(at: textURL)
                     // `last.txt` goes back to the newest text left, until this one is saved again.
@@ -208,12 +213,17 @@ enum Recovery {
         /// still decoding (the next one started meanwhile) leaves no stray text.
         /// `newest: false` (an older recording edited or decoded again) leaves
         /// `last.txt` on the latest recording.
-        func saveText(_ text: String, newest: Bool = true) {
+        /// `heard`: the model's text before the rules, when it is new.
+        func saveText(_ text: String, heard: String? = nil, newest: Bool = true) {
             write {
                 let fm = FileManager.default
                 guard fm.fileExists(atPath: audioURL.path) || fm.fileExists(atPath: partialURL.path) else { return }
                 try Data(text.utf8).write(to: textURL, options: [.atomic])
                 try lock(textURL)
+                if let heard {
+                    try Data(heard.utf8).write(to: heardURL, options: [.atomic])
+                    try lock(heardURL)
+                }
                 if newest { try link(textURL, as: Recovery.textURL) }
             }
         }
@@ -227,7 +237,7 @@ enum Recovery {
         fileprivate func remove() {
             finished.insert(id)
             checkpoints[id] = nil
-            for url in [audioURL, textURL, partialURL] { try? FileManager.default.removeItem(at: url) }
+            for url in [audioURL, textURL, heardURL, partialURL] { try? FileManager.default.removeItem(at: url) }
             if inProgress == id { try? FileManager.default.removeItem(at: markerURL) }
         }
 

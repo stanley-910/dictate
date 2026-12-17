@@ -32,6 +32,25 @@ import Testing
         #expect(mode == 0o600)
     }
 
+    /// What the model heard stays with the take, for Teach without history,
+    /// and goes with it when the next take prunes it.
+    @Test func heardTextIsKeptAndPrunedWithTheTake() {
+        let a = Self.take(1), b = Self.take(2)
+        a.saveAudio([Float](repeating: 0.1, count: 16_000), done: true)
+        a.saveText("Excalidraw.", heard: "excalibur")
+        Recovery.flush()
+        #expect(a.heard == "excalibur" && a.text == "Excalidraw.")
+        // Edited in Recordings: the heard text is left as it was.
+        a.saveText("Excalidraw!", newest: true)
+        Recovery.flush()
+        #expect(a.heard == "excalibur")
+        b.saveAudio([Float](repeating: 0.1, count: 16_000), done: true)
+        Recovery.prune(keep: 1)
+        Recovery.flush()
+        #expect(Recovery.recent().map(\.id) == [b.id])
+        #expect(a.heard == nil && !FileManager.default.fileExists(atPath: a.heardURL.path))
+    }
+
     /// Recordings reloads its list when this changes: a new recording,
     /// one pruned, or its text saved again.
     @Test func listSignatureChangesWithRecordingsAndTheirText() throws {
